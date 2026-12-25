@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0e1722" />
+  <title>访问验证</title>
+  <link rel="manifest" href="manifest.json" />
+  <style id="vault-gate-style">
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: radial-gradient(circle at 20% 20%, #172738 0%, #0d1520 55%, #070b11 100%);
+      color: #eef3f8;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .vault-wrap {
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .vault-card {
+      width: 100%;
+      max-width: 360px;
+      background: rgba(18, 28, 40, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 18px;
+      padding: 28px 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+      backdrop-filter: blur(10px);
+    }
+    .vault-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #25415e, #162638);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      margin-bottom: 14px;
+    }
+    .vault-title {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+    .vault-sub {
+      margin: 0 0 18px;
+      font-size: 13px;
+      color: #9cb0c5;
+      line-height: 1.5;
+    }
+    .vault-input {
+      width: 100%;
+      height: 46px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(7, 12, 18, 0.72);
+      color: #f4f8fc;
+      padding: 0 14px;
+      font-size: 16px;
+      outline: none;
+      transition: border-color .15s ease;
+    }
+    .vault-input:focus {
+      border-color: #4fa3ff;
+    }
+    .vault-check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 12px 0 18px;
+      font-size: 13px;
+      color: #c6d4e2;
+      cursor: pointer;
+      user-select: none;
+    }
+    .vault-check input {
+      width: 16px;
+      height: 16px;
+      accent-color: #4fa3ff;
+    }
+    .vault-btn {
+      width: 100%;
+      height: 46px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #2d7dff, #1f5fd1);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(31, 95, 209, 0.35);
+    }
+    .vault-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+    .vault-status {
+      margin-top: 12px;
+      min-height: 18px;
+      font-size: 13px;
+      color: #9cb0c5;
+      text-align: center;
+    }
+    .vault-status.err { color: #ff7b7b; }
+    .vault-status.ok { color: #6be29e; }
+    .vault-ver {
+      margin-top: 14px;
+      text-align: center;
+      font-size: 11px;
+      color: rgba(156, 176, 197, 0.45);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="vault-wrap">
+    <form class="vault-card" id="vault-form" autocomplete="off">
+      <div class="vault-icon">🔒</div>
+      <h1 class="vault-title">私人空间</h1>
+      <p class="vault-sub">请输入访问口令解锁内容。所有数据均在浏览器本地解密。</p>
+      <input id="vault-pass" class="vault-input" type="password" placeholder="输入口令" autocomplete="current-password" required />
+      <label class="vault-check">
+        <input id="vault-remember" type="checkbox" checked />
+        <span>本机记住验证（下次打开自动解锁）</span>
+      </label>
+      <button id="vault-submit" class="vault-btn" type="submit">解锁进入</button>
+      <div id="vault-status" class="vault-status"></div>
+      <div id="vault-ver" class="vault-ver">build dabe18493f</div>
+    </form>
+  </div>
+  <script>
+  (() => {
+    const IDB_NAME = 'gp_vault_auth_v1';
+    const IDB_STORE = 'keys';
+    const IDB_KEY = 'aes_key_v1';
+    const MAGIC = 'GPV1';
+    const form = document.getElementById('vault-form');
+    const passInput = document.getElementById('vault-pass');
+    const rememberBox = document.getElementById('vault-remember');
+    const submitBtn = document.getElementById('vault-submit');
+    const statusEl = document.getElementById('vault-status');
+    const verEl = document.getElementById('vault-ver');
+
+    function setStatus(msg, cls = '') {
+      statusEl.textContent = msg;
+      statusEl.className = 'vault-status' + (cls ? ' ' + cls : '');
+    }
+
+    function openKeyDb() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return reject(new Error('no idb'));
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function loadCachedKey() {
+      try {
+        const db = await openKeyDb();
+        return await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+      } catch {
+        return null;
+      }
+    }
+
+    async function saveCachedKey(cryptoKey, saltHex) {
+      try {
+        const db = await openKeyDb();
+        await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put({ key: cryptoKey, saltHex }, IDB_KEY);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch {}
+    }
+
+    async function clearCachedKey() {
+      try {
+        const db = await openKeyDb();
+        await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(IDB_KEY);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch {}
+    }
+
+    function toHex(u8) {
+      return Array.from(u8, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function fetchRemoteVersion() {
+      try {
+        const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return 'dabe18493f';
+        const meta = await res.json();
+        return String(meta.version || 'dabe18493f');
+      } catch {
+        return 'dabe18493f';
+      }
+    }
+
+    async function fetchEncryptedPayload(ver) {
+      // 带版本号参数：同版本可利用浏览器缓存秒开，更新版本立即拉取新包
+      const res = await fetch('payload.enc?v=' + encodeURIComponent(ver), { cache: 'no-cache' });
+      if (!res.ok) throw new Error('密文载荷读取失败（HTTP ' + res.status + '）');
+      return new Uint8Array(await res.arrayBuffer());
+    }
+
+    function parseHeader(buf) {
+      if (buf.length < 36) throw new Error('密文包已损坏');
+      const magic = new TextDecoder().decode(buf.subarray(0, 4));
+      if (magic !== MAGIC) throw new Error('密文包版本不兼容');
+      const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const iterations = view.getUint32(4, false);
+      const salt = buf.subarray(8, 24);
+      const iv = buf.subarray(24, 36);
+      const ciphertext = buf.subarray(36);
+      return { iterations, salt, saltHex: toHex(salt), iv, ciphertext };
+    }
+
+    async function deriveKeyFromPass(pass, salt, iterations) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+      );
+    }
+
+    async function gunzipBytes(bytes) {
+      if (typeof DecompressionStream !== 'function') {
+        throw new Error('当前浏览器版本过旧，请升级 Safari/Chrome 后打开');
+      }
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+
+    async function mountDecryptedApp(plainBuf, ver) {
+      const plain = new Uint8Array(plainBuf);
+      const view = new DataView(plain.buffer, plain.byteOffset, plain.byteLength);
+      const jsonGzLen = view.getUint32(0, false);
+      const jsonGz = plain.subarray(4, 4 + jsonGzLen);
+      const imgBin = plain.subarray(4 + jsonGzLen);
+      const jsonBytes = await gunzipBytes(jsonGz);
+      const pkg = JSON.parse(new TextDecoder().decode(jsonBytes));
+
+      // 释放锁屏并恢复真实页面标题与样式
+      document.title = pkg.title || 'App';
+      const gateStyle = document.getElementById('vault-gate-style');
+      if (gateStyle) gateStyle.remove();
+
+      const appStyle = document.createElement('style');
+      appStyle.textContent = pkg.css;
+      document.head.appendChild(appStyle);
+
+      // 挂载加密图片与全部国旗 SVG 的内存 URL
+      const imageUrls = {};
+      for (const [fileName, range] of Object.entries(pkg.images || {})) {
+        const [off, len] = range;
+        const mime = fileName.endsWith('.png') ? 'image/png' : fileName.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+        imageUrls[fileName] = URL.createObjectURL(new Blob([imgBin.subarray(off, off + len)], { type: mime }));
+      }
+      const flagUrls = {};
+      for (const [code, svgText] of Object.entries(pkg.flags || {})) {
+        flagUrls[code] = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
+      }
+      window.__VAULT_IMAGES__ = imageUrls;
+      window.__VAULT_FLAGS__ = flagUrls;
+      window.__VAULT_VERSION__ = pkg.version || ver;
+      window.__VAULT_LOCK__ = async () => {
+        await clearCachedKey();
+        location.reload();
+      };
+
+      // 挂载主 DOM 结构
+      document.body.innerHTML = pkg.bodyHtml;
+
+      // 在桌面快捷栏和移动端菜单弹窗中悄悄注入「锁屏退出」入口，不改动原游戏代码
+      const injectLockBtn = () => {
+        const asideActions = document.querySelector('.aside-actions');
+        if (asideActions && !document.getElementById('btn-vault-lock-aside')) {
+          const btn = document.createElement('button');
+          btn.id = 'btn-vault-lock-aside';
+          btn.type = 'button';
+          btn.className = 'btn-outline';
+          btn.textContent = '🔒 锁屏退出';
+          btn.addEventListener('click', () => window.__VAULT_LOCK__());
+          asideActions.appendChild(btn);
+        }
+        const modalCard = document.querySelector('#modal-root .modal-card');
+        if (modalCard && modalCard.textContent.includes('存档') && !modalCard.querySelector('#btn-vault-lock-modal')) {
+          const wrap = document.createElement('div');
+          wrap.style.cssText = 'margin-top:10px;padding-top:10px;border-top:1px dashed rgba(22,24,22,0.18);display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#5f6b64';
+          wrap.innerHTML = '<span>加密版本 ' + String(pkg.version || ver) + '</span>';
+          const b = document.createElement('button');
+          b.id = 'btn-vault-lock-modal';
+          b.type = 'button';
+          b.className = 'btn-outline btn-sm';
+          b.textContent = '🔒 锁屏 / 清除免密';
+          b.addEventListener('click', () => window.__VAULT_LOCK__());
+          wrap.appendChild(b);
+          modalCard.appendChild(wrap);
+        }
+      };
+      injectLockBtn();
+      const modalRoot = document.getElementById('modal-root');
+      if (modalRoot) {
+        new MutationObserver(injectLockBtn).observe(modalRoot, { childList: true, subtree: true });
+      }
+
+      // 按拓扑顺序把 21 个 ES 模块重写为内存 blob URL 并启动 main.js
+      const blobMap = {};
+      for (const name of pkg.moduleOrder) {
+        let code = pkg.modules[name];
+        code = code.replace(/from\s+(['"])\.\/([^'"]+)\1/g, (_m, q, dep) => {
+          const url = blobMap[dep];
+          if (!url) throw new Error('模块依赖未就绪：' + dep);
+          return 'from ' + q + url + q;
+        });
+        blobMap[name] = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      }
+      await import(blobMap['main.js']);
+    }
+
+    async function unlockWithKey(cryptoKey, header, ver, saveSaltHex = null) {
+      const plainBuf = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: header.iv },
+        cryptoKey,
+        header.ciphertext
+      );
+      if (saveSaltHex) await saveCachedKey(cryptoKey, saveSaltHex);
+      await mountDecryptedApp(plainBuf, ver);
+    }
+
+    let cachedPayloadPromise = null;
+    let currentVersion = 'dabe18493f';
+    async function ensurePayload() {
+      if (!cachedPayloadPromise) {
+        cachedPayloadPromise = (async () => {
+          currentVersion = await fetchRemoteVersion();
+          verEl.textContent = 'build ' + currentVersion;
+          const bytes = await fetchEncryptedPayload(currentVersion);
+          return { header: parseHeader(bytes), ver: currentVersion };
+        })().catch((err) => {
+          cachedPayloadPromise = null;
+          throw err;
+        });
+      }
+      return cachedPayloadPromise;
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pass = passInput.value.trim();
+      if (!pass) return;
+      submitBtn.disabled = true;
+      setStatus('正在验证口令并解密……');
+      try {
+        const { header, ver } = await ensurePayload();
+        const key = await deriveKeyFromPass(pass, header.salt, header.iterations);
+        await unlockWithKey(key, header, ver, rememberBox.checked ? header.saltHex : null);
+      } catch (err) {
+        console.error('[VaultUnlock]', err);
+        setStatus('口令错误或网络异常，请重试', 'err');
+        submitBtn.disabled = false;
+        passInput.focus();
+        passInput.select();
+      }
+    });
+
+    // 启动时尝试用本机 IndexedDB 中保存的不可导出 CryptoKey 自动静默解锁
+    (async () => {
+      const saved = await loadCachedKey();
+      if (!saved || !saved.key) return;
+      submitBtn.disabled = true;
+      setStatus('检测到本机已验证，正在自动解锁……');
+      try {
+        const { header, ver } = await ensurePayload();
+        if (saved.saltHex !== header.saltHex) {
+          await clearCachedKey();
+          setStatus('访问口令已更新，请重新输入');
+          submitBtn.disabled = false;
+          return;
+        }
+        await unlockWithKey(saved.key, header, ver, null);
+      } catch {
+        await clearCachedKey();
+        setStatus('本机验证已失效，请重新输入口令');
+        submitBtn.disabled = false;
+      }
+    })();
+  })();
+  </script>
+</body>
+</html>
