@@ -58,32 +58,76 @@ function attachSkills(state, session, tags, choices) {
       highlightText: `用一记震撼全场的【${s.name}】点燃看台！`,
     });
   });
-  // 死党 / 父子连线专属合体技（友情 ≥80 或自家星二代同场！）
-  const allMates = [...(state.club?.squad || []), ...(state.club?.bench || [])].filter((m) => m && !m.isMe);
-  const sonMate = allMates.find((m) => m.isSon);
-  const bestBuddy = sonMate || getBestBuddy(state);
-  if (bestBuddy && !tags.includes('defense') && (bestBuddy.isSon || (bestBuddy.affinity || 0) >= 80) && Math.random() < 0.45) {
+  // 死党 / 父子 / 国家队同袍连线专属合体技（严格隔离国家队与俱乐部，绝不让德国门将特尔施特根代表国足打脚后跟二过一！）
+  const isNatMatch = Boolean(session?.fixture?.isNationalMatch);
+  const allClubMates = isNatMatch ? [] : [...(state.club?.squad || []), ...(state.club?.bench || [])].filter((m) => m && !m.isMe && !isGkMate(m));
+  const sonMate = allClubMates.find((m) => m.isSon);
+  const bestBuddy = sonMate || getBestBuddy(state, session);
+  if (bestBuddy && !tags.includes('defense') && (bestBuddy.isSon || bestBuddy.isNatMate || (bestBuddy.affinity || 0) >= 80) && Math.random() < (bestBuddy.isNatMate ? 0.35 : 0.45)) {
     const isParentSon = Boolean(bestBuddy.isSon);
+    const isNat = Boolean(bestBuddy.isNatMate);
     choices.unshift({
-      id: `combo_${isParentSon ? 'son' : 'buddy'}`,
-      label: isParentSon ? `👑 【父子连线·${bestBuddy.name}】世纪撞墙破门` : `⚡ 【死党合体·${bestBuddy.name}】不看人脚后跟二过一`,
-      sub: isParentSon ? '血脉默契拉满 +18% · 双倍热搜名场面！' : `友情 ${bestBuddy.affinity} 羁绊加成 +14% · 默契双涨！`,
+      id: `combo_${isParentSon ? 'son' : isNat ? 'nat' : 'buddy'}`,
+      label: isParentSon
+        ? `👑 【父子连线·${bestBuddy.name}】世纪撞墙破门`
+        : isNat
+          ? `⚡ 【国家队连线·${bestBuddy.name}】默契二过一`
+          : `⚡ 【死党合体·${bestBuddy.name}】不看人脚后跟二过一`,
+      sub: isParentSon
+        ? '血脉默契拉满 +18% · 双倍热搜名场面！'
+        : isNat
+          ? `同袍搭档加成 +10% · 国家队进攻配合！`
+          : `友情 ${bestBuddy.affinity} 羁绊加成 +14% · 默契双涨！`,
       isSkill: true,
       isBuddyCombo: true,
       buddyName: bestBuddy.name,
       stat: 'shortPass',
-      chance: calcChance(state, session, 'shortPass', isParentSon ? 18 : 14),
+      chance: calcChance(state, session, 'shortPass', isParentSon ? 18 : isNat ? 10 : 14),
       kind: 'goal',
-      skillName: isParentSon ? '父子连线' : '死党合体技',
-      highlightText: isParentSon ? `与亲生儿子【${bestBuddy.name}】打出载入史册的父子连线破门！` : `与死党【${bestBuddy.name}】打出天衣无缝的撞墙合体破门！`,
+      skillName: isParentSon ? '父子连线' : isNat ? '国家队连线' : '死党合体技',
+      highlightText: isParentSon
+        ? `与亲生儿子【${bestBuddy.name}】打出载入史册的父子连线破门！`
+        : isNat
+          ? `与国家队队友【${bestBuddy.name}】打出精妙二过一撞墙破门！`
+          : `与死党【${bestBuddy.name}】打出天衣无缝的撞墙合体破门！`,
     });
   }
   return choices;
 }
 
-// 查找阵中关系最好的死党（≥72），在比赛中真正给你喂饼/接应！
-function getBestBuddy(state) {
-  const mates = [...(state.club?.squad || []), ...(state.club?.bench || [])].filter((m) => m && !m.isMe && (m.affinity || 0) >= 72);
+const NAT_ATTACK_BUDDIES = {
+  中国: ['武磊', '张玉宁', '韦世豪', '谢文能', '拜合拉木'],
+  中国青年: ['王钰栋', '蒯纪闻', '拜合拉木', '胡荷韬', '刘诚宇'],
+  西班牙: ['佩德里', '亚马尔', '奥尔莫', '尼科·威廉姆斯', '罗德里'],
+  法国: ['姆巴佩', '格列兹曼', '登贝莱', '巴尔科拉', '琼阿梅尼'],
+  英格兰: ['贝林厄姆', '萨卡', '凯恩', '福登', '帕尔默'],
+  德国: ['穆西亚拉', '维尔茨', '哈弗茨', '萨内', '基米希'],
+  巴西: ['维尼修斯', '罗德里戈', '拉菲尼亚', '吉马良斯', '恩德里克'],
+  阿根廷: ['梅西', '劳塔罗', '阿尔瓦雷斯', '麦卡利斯特', '恩佐'],
+  葡萄牙: ['B费', 'B席', '莱奥', '维蒂尼亚', 'C罗'],
+  日本: ['久保建英', '三笘薰', '南野拓实', '堂安律', '伊东纯也'],
+  韩国: ['孙兴慜', '李刚仁', '黄喜灿', '黄仁范'],
+  意大利: ['巴雷拉', '基耶萨', '佩莱格里尼', '弗拉泰西'],
+  荷兰: ['德容', '加克波', '哈维·西蒙斯', '赖因德斯'],
+};
+
+function isGkMate(m) {
+  if (!m) return true;
+  return m.role === 'GK' || m.pos === 'GK' || m.label === '门将' || m.label === 'GK';
+}
+
+// 查找阵中非门将搭档：国家队赛严格取同国籍国脚，俱乐部赛严格取本队非门将死党（≥72）！
+function getBestBuddy(state, session = null) {
+  if (session?.fixture?.isNationalMatch) {
+    const natName = state?.nat?.name || '';
+    const isYouth = Boolean(session.fixture.isYouthNatMatch);
+    const key = isYouth && natName === '中国' ? '中国青年' : natName;
+    const pool = (NAT_ATTACK_BUDDIES[key] || NAT_ATTACK_BUDDIES[natName] || []).filter((n) => n !== state?.player?.name);
+    if (!pool.length) return null;
+    const mateName = pool[Math.floor(Math.random() * pool.length)];
+    return { name: mateName, affinity: 75, isNatMate: true };
+  }
+  const mates = [...(state.club?.squad || []), ...(state.club?.bench || [])].filter((m) => m && !m.isMe && !isGkMate(m) && (m.affinity || 0) >= 72);
   if (!mates.length) return null;
   mates.sort((a, b) => (b.affinity || 0) - (a.affinity || 0));
   return mates[0];
@@ -106,7 +150,7 @@ function buildSuddenEvent(state, session, minute) {
   const isDefender = pos === 'CB' || pos === 'CDM';
   const isGk = pos === 'GK';
   const opp = session.fixture.oppShort;
-  const buddy = getBestBuddy(state);
+  const buddy = getBestBuddy(state, session);
   const isTrailingLate = minute >= 65 && session.myGoals < session.oppGoals;
   const heroPrefix = isTrailingLate ? '🔥 落后反扑 · ' : '';
 
@@ -365,7 +409,9 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
         : (isRivalMatch ? [randInt(64, 70), randInt(76, 82), randInt(86, 91)] : [randInt(66, 73), randInt(84, 91)]);
   const uniqMinutes = [...new Set(eventMinutes)].sort((a, b) => a - b);
 
-    const myTeamName = fixture.isNationalMatch ? `${state.nat.name}国家队` : (fixture.tempClubName || state.club.name);
+    const myTeamName = fixture.isNationalMatch
+      ? `${state.nat.name}${fixture.isOlympic ? '国奥U23' : fixture.youthTier === 'u17' ? '国少U17' : fixture.youthTier === 'u20' ? '国青U20' : fixture.youthTier === 'u23' ? '国奥U23' : '国家队'}`
+      : (fixture.tempClubName || state.club.name);
     const myTeamStr = fixture.isNationalMatch ? state.nat.strength : (fixture.tempClubStrength || state.club.strength);
     const last3 = (state.recentRatings || []).slice(-3);
     const avg3 = last3.length ? last3.reduce((a, b) => a + b, 0) / last3.length : 6.8;
@@ -816,10 +862,12 @@ export function resolveMatchChoice(state, session, choiceId) {
     state.rivals.clubs[session.fixture.oppName].heat = clamp(state.rivals.clubs[session.fixture.oppName].heat + 20, 0, 100);
     state.player.fame += 10;
     state.player.followers += 16000;
-    // 冲上去护队友 → 队友全员好感度暴涨！
-    (state.club?.squad || []).forEach((tm) => {
-      if (!tm.isMe) tm.affinity = clamp((tm.affinity || 60) + 8, 0, 100);
-    });
+    // 冲上去护队友 → 仅俱乐部赛提升本队队友全员好感度（国家队不误加俱乐部队友！）
+    if (!session.fixture?.isNationalMatch) {
+      (state.club?.squad || []).forEach((tm) => {
+        if (!tm.isMe) tm.affinity = clamp((tm.affinity || 60) + 8, 0, 100);
+      });
+    }
     if (success) {
       session.yellow += 1;
       if (session.yellow >= 2) session.red = 1;
