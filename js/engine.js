@@ -3905,6 +3905,28 @@ export function refreshSquadRole(state) {
     addLog(state, `🧹 已修复错位赛程：移除了 ${beforeLen - state.fixtures.length} 场年份/月份不符的旧奥运或亚运比赛（奥运严格限 4 年一次 7–8 月，亚运严格限 4 年一次 9 月）。`);
   }
 
+  // 旧存档兼容修复：清除曾因半决赛/1/4决赛误判决赛生成的虚假荣誉（如欧冠半冠军、1/4冠军）并校正错位大赛年份！
+  if (Array.isArray(state.honors) && state.honors.length) {
+    const hBefore = state.honors.length;
+    state.honors = state.honors.filter((h) => !/(半冠军|1\/4冠军|8强冠军|16强冠军|32强冠军|三四名冠军|铜牌战冠军)/.test(String(h?.title || '')));
+    const purgedCount = hBefore - state.honors.length;
+    let fixedYearCount = 0;
+    state.honors.forEach((h) => {
+      if (!h || typeof h.year !== 'number') return;
+      const t = String(h.title || '');
+      if (/世界杯/.test(t) && h.year % 4 === 1) { h.year += 1; fixedYearCount += 1; }
+      else if (/(欧洲杯|美洲杯|亚洲杯|奥运男足)/.test(t) && !/U23/.test(t) && h.year % 4 === 3) { h.year += 1; fixedYearCount += 1; }
+      else if (/亚运男足/.test(t) && h.year % 4 === 1) { h.year += 1; fixedYearCount += 1; }
+      else if (/超级大世俱杯/.test(t) && h.year % 4 === 0) { h.year += 1; fixedYearCount += 1; }
+    });
+    if (purgedCount > 0 || fixedYearCount > 0) {
+      const notes = [];
+      if (purgedCount > 0) notes.push(`清理 ${purgedCount} 项旧版误记的半决赛/1/4决赛假冠军`);
+      if (fixedYearCount > 0) notes.push(`校正 ${fixedYearCount} 项大赛夺冠年份（如 2029→2030 世界杯）`);
+      addLog(state, `🧹 荣誉柜已自动修复：${notes.join('，')}。`);
+    }
+  }
+
   // 旧存档兼容修复：修复曾因世预赛错用全球池而混入的跨大洲对手（如法国/巴西跑来踢亚洲18强赛！）
   let fixedQualCount = 0;
   const usedQualOpps = new Set();
@@ -4958,7 +4980,7 @@ export function commitMatchResult(state, fixture, result) {
           oppName: `${fOpp.name}${lv}`, oppShort: `${fOpp.short}${lv}`, oppStrength: clamp(fOpp.str + ageMod, 48, 74),
           isHome: false, type: fixture.nextCupType || `${fixture.cupLabel}决赛`, isKey: true, isCupFinal: true,
           isYouthShowcase: true, showcaseLevel: lv, cupGroup: 'youth_intl', cupStage: 'final',
-          cupLabel: fixture.cupLabel, trophyName: fixture.nextTrophy || `🏆 ${fixture.cupLabel}冠军`,
+          cupLabel: fixture.cupLabel, tourYear: Number(String(fixture.nextCupDate || `${ny}-05-18`).slice(0, 4)), trophyName: fixture.nextTrophy || `🏆 ${fixture.cupLabel}冠军`,
           played: false, skipped: false, result: null,
         });
         addLog(state, `🎉 历史性杀入【${fixture.nextCupType}】！决赛直面豪门梯队【${fOpp.name}${lv}】！`);
@@ -5057,18 +5079,18 @@ export function commitMatchResult(state, fixture, result) {
         addLog(state, `🎉 ${cName}8强晋级${aggTxt}！抽签结果：${cName}半决赛两回合 vs【${nextOpp.name}】${nextOpp.isOwnerDerby ? '（🔥老板德比！）' : nextOpp.isDarkHorse ? '（黑马奇迹！）' : ''}（实力 ${nextOpp.strength}）！`);
       } else if (fixture.cupStage === 'semi') {
         const nextOpp = pickProgressiveEuroOpp(fullEuroPool, 'final', beaten);
-        state.fixtures.push({ id: `fix_${y}_euro_final`, round: 302, date: `${ny}-05-30`, oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: nextOpp.strength, isHome: false, type: `${cName}决赛${nextOpp.isOwnerDerby ? '·老板德比' : ''}`, isKey: true, isCupFinal: true, isOwnerDerby: Boolean(nextOpp.isOwnerDerby), trophyName: cName === '欧冠' ? '🏆 欧洲冠军联赛(欧冠)冠军' : `🏆 ${cName}冠军`, played: false, skipped: false, result: null });
+        state.fixtures.push({ id: `fix_${y}_euro_final`, round: 302, date: `${ny}-05-30`, oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: nextOpp.strength, isHome: false, type: `${cName}决赛${nextOpp.isOwnerDerby ? '·老板德比' : ''}`, isKey: true, isCupFinal: true, cupGroup: 'euro', cupStage: 'final', cupLabel: cName, tourYear: ny, isOwnerDerby: Boolean(nextOpp.isOwnerDerby), trophyName: cName === '欧冠' ? '🏆 欧洲冠军联赛(欧冠)冠军' : `🏆 ${cName}冠军`, played: false, skipped: false, result: null });
         addLog(state, `🔥 杀入${cName}决赛${aggTxt}！决赛对手揭晓：【${nextOpp.name}】${nextOpp.isOwnerDerby ? '（🔥老板德比终局之战！）' : nextOpp.isDarkHorse ? '（大黑马决赛！）' : ''}（实力 ${nextOpp.strength}）！`);
       }
       state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
     } else if (wonTie && fixture.cupGroup === 'domestic' && fixture.cupStage === 'qf') {
       const domOpp = pick(oppSrc.filter((o) => o.name !== state.club.name));
-      state.fixtures.push({ id: `fix_${y}_domcup_final`, round: 301, date: fixture.nextCupDate || `${ny}-04-26`, oppName: domOpp.name, oppShort: domOpp.short, oppStrength: getRealClubStrength(domOpp.name, 79), isHome: false, type: fixture.nextCupType, isKey: true, isCupFinal: true, trophyName: fixture.nextTrophy, played: false, skipped: false, result: null });
+      state.fixtures.push({ id: `fix_${y}_domcup_final`, round: 301, date: fixture.nextCupDate || `${ny}-04-26`, oppName: domOpp.name, oppShort: domOpp.short, oppStrength: getRealClubStrength(domOpp.name, 79), isHome: false, type: fixture.nextCupType, isKey: true, isCupFinal: true, tourYear: Number(String(fixture.nextCupDate || `${ny}-04-26`).slice(0, 4)), trophyName: fixture.nextTrophy, played: false, skipped: false, result: null });
       addLog(state, `🎉 晋级【${fixture.nextCupType}】！决赛对手揭晓：【${domOpp.name}】！`);
       state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
     } else if (wonTie && fixture.cupGroup === 'ic' && fixture.cupStage === 'semi') {
       const nextOpp = pick(euroPool);
-      state.fixtures.push({ id: `fix_${y}_ic_final`, round: 202, date: fixture.nextCupDate || `${y}-12-19`, oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: getRealClubStrength(nextOpp.name, 82), isHome: false, type: fixture.nextCupType, isKey: true, isCupFinal: true, trophyName: fixture.nextTrophy, played: false, skipped: false, result: null });
+      state.fixtures.push({ id: `fix_${y}_ic_final`, round: 202, date: fixture.nextCupDate || `${y}-12-19`, oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: getRealClubStrength(nextOpp.name, 82), isHome: false, type: fixture.nextCupType, isKey: true, isCupFinal: true, tourYear: Number(String(fixture.nextCupDate || `${y}-12-19`).slice(0, 4)), trophyName: fixture.nextTrophy, played: false, skipped: false, result: null });
       addLog(state, `🎉 杀入世俱杯(洲际)决赛！对手揭晓：【${nextOpp.name}】！`);
       state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
     } else if (wonTie && fixture.cupGroup === 'mega_cwc') {
@@ -5126,19 +5148,21 @@ export function commitMatchResult(state, fixture, result) {
         addLog(state, `🎉 ${intlName}8强晋级！抽签对手：${intlName}半决赛 vs【${nextOpp.name}】！`);
       } else if (fixture.cupStage === 'semi') {
         const dt = `${tourYear}-07-15` > state.date ? `${tourYear}-07-15` : addDays(state.date, 5);
-        state.fixtures.push({ id: `fix_${tourYear}_intl_final`, round: 401, date: dt, oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: nextOpp.strength, isHome: false, type: `${intlName}决赛`, isKey: true, isCupFinal: true, isNationalMatch: true, trophyName: intlName === '世界杯' ? '👑 国际足联世界杯冠军' : `🏆 ${intlName}冠军`, played: false, skipped: false, result: null });
+        state.fixtures.push({ id: `fix_${tourYear}_intl_final`, round: 401, date: dt, oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: nextOpp.strength, isHome: false, type: `${intlName}决赛`, isKey: true, isCupFinal: true, cupGroup: 'intl', cupStage: 'final', cupLabel: intlName, tourYear, isNationalMatch: true, trophyName: intlName === '世界杯' ? '👑 国际足联世界杯冠军' : `🏆 ${intlName}冠军`, played: false, skipped: false, result: null });
         addLog(state, `🔥 国家队杀入【${intlName}决赛】！决战【${nextOpp.name}】！`);
       }
       state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
     }
   }
 
+  const trophyYear = fixture.tourYear || Number(String(fixture.date || '').slice(0, 4)) || state.seasonYear;
+
   // 奥运铜牌战与奥运决赛银牌结算
   if (fixture.isOlympic && fixture.isBronzeMatch && isWon) {
     const ys = ensureYouthNatState(state);
     const title = `🥉 ${fixture.cupLabel || '奥运男足'}铜牌`;
-    ys.medals.unshift({ year: fixture.tourYear || state.seasonYear, medal: 'bronze', label: title });
-    state.honors.unshift({ year: state.seasonYear, title, club: `${state.nat.name}国奥`, category: 'national' });
+    ys.medals.unshift({ year: trophyYear, medal: 'bronze', label: title });
+    state.honors.unshift({ year: trophyYear, seasonYear: state.seasonYear, title, club: `${state.nat.name}国奥`, category: 'national' });
     addHighlight(state, '奥运夺牌', `率【${state.nat.name}国奥】拼下【${title}】！`);
     state.player.fame += 28;
     state.player.followers += 65000;
@@ -5148,12 +5172,12 @@ export function commitMatchResult(state, fixture, result) {
     const ys = ensureYouthNatState(state);
     if (isWon) {
       const title = `🥇 ${fixture.cupLabel || '奥运男足'}金牌`;
-      ys.medals.unshift({ year: fixture.tourYear || state.seasonYear, medal: 'gold', label: title });
+      ys.medals.unshift({ year: trophyYear, medal: 'gold', label: title });
       if (state.olympicCampaign) state.olympicCampaign.phase = 'champion';
     } else {
       const title = `🥈 ${fixture.cupLabel || '奥运男足'}银牌`;
-      ys.medals.unshift({ year: fixture.tourYear || state.seasonYear, medal: 'silver', label: title });
-      state.honors.unshift({ year: state.seasonYear, title, club: `${state.nat.name}国奥`, category: 'national' });
+      ys.medals.unshift({ year: trophyYear, medal: 'silver', label: title });
+      state.honors.unshift({ year: trophyYear, seasonYear: state.seasonYear, title, club: `${state.nat.name}国奥`, category: 'national' });
       addHighlight(state, '奥运夺银', `随【${state.nat.name}国奥】勇夺【${title}】！`);
       state.player.fame += 32;
       state.player.followers += 75000;
@@ -5161,14 +5185,20 @@ export function commitMatchResult(state, fixture, result) {
     }
   }
 
+  // 严格判定真正的决赛（排除半决赛 / 1/4决赛 / 8强 / 铜牌战，杜绝“欧冠半冠军 / 1/4冠军”！）
+  const isTrueFinal = Boolean(fixture.isCupFinal)
+    && !fixture.isBronzeMatch
+    && !/半决赛|1\/4决赛|8强|16强|32强|三四名|铜牌战/.test(fixture.type || '');
+
   // 任意顶级杯赛/欧冠/国王杯/世俱杯/世界杯/超级杯决赛夺冠！
-  if ((fixture.isCupFinal || fixture.type.includes('决赛')) && isWon) {
-    const tName = fixture.trophyName || `${fixture.type.replace('决赛', '')}冠军`;
+  if (isTrueFinal && isWon) {
+    const tName = fixture.trophyName || `${fixture.type.replace(/决赛.*$/, '')}冠军`;
     const isMega = /超级大世俱杯/.test(tName);
     const isHuge = /欧冠|世俱杯|世界杯|奥运/.test(tName);
     const isNatTrophy = Boolean(fixture.isNationalMatch || fixture.isYouthNatMatch || /世界杯|欧洲杯|亚洲杯|美洲杯|奥运|亚运|世青赛|亚青赛|欧青赛/.test(tName));
     state.honors.unshift({
-      year: state.seasonYear,
+      year: trophyYear,
+      seasonYear: state.seasonYear,
       title: tName,
       club: fixture.isYouthNatMatch ? `${state.nat.name}${fixture.isOlympic ? '国奥' : '国青'}` : /世界杯|欧洲杯|亚洲杯|美洲杯/.test(tName) ? state.nat.name : state.club.name,
       category: isNatTrophy ? 'national' : 'club',
@@ -5177,6 +5207,35 @@ export function commitMatchResult(state, fixture, result) {
     state.player.fame += isMega ? 60 : isHuge ? 45 : 20;
     state.player.followers += isMega ? 120000 : isHuge ? 85000 : 28000;
     state.player.cash += isMega ? 1200000 : isHuge ? 500000 : 120000;
+  }
+
+  // 决赛结束后结算该项赛事的个人金靴奖 / 助攻王（严格归入个人荣誉！）
+  if (isTrueFinal) {
+    const addPersonalOnce = (title, teamName) => {
+      if (state.honors.some((h) => h.year === trophyYear && String(h.title || '').includes(title.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '')))) return;
+      state.honors.unshift({ year: trophyYear, seasonYear: state.seasonYear, title, club: teamName, category: 'personal' });
+      addHighlight(state, '个人荣誉', `荣膺 ${trophyYear}【${title}】！`);
+      state.player.fame += 18;
+      state.player.followers += 38000;
+    };
+    const isEuroFinal = fixture.cupGroup === 'euro' || /欧冠|亚冠精英|解放者杯/.test(fixture.type || '');
+    if (isEuroFinal && !fixture.isNationalMatch) {
+      const cLabel = fixture.cupLabel || (/亚冠精英/.test(fixture.type || '') ? '亚冠精英' : /解放者杯/.test(fixture.type || '') ? '解放者杯' : '欧冠');
+      const euroMatches = (state.fixtures || []).filter((f) => f.played && f.result && (f.cupGroup === 'euro_league' || f.cupGroup === 'euro'));
+      const sumG = euroMatches.reduce((acc, f) => acc + (f.result.pGoals || 0), 0);
+      const sumA = euroMatches.reduce((acc, f) => acc + (f.result.pAssists || 0), 0);
+      if (sumG >= 6) addPersonalOnce(`👟 ${cLabel}金靴奖`, state.club.name);
+      if (sumA >= 4) addPersonalOnce(`🎯 ${cLabel}助攻王`, state.club.name);
+    }
+    const isIntlFinal = fixture.isNationalMatch && !fixture.isYouthNatMatch && /世界杯|欧洲杯|亚洲杯|美洲杯/.test(fixture.type || '');
+    if (isIntlFinal) {
+      const intlLabel = fixture.cupLabel || (/世界杯/.test(fixture.type || '') ? '世界杯' : /欧洲杯/.test(fixture.type || '') ? '欧洲杯' : /亚洲杯/.test(fixture.type || '') ? '亚洲杯' : '美洲杯');
+      const intlMatches = (state.fixtures || []).filter((f) => f.played && f.result && (f.cupGroup === 'intl_group' || f.cupGroup === 'intl') && (!f.tourYear || f.tourYear === trophyYear));
+      const sumG = intlMatches.reduce((acc, f) => acc + (f.result.pGoals || 0), 0);
+      const sumA = intlMatches.reduce((acc, f) => acc + (f.result.pAssists || 0), 0);
+      if (sumG >= 4) addPersonalOnce(`👟 ${intlLabel}金靴奖`, state.nat.name);
+      if (sumA >= 3) addPersonalOnce(`🎯 ${intlLabel}助攻王`, state.nat.name);
+    }
   }
 
   // 国家队正式比赛单独结算出场、进球、助攻与 FIFA 排名（青年国字号与奥运会严格不锁死成年 capTied！）
@@ -7758,8 +7817,11 @@ export function finalizeSeason(state) {
   // ============ 真实年度个人颁奖盛典（金球奖/世界足球先生/欧洲金靴/科帕/雅辛/普斯卡什/最佳阵容/大洲足球先生！） ============
   const gPlusA = ss.goals + ss.assists;
   const ovrNow = calcOvr(state.player);
-  const wonUcl = state.honors.some((h) => h.year === state.seasonYear && /欧冠/.test(h.title));
-  const wonWc = state.honors.some((h) => h.year === state.seasonYear && /世界杯|欧洲杯|美洲杯|亚洲杯/.test(h.title));
+  const isThisSeasonHonor = (h) => h.seasonYear === state.seasonYear
+    || h.year === state.seasonYear
+    || (h.seasonYear === undefined && h.year === state.seasonYear + 1);
+  const wonUcl = state.honors.some((h) => isThisSeasonHonor(h) && /欧冠.*冠军/.test(h.title));
+  const wonWc = state.honors.some((h) => isThisSeasonHonor(h) && /(世界杯|欧洲杯|美洲杯|亚洲杯)冠军/.test(h.title));
 
   // 计算年度金球竞争力评分（对比姆巴佩、哈兰德、维尼修斯、贝林厄姆、亚马尔、罗德里）
   const bdorScore = Math.round(

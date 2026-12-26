@@ -3039,7 +3039,17 @@ export function renderProfileTab(state) {
       const raw = String(h.title || '').trim();
       const norm = raw.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || raw;
       const iconMatch = raw.match(/^([\p{Extended_Pictographic}\uFE0F\u200D]+)/u);
-      const icon = iconMatch ? iconMatch[1] : '🏆';
+      const fallbackIcon = /金靴/.test(norm) ? '👟'
+        : /助攻王/.test(norm) ? '🎯'
+          : /MVP|最佳球员/.test(norm) ? '⭐'
+            : /金球/.test(norm) ? '🏆'
+              : /足球先生/.test(norm) ? '🌍'
+                : /雅辛/.test(norm) ? '🧤'
+                  : /金童|科帕/.test(norm) ? '✨'
+                    : /普斯卡什/.test(norm) ? '⚡'
+                      : /最佳阵容/.test(norm) ? '🌐'
+                        : '🏆';
+      const icon = iconMatch ? iconMatch[1] : fallbackIcon;
       if (!map.has(norm)) {
         map.set(norm, { title: norm, icon, count: 0, latestYear: h.year || 0, byClub: new Map() });
       }
