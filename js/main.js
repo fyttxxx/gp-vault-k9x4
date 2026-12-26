@@ -1397,7 +1397,7 @@ function handleAction(action, target) {
   if (action === 'so-shot' && liveMatch) {
     const out = resolveShootoutRound(state, liveMatch, target.dataset.zone);
     if (out) {
-      if (out.myScored) SFX.goal();
+      if (out.isGkMode ? out.isGkSaved : out.myScored) SFX.goal();
       else SFX.postHit();
       if (out.finished) {
         if (out.won) { SFX.champion(); triggerFxBanner(`点球 ${out.soScore} 绝杀!!`, 'gold', true, true); }

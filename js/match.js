@@ -51,12 +51,33 @@ function attachSkills(state, session, tags, choices) {
   unlocked.slice(0, 2).forEach((s) => {
     const lv = state.player.skills[s.id];
     const bonus = s.baseBonus + (lv - 1) * s.bonusPerLv;
-    // 严格区分防守扑救 / 传球助攻 / 射门得分技能，杜绝门将扑点或后卫长传变成「进球」！
+    // 严格区分防守扑救 / 传球助攻 / 射门得分技能，杜绝门将扑点、后卫长传或前锋头球抢点串台！
+    const isGkPos = state.player.position === 'GK';
     const isGkOnly = Array.isArray(s.positions) && s.positions.length === 1 && s.positions[0] === 'GK';
     const isPassSkill = s.id === 'scalpel_pass' || s.id === 'gk_long_throw' || s.id === 'cb_build_up' || s.id === 'fb_inverted' || s.id === 'fb_cutback_cross'
       || ((s.trigger.includes('playmake') || s.trigger.includes('longpass') || s.trigger.includes('pass')) && !s.trigger.includes('shot') && !s.trigger.includes('onevone') && !s.trigger.includes('longshot'));
-    const isDef = s.trigger.includes('defense') || (isGkOnly && !isPassSkill);
-    const kind = isDef ? 'save' : isPassSkill ? 'assist' : 'goal';
+    let kind;
+    if (isGkPos) {
+      // 门将视角：扑救/点球事件一律为 save；仅发球/长传反击事件允许为 assist（绝不误判为进球或扑点送助攻！）
+      const isGkPassEvent = tags.includes('longpass') || tags.includes('pass') || (tags.includes('playmake') && !tags.includes('defense') && !tags.includes('penalty'));
+      kind = (isPassSkill && isGkPassEvent) ? 'assist' : 'save';
+    } else if (s.id === 'air_dominator') {
+      // 泰山压顶：进攻角球头球为进球 goal，防守高空球为解围 save
+      kind = tags.includes('header') && !tags.includes('defense') ? 'goal' : 'save';
+    } else if (s.id === 'engine_lungs') {
+      // 无尽铁肺：防守回合为 save，反击推进为 assist，补时抢点为 goal
+      kind = tags.includes('defense') ? 'save' : tags.includes('counter') ? 'assist' : 'goal';
+    } else if (s.id === 'iron_press' || s.id === 'intercept_radar' || s.id === 'dm_tactical_foul') {
+      kind = tags.includes('defense') ? 'save' : 'assist';
+    } else if (s.id === 'clutch_time') {
+      kind = tags.includes('defense') ? 'save' : 'goal';
+    } else if (s.trigger.includes('defense') || isGkOnly) {
+      kind = 'save';
+    } else if (isPassSkill) {
+      kind = 'assist';
+    } else {
+      kind = 'goal';
+    }
     const highlightText = kind === 'save'
       ? `施展【${s.name}】关键化解对手必进球！`
       : kind === 'assist'
@@ -165,6 +186,7 @@ function buildSuddenEvent(state, session, minute) {
   const pos = state.player.position;
   const isClutch = minute >= 83;
   const isDefender = pos === 'CB' || pos === 'CDM';
+  const isFullback = pos === 'LB' || pos === 'RB';
   const isGk = pos === 'GK';
   const opp = session.fixture.oppShort;
   const buddy = getBestBuddy(state, session);
@@ -177,10 +199,17 @@ function buildSuddenEvent(state, session, minute) {
     pool = isClutch
       ? ['gk_clutch_save', 'gk_penalty', 'gk_corner_aerial']
       : ['gk_penalty', 'gk_onevone', 'gk_longshot', 'gk_corner_aerial', 'gk_sweeper_pass'];
+  } else if (isFullback) {
+    // 边后卫专属事件池：套边传中、回追拦截、反击长传与角球，不再像中锋一样每场刷单刀抢点球！
+    pool = isClutch
+      ? ['def_slide', 'wing_dribble', 'clutch_winner']
+      : ['def_slide', 'wing_dribble', 'counter_pass', 'corner_header', 'foul_provoke'];
+  } else if (isDefender) {
+    pool = isClutch
+      ? ['def_slide', 'corner_header', 'clutch_winner']
+      : ['def_slide', 'corner_header', 'counter_pass', 'foul_provoke'];
   } else if (isClutch) {
     pool = ['clutch_winner', 'freekick_danger', 'penalty_drama'];
-  } else if (isDefender) {
-    pool = ['def_slide', 'corner_header', 'counter_pass', 'foul_provoke'];
   } else {
     pool = ['onevone_chance', 'freekick_danger', 'wing_dribble', 'counter_pass', 'corner_header', 'penalty_drama', 'foul_provoke'];
   }
@@ -846,24 +875,58 @@ export function resolveShootoutRound(state, session, zoneId) {
   const so = session.shootout;
   if (!so || so.finished) return null;
   const zone = GOAL_GRID_ZONES.find((z) => z.id === zoneId) || GOAL_GRID_ZONES[0];
-  const comp = state.player.stats?.composure || 65;
-  const fin = state.player.stats?.finishing || 65;
-  const keeperDive = pick(['left', 'mid', 'right']);
-  const guessed = keeperDive === zone.side;
-  const myChance = state.godMode ? 96 : clamp(Math.round(74 + (fin * 0.4 + comp * 0.6 - 65) * 0.45 - zone.diff * 0.7 + (guessed ? -16 : 12)), 38, 96);
-  const myScored = randInt(1, 100) <= myChance;
-  so.myHistory.push(myScored);
-  if (myScored) so.myScore += 1;
+  let myScored = false;
+  let oppScored = false;
+  let isGkSaved = false;
 
-  const oppScored = state.godMode ? (Math.random() < 0.45) : (Math.random() < 0.72);
-  so.oppHistory.push(oppScored);
-  if (oppScored) so.oppScore += 1;
+  if (so.isGkMode) {
+    // 门将真实扑点模式：我方队友罚点按球队实力自动结算，玩家亲自预判飞身扑救对手每一脚！
+    const st = state.player.stats || {};
+    const myTeamStr = session.fixture.isNationalMatch ? state.nat.strength : state.club.strength;
+    const myTeamPenChance = state.godMode ? 96 : clamp(Math.round(76 + (myTeamStr - session.fixture.oppStrength) * 0.45), 62, 88);
+    myScored = randInt(1, 100) <= myTeamPenChance;
+    so.myHistory.push(myScored);
+    if (myScored) so.myScore += 1;
 
-  session.log.unshift({
-    min: 120,
-    text: `🥅 第 ${so.round} 轮点球：你射向【${zone.label}】${myScored ? '✅罚进!' : '❌被扑!'} ｜ 对手 ${oppScored ? '✅罚进' : '🧤射失'}（点球 ${so.myScore}-${so.oppScore}）`,
-    type: myScored ? 'goal' : 'info',
-  });
+    const oppShotZone = pick(GOAL_GRID_ZONES);
+    const sameSide = oppShotZone.side === zone.side;
+    const exactZone = oppShotZone.id === zone.id;
+    const gkCore = (st.gkReflexes || 60) * 0.4 + (st.gkDiving || 60) * 0.35 + (st.gkPositioning || 60) * 0.25;
+    const saveChance = state.godMode
+      ? 92
+      : clamp(Math.round(14 + (gkCore - 60) * 0.48 + (exactZone ? 46 : sameSide ? 28 : -8)), 6, 86);
+    isGkSaved = randInt(1, 100) <= saveChance;
+    oppScored = !isGkSaved;
+    so.oppHistory.push(oppScored);
+    if (oppScored) so.oppScore += 1;
+    if (isGkSaved) session.rating = clamp(session.rating + 0.45, 4.5, 10);
+
+    const sideCn = { left: '左侧', mid: '中路', right: '右侧' }[oppShotZone.side];
+    session.log.unshift({
+      min: 120,
+      text: `🧤 第 ${so.round} 轮扑点：队友 ${myScored ? '✅罚进' : '❌射失'} ｜ 你扑向【${zone.label}】，对手踢向${sideCn}${isGkSaved ? '——🔥神级扑出！' : '——❌差之毫厘被罚进'}（点球 ${so.myScore}-${so.oppScore}）`,
+      type: isGkSaved ? 'goal' : 'info',
+    });
+  } else {
+    const comp = state.player.stats?.composure || 65;
+    const fin = state.player.stats?.finishing || 65;
+    const keeperDive = pick(['left', 'mid', 'right']);
+    const guessed = keeperDive === zone.side;
+    const myChance = state.godMode ? 96 : clamp(Math.round(74 + (fin * 0.4 + comp * 0.6 - 65) * 0.45 - zone.diff * 0.7 + (guessed ? -16 : 12)), 38, 96);
+    myScored = randInt(1, 100) <= myChance;
+    so.myHistory.push(myScored);
+    if (myScored) so.myScore += 1;
+
+    oppScored = state.godMode ? (Math.random() < 0.45) : (Math.random() < 0.72);
+    so.oppHistory.push(oppScored);
+    if (oppScored) so.oppScore += 1;
+
+    session.log.unshift({
+      min: 120,
+      text: `🥅 第 ${so.round} 轮点球：你射向【${zone.label}】${myScored ? '✅罚进!' : '❌被扑!'} ｜ 对手 ${oppScored ? '✅罚进' : '🧤射失'}（点球 ${so.myScore}-${so.oppScore}）`,
+      type: myScored ? 'goal' : 'info',
+    });
+  }
 
   const rem = Math.max(0, so.maxRounds - so.round);
   const clinched = so.round <= so.maxRounds
@@ -886,11 +949,13 @@ export function resolveShootoutRound(state, session, zoneId) {
     session.lastBanner = { kind: won ? 'goal' : 'miss', text: won ? `🏆 点球 ${so.myScore}-${so.oppScore} 封神胜利！` : `💔 点球 ${so.myScore}-${so.oppScore} 惜败` };
     session.shootout = null;
     finishMatch(session, state);
-    return { finished: true, won, myScored, oppScored, soScore: `${so.myScore}-${so.oppScore}` };
+    return { finished: true, won, myScored, oppScored, isGkMode: Boolean(so.isGkMode), isGkSaved, soScore: `${so.myScore}-${so.oppScore}` };
   }
   so.round += 1;
-  session.lastBanner = { kind: myScored ? 'goal' : 'miss', text: `点球 ${so.myScore}-${so.oppScore} · 第 ${so.round} 轮准备` };
-  return { finished: false, myScored, oppScored, soScore: `${so.myScore}-${so.oppScore}` };
+  session.lastBanner = so.isGkMode
+    ? { kind: isGkSaved ? 'goal' : 'miss', text: `${isGkSaved ? '🧤 神扑救主！' : '遗憾被罚进'} · 点球 ${so.myScore}-${so.oppScore} · 第 ${so.round} 轮` }
+    : { kind: myScored ? 'goal' : 'miss', text: `点球 ${so.myScore}-${so.oppScore} · 第 ${so.round} 轮准备` };
+  return { finished: false, myScored, oppScored, isGkMode: Boolean(so.isGkMode), isGkSaved, soScore: `${so.myScore}-${so.oppScore}` };
 }
 
 // ==================== 结算玩家在突发事件里的选择 ====================
@@ -1102,11 +1167,14 @@ export function resolveMatchChoice(state, session, choiceId) {
     banner = { kind: 'save', text: '稳健处理！节奏掌握在手' };
   }
 
-  // 小概率在激烈对抗中出现轻伤（结合玻璃人/神躯体质倍率）
+  // 小概率在激烈对抗/扑救中出现轻伤（结合玻璃人/神躯体质倍率）
   const injuryTraitMult = state.player.injuryMult || 1;
   if (!state.godMode && Math.random() < (session.tacticId === 'protect' ? 0.008 : 0.025) * injuryTraitMult * (1 - (state.trainers.physio || 0) * 0.14)) {
     session.injuryDays = randInt(5, 16);
-    session.log.unshift({ min: ev.minute, text: `🩹 对抗中脚踝轻微扭伤，赛后需休养 ${session.injuryDays} 天。`, type: 'opp-goal' });
+    const injText = state.player.position === 'GK'
+      ? `🩹 扑救落地手指/肩膀轻微挫伤，赛后需休养 ${session.injuryDays} 天。`
+      : `🩹 对抗中脚踝轻微扭伤，赛后需休养 ${session.injuryDays} 天。`;
+    session.log.unshift({ min: ev.minute, text: injText, type: 'opp-goal' });
   }
 
   // 炸鱼模式免疫一切红黄牌，并保留至少一次爆笑冲突事件
@@ -1396,7 +1464,9 @@ export function finishMatch(session, state = null) {
     session.minute = 120;
     session.activeEvent = null;
     session.pendingCelebration = null;
+    const isGkSo = state.player.position === 'GK';
     session.shootout = {
+      isGkMode: isGkSo,
       round: 1,
       maxRounds: 5,
       myScore: 0,
@@ -1406,8 +1476,19 @@ export function finishMatch(session, state = null) {
       zones: GOAL_GRID_ZONES,
       finished: false,
     };
-    session.lastBanner = { kind: 'goal', text: isLeg2Euro ? `🚨 总比分 ${aggMy}-${aggOpp} 战平！进入 5 轮点球大战！` : '🚨 120\' 战平！进入 5 轮九宫格点球大战！' };
-    session.log.unshift({ min: 120, text: isLeg2Euro ? `🚨 次回合加时战罢，两回合总比分 ${aggMy}-${aggOpp}！比赛拖入生死点球大战！` : `🚨 加时赛战罢 ${session.myGoals}-${session.oppGoals}！比赛拖入生死点球大战，轮到你亲自主罚！`, type: 'info' });
+    session.lastBanner = {
+      kind: 'goal',
+      text: isGkSo
+        ? (isLeg2Euro ? `🧤 总比分 ${aggMy}-${aggOpp} 战平！轮到你守门扑点大战！` : '🧤 120\' 战平！进入 5 轮门将扑点大战！')
+        : (isLeg2Euro ? `🚨 总比分 ${aggMy}-${aggOpp} 战平！进入 5 轮点球大战！` : '🚨 120\' 战平！进入 5 轮九宫格点球大战！'),
+    };
+    session.log.unshift({
+      min: 120,
+      text: isGkSo
+        ? `🧤 加时战罢！比赛拖入生死点球大战——全场盯着你的手套，预判对手射门方向！`
+        : (isLeg2Euro ? `🚨 次回合加时战罢，两回合总比分 ${aggMy}-${aggOpp}！比赛拖入生死点球大战！` : `🚨 加时赛战罢 ${session.myGoals}-${session.oppGoals}！比赛拖入生死点球大战，轮到你亲自主罚！`),
+      type: 'info',
+    });
     return session;
   }
   session.minute = 90;

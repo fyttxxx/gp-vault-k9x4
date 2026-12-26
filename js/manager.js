@@ -3006,8 +3006,11 @@ function recordFmMatchOutcome(fm, fixture, myGoals, oppGoals, liveMeta, shootout
       p.goals = (p.goals || 0) + scCnt;
       p.assists = (p.assists || 0) + asCnt;
       p.yellow = (p.yellow || 0) + ylCnt;
+      const isCleanSheet = oppGoals === 0;
+      const gkCsBonus = isCleanSheet && p.pos === 'GK' ? 0.6 : (isCleanSheet && /CB|LB|RB/.test(p.pos) ? 0.3 : 0);
+      if (isCleanSheet && p.pos === 'GK') p.cleanSheets = (p.cleanSheets || 0) + 1;
       const baseRating = isWon ? 7.1 : isDraw ? 6.6 : 6.2;
-      const rating = clamp(Math.round((baseRating + scCnt * 0.9 + asCnt * 0.6 - ylCnt * 0.25 + (Math.random() - 0.45) * 1.1) * 10) / 10, 5.0, 9.8);
+      const rating = clamp(Math.round((baseRating + scCnt * 0.9 + asCnt * 0.6 + gkCsBonus - ylCnt * 0.25 + (Math.random() - 0.45) * 1.1) * 10) / 10, 5.0, 9.8);
       p.ratingSum = (p.ratingSum || 0) + rating;
       ratings.push({ id: p.id, name: p.name, pos: p.pos, rating, goals: scCnt, assists: asCnt });
 
@@ -3015,13 +3018,18 @@ function recordFmMatchOutcome(fm, fixture, myGoals, oppGoals, liveMeta, shootout
       p.stamina = clamp((p.stamina || 92) - cost + Math.round((train.stamDelta || 5) * 0.7), 35, 100);
       p.morale = clamp((p.morale || 72) + (isWon ? 4 : isDraw ? 0 : -4) + (train.moraleDelta || 0), 25, 100);
 
-      // 低概率受伤
+      // 低概率受伤（优先找同位置替补，绝不让门将受伤后拉前锋顶替首发门将！）
       if ((p.injuryDays || 0) <= 0 && Math.random() < (p.stamina < 60 ? 0.08 : 0.025) * medDisc) {
         p.injuryDays = randInt(7, 24);
         p.starter = false;
-        const replacement = fm.squad.find((x) => !x.starter && (x.injuryDays || 0) <= 0 && (x.suspGames || 0) <= 0);
+        const availSubs = fm.squad.filter((x) => !x.starter && x.id !== p.id && (x.injuryDays || 0) <= 0 && (x.suspGames || 0) <= 0);
+        const samePos = availSubs.find((x) => x.pos === p.pos);
+        const safeFallback = p.pos === 'GK'
+          ? availSubs.find((x) => x.pos === 'GK')
+          : availSubs.find((x) => x.pos !== 'GK');
+        const replacement = samePos || safeFallback || null;
         if (replacement) replacement.starter = true;
-        addFmLog(fm, `🏥 伤情播报：【${p.name}】在拼抢中拉伤，预计缺阵 ${p.injuryDays} 天！`);
+        addFmLog(fm, `🏥 伤情播报：【${p.name}】在${p.pos === 'GK' ? '扑救落地时' : '拼抢中'}拉伤，预计缺阵 ${p.injuryDays} 天！`);
       }
       // 小将成长
       if (p.age <= 22 && p.ovr < p.pa) {

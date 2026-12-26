@@ -760,8 +760,15 @@ function pickLine(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-export function buildMediaHeadline({ playerName, oppName, myGoals, oppGoals, pGoals, pAssists, rating, isDerby, isWon }) {
+export function buildMediaHeadline({ playerName, oppName, myGoals, oppGoals, pGoals, pAssists, rating, isDerby, isWon, playerPos = '' }) {
   const safeRating = Number(rating ?? 6.5);
+  if (playerPos === 'GK' && oppGoals === 0) {
+    return pickLine([
+      `零封叹息之墙！${playerName}全场高接低挡彻底锁死${oppName}，赛后高分${safeRating.toFixed(1)}！`,
+      `一夫当关万夫莫开！${playerName}稳健零封${oppName}（${myGoals}-${oppGoals}），门前如同拉上铁闸！`,
+      `金手套级统治力！${oppName}狂射无果，${playerName}赛后${safeRating.toFixed(1)}分带队零封！`,
+    ]);
+  }
   if (pGoals >= 3) {
     return pickLine([
       `封神之夜！${playerName}戴帽打穿${oppName}，评分${safeRating.toFixed(1)}震惊足坛！`,

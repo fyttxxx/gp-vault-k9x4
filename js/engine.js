@@ -5564,6 +5564,7 @@ export function commitMatchResult(state, fixture, result) {
     myGoals, oppGoals, pGoals, pAssists, rating,
     isDerby: fixture.type.includes('德比'),
     isWon,
+    playerPos: state.player.position,
   });
   if (fixture.isOwnerDerby || (state.empire?.ownedClub && fixture.oppName === state.empire.ownedClub.name)) {
     headline = `【足坛奇景·老板德比】${state.player.name}代表${state.club.shortName}在${fixture.type}中 ${myGoals}-${oppGoals} 对决自己控股的【${fixture.oppName}】，赛后笑称：“赢了心疼公账，输了心疼奖杯！”`;
@@ -5614,7 +5615,7 @@ export function quickSimulateMatch(state, fixture) {
     const pos = state.player.position;
     const gChance = pos === 'ST' ? 0.5 : pos === 'LW' || pos === 'RW' ? 0.36 : pos === 'CAM' ? 0.28 : pos === 'CM' ? 0.14 : pos === 'GK' ? 0.01 : 0.06;
     const dutyBoost = (state.club.isPenaltyTaker ? 0.09 : 0) + (state.club.isFreeKickTaker ? 0.05 : 0) + (state.nextMatchRevengeBuff ? 0.12 : 0);
-    const aChance = pos === 'CAM' ? 0.42 : pos === 'LW' || pos === 'RW' ? 0.34 : pos === 'CM' ? 0.28 : pos === 'ST' ? 0.2 : 0.1;
+    const aChance = pos === 'CAM' ? 0.42 : pos === 'LW' || pos === 'RW' ? 0.34 : pos === 'CM' ? 0.28 : (pos === 'LB' || pos === 'RB') ? 0.24 : pos === 'ST' ? 0.2 : pos === 'CDM' ? 0.12 : pos === 'GK' ? 0.02 : 0.06;
     const mult = isStarter ? 1 : 0.55;
     for (let i = 0; i < Math.max(1, myGoals); i++) {
       if (Math.random() < (gChance + dutyBoost) * mult * clamp(ovr / 68, 0.6, 1.45)) pGoals += 1;
@@ -8469,18 +8470,20 @@ export function finalizeSeason(state) {
   if (hasWorldie && Math.random() < 0.45) {
     grantAward('⚡ 普斯卡什奖 (年度最佳进球)', true);
   }
-  // 大洲足球先生
-  if (state.nat.label === '亚洲' && avgRating >= 7.5 && gPlusA >= 14) {
+  // 大洲足球先生（门将看零封、后卫看均分，避免纯以进球助攻一刀切卡死非锋线球员！）
+  const isGkRole = state.player.position === 'GK';
+  const isDefRole = ['CB', 'LB', 'RB', 'CDM'].includes(state.player.position);
+  if (state.nat.label === '亚洲' && avgRating >= 7.5 && (gPlusA >= 14 || (isGkRole && ss.cleanSheets >= 8) || (isDefRole && ss.apps >= 14 && avgRating >= 7.6))) {
     grantAward('🌏 亚洲足球先生', false);
   } else if (state.nat.label === '南美' && state.club.tier >= 3 && avgRating >= 7.7) {
     grantAward('🌎 南美最佳球员', false);
   }
-  // FIFPro 年度最佳阵容
-  if (state.club.tier >= 4 && avgRating >= 7.7 && gPlusA >= 16) {
+  // FIFPro 年度最佳阵容（门将凭零封、后卫凭铁血均分同样可入选！）
+  if (state.club.tier >= 4 && avgRating >= 7.7 && (gPlusA >= 16 || (isGkRole && ss.cleanSheets >= 10) || (isDefRole && ss.apps >= 14))) {
     grantAward('🌐 FIFPro 年度最佳阵容', false);
   }
   // 欧足联年度最佳 / FIFA 世界足球先生 / 金球奖（欧足联仅限欧洲俱乐部！）
-  if (clubRegion === '欧洲' && wonUcl && avgRating >= 7.8 && gPlusA >= 18) {
+  if (clubRegion === '欧洲' && wonUcl && avgRating >= 7.8 && (gPlusA >= 18 || (isGkRole && ss.cleanSheets >= 12) || (isDefRole && ss.apps >= 14))) {
     grantAward('🌟 欧足联年度最佳球员', true);
   }
   if (bdorRank === 1 && state.club.tier >= 4) {

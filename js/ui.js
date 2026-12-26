@@ -3578,21 +3578,26 @@ export function renderLiveMatchModal(state, session) {
             }
             return cells.join('');
           };
+          const gkZoneLabels = {
+            tl: '扑左上', tm: '守中上', tr: '扑右上',
+            ml: '扑左路', mm: '守中路', mr: '扑右路',
+            bl: '扑左下', bm: '守中下', br: '扑右下',
+          };
           return `
             <div class="match-event-box goal-glow">
-              <div class="match-event-tag">🥅 生死点球大战 · 第 ${so.round} 轮（${so.round > so.maxRounds ? '突然死亡' : `共${so.maxRounds}轮`}）</div>
+              <div class="match-event-tag">${so.isGkMode ? '🧤 门神扑点大战' : '🥅 生死点球大战'} · 第 ${so.round} 轮（${so.round > so.maxRounds ? '突然死亡' : `共${so.maxRounds}轮`}）</div>
               <h3 class="match-event-title tabular">点球比分：我方 ${so.myScore} - ${so.oppScore} 对手</h3>
               <div class="so-board">
                 <div class="so-row"><strong>我方</strong><div class="so-dots">${renderDots(so.myHistory, so.maxRounds)}</div></div>
                 <div class="so-row"><strong>对手</strong><div class="so-dots">${renderDots(so.oppHistory, so.maxRounds)}</div></div>
               </div>
-              <div class="small mt-6 mb-6" style="font-weight:900;color:var(--green)">🎯 亲自主罚：点选九宫格射门死角！</div>
+              <div class="small mt-6 mb-6" style="font-weight:900;color:var(--green)">${so.isGkMode ? '🧤 门将扑点：点击九宫格预判对手射门方向！' : '🎯 亲自主罚：点选九宫格射门死角！'}</div>
               <div class="goal-grid-box">
                 <div class="goal-grid">
                   ${(so.zones || []).map((z) => `
                     <button type="button" class="goal-zone-btn" data-action="so-shot" data-zone="${z.id}">
                       <span class="gz-icon">${z.icon}</span>
-                      <span>${esc(z.label)}</span>
+                      <span>${esc(so.isGkMode ? (gkZoneLabels[z.id] || z.label) : z.label)}</span>
                     </button>
                   `).join('')}
                 </div>
@@ -3694,7 +3699,7 @@ export function renderLiveMatchModal(state, session) {
           : session.pendingVar
             ? `<span class="small muted" style="width:100%;text-align:center">等待 VAR 判定与你的现场反应…</span>`
           : session.shootout && !session.shootout.finished
-            ? `<span class="small muted" style="width:100%;text-align:center">请在九宫格选择本轮点球射门角度！</span>`
+            ? `<span class="small muted" style="width:100%;text-align:center">${session.shootout.isGkMode ? '🧤 请在九宫格预判本轮飞身扑救方向！' : '请在九宫格选择本轮点球射门角度！'}</span>`
           : session.pendingCelebration
             ? `<span class="small muted" style="width:100%;text-align:center">先选一个封神庆祝动作！</span>`
             : ev
