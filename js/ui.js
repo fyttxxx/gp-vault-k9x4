@@ -32,7 +32,7 @@ import {
   getInvestmentSnapshot,
 } from './engine.js';
 import { TACTICS } from './match.js';
-import { PRESS_QUOTES, isSeniorSquad, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext } from './engine.js';
+import { PRESS_QUOTES, isSeniorSquad, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
 import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js';
 import { WORLD_LEAGUES } from './leagues.js';
 import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js';
@@ -2301,6 +2301,10 @@ export function renderProfileTab(state) {
         <div class="kv-row"><span class="kv-label">名气 / 粉丝</span><span class="kv-val tabular">${p.fame} · ${p.followers.toLocaleString('zh-CN')}</span></div>
         <div class="kv-row"><span class="kv-label">总出场 / 进球 / 助攻</span><span class="kv-val tabular">${cs.apps} / ${cs.goals} / ${cs.assists}</span></div>
         <div class="kv-row"><span class="kv-label">MVP 次数 / 荣誉数</span><span class="kv-val tabular">${cs.mvps} 次 · ${state.honors.length} 项</span></div>
+        ${(() => {
+          const hb = splitHonorsByCategory(state.honors);
+          return `<div class="kv-row"><span class="kv-label">荣誉明细</span><span class="kv-val small tabular">个人 ${hb.personal.length} · 俱乐部 ${hb.club.length} · 国家队 ${hb.national.length}</span></div>`;
+        })()}
         <div class="kv-row"><span class="kv-label">执教执照（预留FM模式）</span><span class="kv-val accent">${esc(lic.name)}</span></div>
       </div>
 
@@ -3027,54 +3031,68 @@ export function renderProfileTab(state) {
     `;
   }
 
-  // honors：按同一项荣誉归类汇总（标出 ×N 次，并按不同俱乐部列出夺冠年份！）
-  const honorGroupsMap = new Map();
-  (state.honors || []).forEach((h) => {
-    const raw = String(h.title || '').trim();
-    const norm = raw.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || raw;
-    const iconMatch = raw.match(/^([\p{Extended_Pictographic}\uFE0F\u200D]+)/u);
-    const icon = iconMatch ? iconMatch[1] : '🏆';
-    if (!honorGroupsMap.has(norm)) {
-      honorGroupsMap.set(norm, { title: norm, icon, count: 0, latestYear: h.year || 0, byClub: new Map() });
-    }
-    const g = honorGroupsMap.get(norm);
-    g.count += 1;
-    if ((h.year || 0) > g.latestYear) g.latestYear = h.year || 0;
-    const clubName = h.club || '未知球队';
-    if (!g.byClub.has(clubName)) g.byClub.set(clubName, []);
-    g.byClub.get(clubName).push(h.year);
-  });
-  const honorGroups = [...honorGroupsMap.values()].sort((a, b) => b.count - a.count || b.latestYear - a.latestYear);
+  // honors：严格分栏展示「个人荣誉 / 俱乐部荣誉 / 国家队荣誉」，同类自动汇总 ×N 并列出年份！
+  const honorBuckets = splitHonorsByCategory(state.honors || []);
+  const groupHonors = (list) => {
+    const map = new Map();
+    list.forEach((h) => {
+      const raw = String(h.title || '').trim();
+      const norm = raw.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || raw;
+      const iconMatch = raw.match(/^([\p{Extended_Pictographic}\uFE0F\u200D]+)/u);
+      const icon = iconMatch ? iconMatch[1] : '🏆';
+      if (!map.has(norm)) {
+        map.set(norm, { title: norm, icon, count: 0, latestYear: h.year || 0, byClub: new Map() });
+      }
+      const g = map.get(norm);
+      g.count += 1;
+      if ((h.year || 0) > g.latestYear) g.latestYear = h.year || 0;
+      const clubName = h.club || '未知球队';
+      if (!g.byClub.has(clubName)) g.byClub.set(clubName, []);
+      g.byClub.get(clubName).push(h.year);
+    });
+    return [...map.values()].sort((a, b) => b.count - a.count || b.latestYear - a.latestYear);
+  };
+  const renderHonorSection = (badgeCls, label, list, emptyText, accentColor) => {
+    const groups = groupHonors(list);
+    return `
+      <div class="card" style="border-left:4px solid ${accentColor}">
+        <div class="card-head">
+          <span class="${badgeCls}">${label}（${list.length}）</span>
+          <span class="pill pill-soft tabular">${groups.length} 种</span>
+        </div>
+        ${groups.length ? `
+          <div class="stat-list">
+            ${groups.map((g) => `
+              <div class="ticker-item" style="padding:8px 10px">
+                <div class="flex-between" style="gap:8px">
+                  <strong style="font-size:13px">${g.icon} ${esc(g.title)}</strong>
+                  <span class="pill ${g.count >= 3 ? 'pill-diamond' : 'pill-gold'} tabular">×${g.count}</span>
+                </div>
+                <div class="small muted mt-6" style="line-height:1.55">
+                  ${[...g.byClub.entries()].map(([clubName, years]) => {
+                    const sortedYears = [...years].sort((a, b) => a - b);
+                    return `<div>${esc(clubName)}：<strong style="color:var(--ink)" class="tabular">${sortedYears.join('、')}</strong></div>`;
+                  }).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p class="small muted mb-0">${emptyText}</p>`}
+      </div>
+    `;
+  };
 
   return `
     ${tabs}
     <div class="photo-banner mb-8" style="background-image:linear-gradient(90deg, rgba(16,22,20,0.74), rgba(16,22,20,0.34)), url('assets/trophy-night.jpg')">
-      <div><strong>👑 传奇荣誉陈列殿堂</strong><div class="small" style="color:rgba(255,255,255,0.9)">${esc(p.name)} · 共斩获 ${state.honors.length} 座奖杯与个人荣誉</div></div>
-    </div>
-    <div class="card">
-      <div class="card-head">
-        <span class="badge-navy">荣誉陈列室（${state.honors.length}）</span>
-        <span class="pill pill-soft tabular">${honorGroups.length} 种荣誉</span>
+      <div>
+        <strong>👑 传奇荣誉陈列殿堂</strong>
+        <div class="small" style="color:rgba(255,255,255,0.9)">${esc(p.name)} · 共斩获 ${state.honors.length} 项（个人 ${honorBuckets.personal.length} · 俱乐部 ${honorBuckets.club.length} · 国家队 ${honorBuckets.national.length}）</div>
       </div>
-      ${honorGroups.length ? `
-        <div class="stat-list">
-          ${honorGroups.map((g) => `
-            <div class="ticker-item" style="padding:8px 10px">
-              <div class="flex-between" style="gap:8px">
-                <strong style="font-size:13px">${g.icon} ${esc(g.title)}</strong>
-                <span class="pill ${g.count >= 3 ? 'pill-diamond' : 'pill-gold'} tabular">×${g.count}</span>
-              </div>
-              <div class="small muted mt-6" style="line-height:1.55">
-                ${[...g.byClub.entries()].map(([clubName, years]) => {
-                  const sortedYears = [...years].sort((a, b) => a - b);
-                  return `<div>${esc(clubName)}：<strong style="color:var(--ink)" class="tabular">${sortedYears.join('、')}</strong></div>`;
-                }).join('')}
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      ` : `<p class="muted">奖杯柜还是空的——赢下联赛冠军、杯赛冠军、金靴或金球奖就会摆在这里！</p>`}
     </div>
+    ${renderHonorSection('badge-orange', '🎖️ 个人荣誉', honorBuckets.personal, '暂无个人奖项——刷爆进球助攻、拿金靴/MVP/金童奖或金球奖就会陈列于此！', '#e67e22')}
+    ${renderHonorSection('badge-navy', '🏟️ 俱乐部荣誉', honorBuckets.club, '暂无俱乐部奖杯——随队赢下联赛、国内杯赛、欧冠/亚冠或世俱杯就会陈列于此！', '#1d3557')}
+    ${renderHonorSection('badge-navy', '🌍 国家队荣誉', honorBuckets.national, '暂无国家队荣誉——代表国青/国奥/成年队赢下世界杯、洲际杯、奥运或亚运奖牌就会陈列于此！', '#1f6430')}
   `;
 }
 

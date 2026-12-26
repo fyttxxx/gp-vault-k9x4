@@ -5138,7 +5138,7 @@ export function commitMatchResult(state, fixture, result) {
     const ys = ensureYouthNatState(state);
     const title = `🥉 ${fixture.cupLabel || '奥运男足'}铜牌`;
     ys.medals.unshift({ year: fixture.tourYear || state.seasonYear, medal: 'bronze', label: title });
-    state.honors.unshift({ year: state.seasonYear, title, club: `${state.nat.name}国奥` });
+    state.honors.unshift({ year: state.seasonYear, title, club: `${state.nat.name}国奥`, category: 'national' });
     addHighlight(state, '奥运夺牌', `率【${state.nat.name}国奥】拼下【${title}】！`);
     state.player.fame += 28;
     state.player.followers += 65000;
@@ -5153,7 +5153,7 @@ export function commitMatchResult(state, fixture, result) {
     } else {
       const title = `🥈 ${fixture.cupLabel || '奥运男足'}银牌`;
       ys.medals.unshift({ year: fixture.tourYear || state.seasonYear, medal: 'silver', label: title });
-      state.honors.unshift({ year: state.seasonYear, title, club: `${state.nat.name}国奥` });
+      state.honors.unshift({ year: state.seasonYear, title, club: `${state.nat.name}国奥`, category: 'national' });
       addHighlight(state, '奥运夺银', `随【${state.nat.name}国奥】勇夺【${title}】！`);
       state.player.fame += 32;
       state.player.followers += 75000;
@@ -5166,7 +5166,13 @@ export function commitMatchResult(state, fixture, result) {
     const tName = fixture.trophyName || `${fixture.type.replace('决赛', '')}冠军`;
     const isMega = /超级大世俱杯/.test(tName);
     const isHuge = /欧冠|世俱杯|世界杯|奥运/.test(tName);
-    state.honors.unshift({ year: state.seasonYear, title: tName, club: fixture.isYouthNatMatch ? `${state.nat.name}${fixture.isOlympic ? '国奥' : '国青'}` : /世界杯|欧洲杯|亚洲杯|美洲杯/.test(tName) ? state.nat.name : state.club.name });
+    const isNatTrophy = Boolean(fixture.isNationalMatch || fixture.isYouthNatMatch || /世界杯|欧洲杯|亚洲杯|美洲杯|奥运|亚运|世青赛|亚青赛|欧青赛/.test(tName));
+    state.honors.unshift({
+      year: state.seasonYear,
+      title: tName,
+      club: fixture.isYouthNatMatch ? `${state.nat.name}${fixture.isOlympic ? '国奥' : '国青'}` : /世界杯|欧洲杯|亚洲杯|美洲杯/.test(tName) ? state.nat.name : state.club.name,
+      category: isNatTrophy ? 'national' : 'club',
+    });
     addHighlight(state, isHuge ? '封神夺冠' : '夺冠', `勇夺【${tName}】！！`);
     state.player.fame += isMega ? 60 : isHuge ? 45 : 20;
     state.player.followers += isMega ? 120000 : isHuge ? 85000 : 28000;
@@ -6736,7 +6742,7 @@ export function playKingsLeagueTournament(state, cardId = 'double_goal') {
   state.player.fame += fameGain;
   state.player.morale = clamp(state.player.morale + 10, 15, 100);
   if (wonAll) {
-    state.honors.unshift({ year: state.seasonYear, title: '👑 7v7国王联赛冠军', club: '休赛期全明星' });
+    state.honors.unshift({ year: state.seasonYear, title: '👑 7v7国王联赛冠军', club: '休赛期全明星', category: 'club' });
     addHighlight(state, '国王联赛', `携【${trio}】使用【${card.name}】横扫 7v7 国王联赛夺冠！入账 ${formatMoney(cashGain)}！`);
   }
   const summary = { card, trio, roundsWon, wonAll, totalGoals, cashGain, folGain, fameGain, log };
@@ -6840,6 +6846,31 @@ export function recommendClubSigning(state, playerName) {
 }
 
 // ==================== GOAT 历史名人堂天梯 & 破纪录追踪器 ====================
+// 荣誉分类：严格区分「个人荣誉 / 国家队荣誉 / 俱乐部荣誉」（兼容旧存档自动识别）
+export function classifyHonorCategory(honor) {
+  if (!honor) return 'club';
+  if (honor.category === 'personal' || honor.category === 'national' || honor.category === 'club') {
+    return honor.category;
+  }
+  const title = String(honor.title || '').trim();
+  const club = String(honor.club || '').trim();
+  if (/金球奖|世界足球先生|足球先生|金靴|助攻王|最佳球员|MVP|金童奖|科帕奖|雅辛奖|普斯卡什|最佳阵容|南美最佳|FIFPro/i.test(title)) {
+    return 'personal';
+  }
+  if (/世界杯|欧洲杯|美洲杯|亚洲杯|非洲杯|欧国联|联合会杯|奥运|亚运|世青赛|亚青赛|欧青赛|土伦杯|国奥|国青|国家队/.test(title) || /(国家队|国奥|国青)$/.test(club)) {
+    return 'national';
+  }
+  return 'club';
+}
+
+export function splitHonorsByCategory(honors = []) {
+  const buckets = { personal: [], club: [], national: [] };
+  (honors || []).forEach((h) => {
+    buckets[classifyHonorCategory(h)].push(h);
+  });
+  return buckets;
+}
+
 export function calcGoatLeaderboard(state) {
   const honors = state.honors || [];
   const bdor = honors.filter((h) => /金球奖/.test(h.title || h)).length;
@@ -7755,7 +7786,8 @@ export function finalizeSeason(state) {
 
   const grantAward = (title, isMajor = false) => {
     awards.push(title);
-    state.honors.unshift({ year: state.seasonYear, title, club: state.club.name });
+    const category = classifyHonorCategory({ title, club: state.club.name });
+    state.honors.unshift({ year: state.seasonYear, title, club: state.club.name, category });
     if (isMajor) {
       addHighlight(state, '个人巅峰', `荣膺 ${state.seasonYear} 年【${title}】！`);
       state.player.fame += 35;
