@@ -40,11 +40,28 @@ function calcChance(state, session, statKey, bonus = 0) {
 
 // 为当前突发事件注入已解锁的匹配主动技能
 function attachSkills(state, session, tags, choices) {
-  const unlocked = MATCH_SKILLS.filter((s) => (state.player.skills[s.id] || 0) > 0 && s.trigger.some((t) => tags.includes(t)));
+  const unlocked = MATCH_SKILLS
+    .filter((s) => (state.player.skills[s.id] || 0) > 0 && s.trigger.some((t) => tags.includes(t)))
+    .sort((a, b) => {
+      // 优先展示匹配主事件标签（如 penalty）且等级更高的主动技能，避免扑点神技被排在后面永远上不了场
+      const aPri = a.trigger.includes(tags[0]) ? 1 : 0;
+      const bPri = b.trigger.includes(tags[0]) ? 1 : 0;
+      return bPri - aPri || (state.player.skills[b.id] || 0) - (state.player.skills[a.id] || 0);
+    });
   unlocked.slice(0, 2).forEach((s) => {
     const lv = state.player.skills[s.id];
     const bonus = s.baseBonus + (lv - 1) * s.bonusPerLv;
-    const isDef = s.trigger.includes('defense');
+    // 严格区分防守扑救 / 传球助攻 / 射门得分技能，杜绝门将扑点或后卫长传变成「进球」！
+    const isGkOnly = Array.isArray(s.positions) && s.positions.length === 1 && s.positions[0] === 'GK';
+    const isPassSkill = s.id === 'scalpel_pass' || s.id === 'gk_long_throw' || s.id === 'cb_build_up' || s.id === 'fb_inverted' || s.id === 'fb_cutback_cross'
+      || ((s.trigger.includes('playmake') || s.trigger.includes('longpass') || s.trigger.includes('pass')) && !s.trigger.includes('shot') && !s.trigger.includes('onevone') && !s.trigger.includes('longshot'));
+    const isDef = s.trigger.includes('defense') || (isGkOnly && !isPassSkill);
+    const kind = isDef ? 'save' : isPassSkill ? 'assist' : 'goal';
+    const highlightText = kind === 'save'
+      ? `施展【${s.name}】关键化解对手必进球！`
+      : kind === 'assist'
+        ? `施展【${s.name}】撕裂防线送上致命助攻！`
+        : `用一记震撼全场的【${s.name}】点燃看台！`;
     choices.unshift({
       id: `skill_${s.id}`,
       label: `${s.icon} 施展【${s.name} Lv.${lv}】`,
@@ -52,18 +69,18 @@ function attachSkills(state, session, tags, choices) {
       isSkill: true,
       stat: s.stat,
       chance: calcChance(state, session, s.stat, bonus),
-      kind: isDef ? 'save' : s.id === 'scalpel_pass' ? 'assist' : 'goal',
+      kind,
       skillName: s.name,
       fameMult: s.fameMult || 1.4,
-      highlightText: `用一记震撼全场的【${s.name}】点燃看台！`,
+      highlightText,
     });
   });
-  // 死党 / 父子 / 国家队同袍连线专属合体技（严格隔离国家队与俱乐部，绝不让德国门将特尔施特根代表国足打脚后跟二过一！）
+  // 死党 / 父子 / 国家队同袍连线专属合体技（严格隔离国家队与俱乐部，且排除门将杜绝门将跑去打撞墙二过一破门！）
   const isNatMatch = Boolean(session?.fixture?.isNationalMatch);
   const allClubMates = isNatMatch ? [] : [...(state.club?.squad || []), ...(state.club?.bench || [])].filter((m) => m && !m.isMe && !isGkMate(m));
   const sonMate = allClubMates.find((m) => m.isSon);
   const bestBuddy = sonMate || getBestBuddy(state, session);
-  if (bestBuddy && !tags.includes('defense') && (bestBuddy.isSon || bestBuddy.isNatMate || (bestBuddy.affinity || 0) >= 80) && Math.random() < (bestBuddy.isNatMate ? 0.35 : 0.45)) {
+  if (bestBuddy && state.player.position !== 'GK' && !tags.includes('defense') && (bestBuddy.isSon || bestBuddy.isNatMate || (bestBuddy.affinity || 0) >= 80) && Math.random() < (bestBuddy.isNatMate ? 0.35 : 0.45)) {
     const isParentSon = Boolean(bestBuddy.isSon);
     const isNat = Boolean(bestBuddy.isNatMate);
     choices.unshift({
@@ -307,7 +324,7 @@ function buildSuddenEvent(state, session, minute) {
       };
     }
     if (pickType === 'gk_sweeper_pass') {
-      const choices = attachSkills(state, session, ['longpass', 'pass'], [
+      const choices = attachSkills(state, session, ['longpass', 'pass', 'playmake'], [
         { id: 'gk_long_assist', label: buddy ? `大脚长传精准制导找【${buddy.name}】！` : '60 米手抛/大脚直塞打穿身后！', sub: buddy ? '死党反击默契加成！门将直接刷助攻！' : '诺伊尔式发动闪击，有机会刷助攻！', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', buddy ? 10 : 4), kind: 'assist', highlightText: buddy ? `60米神级手抛/大脚精准连线【${buddy.name}】单刀破门！` : '门将精确长传直接助攻队友单刀破门！' },
         { id: 'gk_quick_roll', label: '快速手抛球发动边路快攻', sub: '依赖手型与长传 · 稳健策动反击', stat: 'longPass', chance: calcChance(state, session, 'longPass', 9), kind: 'assist', highlightText: '快发手抛球撕开对手尚未落位的防线' },
         { id: 'gk_safe_build', label: '冷静短传中卫化解高位逼抢', sub: '依赖冷静 · 绝不后场玩火', stat: 'composure', chance: calcChance(state, session, 'composure', 14), kind: 'safe', highlightText: '门前冷静脚下摆脱化解逼抢' },
@@ -337,7 +354,7 @@ function buildSuddenEvent(state, session, minute) {
 
   if (pickType === 'def_slide' || pickType === 'gk_onevone' || pickType === 'gk_penalty') {
     const isPen = pickType === 'gk_penalty';
-    const choices = attachSkills(state, session, ['defense', 'penalty'], isGk
+    const choices = attachSkills(state, session, isPen ? ['penalty', 'defense'] : ['defense'], isGk
       ? (isPen
         ? [
           { id: 'def_tackle', label: '预判飞身扑向死角！', sub: '依赖反应与扑救 · 扑出评分飙升！', stat: 'gkReflexes', chance: calcChance(state, session, 'gkReflexes', -6), kind: 'save', highlightText: '神级飞身扑出对手关键点球！' },
@@ -1064,11 +1081,105 @@ export function resolveMatchChoice(state, session, choiceId) {
     session.red = 0;
   }
 
-  // ⚡ 技能连招窗口：施展主动技能成功后，适度触发二段必杀（限制单场上限，防止炸鱼模式打出离谱两位数）
+  // ⚡ 技能连招窗口：按位置与触发技能类型严格分流（彻底杜绝门将扑救/出击后弹出「晃懵防线迎球爆射死角」！）
+  const isGkPos = state.player.position === 'GK';
   const comboLimit = state.godMode ? 1 : 2;
   const comboChance = state.godMode ? 0.45 : session.isRivalMatch ? 0.55 : 0.45;
   const canComboGoal = !state.godMode || session.myGoals < 6;
-  if (choice.isSkill && success && !choice.isCombo && session.red === 0 && (session.combosUsed || 0) < comboLimit && canComboGoal && Math.random() < comboChance) {
+  const canTriggerCombo = choice.isSkill && success && !choice.isCombo && session.red === 0
+    && (session.combosUsed || 0) < comboLimit && Math.random() < comboChance;
+
+  if (canTriggerCombo && isGkPos && choice.kind === 'save') {
+    session.combosUsed = (session.combosUsed || 0) + 1;
+    const secondGkSkill = MATCH_SKILLS.find((s) => (state.player.skills[s.id] || 0) > 0 && s.positions?.includes('GK') && s.trigger.includes('defense') && s.name !== choice.skillName);
+    const bonusChoices = [
+      {
+        id: 'combo_gk_save',
+        label: secondGkSkill ? `🧤 衔接【${secondGkSkill.name}】极限二连封！` : '🧤 弹簧二连扑！死死摁住折射补射！',
+        sub: '门神必杀！化解补射获双倍高光名气 + 评分暴涨',
+        isSkill: true,
+        isCombo: true,
+        stat: secondGkSkill ? secondGkSkill.stat : 'gkReflexes',
+        chance: state.godMode ? 90 : calcChance(state, session, secondGkSkill ? secondGkSkill.stat : 'gkReflexes', 12),
+        kind: 'save',
+        skillName: secondGkSkill ? `${choice.skillName} → ${secondGkSkill.name}` : `${choice.skillName} · 二连扑`,
+        fameMult: 2.2,
+        highlightText: `🧤 惊天二连救险！【${choice.skillName}】衔接${secondGkSkill ? `【${secondGkSkill.name}】` : '门线弹簧二连扑'}！`,
+      },
+      {
+        id: 'combo_gk_throw',
+        label: '🏹 趁对手压上！60 米手抛/大脚直塞反击！',
+        sub: '由守转攻！成功直接刷出门将神级助攻',
+        isSkill: true,
+        isCombo: true,
+        stat: 'gkKicking',
+        chance: state.godMode ? 88 : calcChance(state, session, 'gkKicking', 10),
+        kind: 'assist',
+        skillName: `${choice.skillName} · 反击长传`,
+        fameMult: 2.0,
+        highlightText: `🏹 【${choice.skillName}】化解后直接 60 米手抛/大脚发动反击助攻破门！`,
+      },
+      {
+        id: 'combo_safe',
+        label: '稳稳抱住皮球压慢节奏，等防线落位',
+        sub: '保住本回合精彩扑救评分不冒险',
+        isCombo: true,
+        stat: 'gkHandling',
+        chance: 96,
+        kind: 'safe',
+        highlightText: '神扑后稳稳没收皮球，指挥防线重新落位',
+      },
+    ];
+    session.activeEvent = {
+      minute: ev.minute,
+      tag: '🧤 门神二连击窗口！',
+      title: '补射危机与反击良机——一念封神！',
+      desc: `你的【${choice.skillName}】神勇化解首波攻势！皮球仍在禁区前沿弹动，趁势选择收尾动作：`,
+      choices: bonusChoices,
+    };
+    session.lastBanner = { kind: 'save', text: `🧤 【${choice.skillName}】成功！触发门神二连击窗口！` };
+    return { success, roll, chance: choice.chance, banner: session.lastBanner, triggeredCombo: true };
+  }
+
+  if (canTriggerCombo && !isGkPos && choice.kind === 'save') {
+    session.combosUsed = (session.combosUsed || 0) + 1;
+    const bonusChoices = [
+      {
+        id: 'combo_def_counter',
+        label: '⚡ 断球后一脚长传/直塞发动致命反击！',
+        sub: '由守转攻！成功直取助攻 + 评分暴涨',
+        isSkill: true,
+        isCombo: true,
+        stat: 'longPass',
+        chance: state.godMode ? 88 : calcChance(state, session, 'longPass', 12),
+        kind: 'assist',
+        skillName: `${choice.skillName} · 反击发牌`,
+        fameMult: 1.9,
+        highlightText: `⚡ 【${choice.skillName}】干净抢断后一脚致命长传策动反击破门！`,
+      },
+      {
+        id: 'combo_safe',
+        label: '稳稳护球回传门将/中卫，落袋为安',
+        sub: '保住本回合精彩抢断评分不冒险',
+        isCombo: true,
+        stat: 'composure',
+        chance: 95,
+        kind: 'safe',
+        highlightText: '关键解围后沉稳控制球权',
+      },
+    ];
+    session.activeEvent = {
+      minute: ev.minute,
+      tag: '🛡️ 断球反击窗口触发！',
+      title: '完美抢断——瞬间由守转攻！',
+      desc: `你的【${choice.skillName}】干净瓦解对手攻势，对面防线还来不及回撤！是否直接发动反击？`,
+      choices: bonusChoices,
+    };
+    session.lastBanner = { kind: 'save', text: `🛡️ 【${choice.skillName}】成功！触发断球反击窗口！` };
+    return { success, roll, chance: choice.chance, banner: session.lastBanner, triggeredCombo: true };
+  }
+
+  if (canTriggerCombo && !isGkPos && choice.kind === 'goal' && canComboGoal) {
     session.combosUsed = (session.combosUsed || 0) + 1;
     const comboFinisher = MATCH_SKILLS.find((s) => (state.player.skills[s.id] || 0) > 0 && s.name !== choice.skillName && (s.trigger.includes('shot') || s.trigger.includes('onevone') || s.trigger.includes('longshot')));
     const bonusChoices = [
@@ -1201,6 +1312,13 @@ export function buildFanComments(state, session) {
   const opp = session.fixture.oppShort;
   const won = session.myGoals > session.oppGoals;
   const lost = session.myGoals < session.oppGoals;
+  if (state.player.position === 'GK' && session.oppGoals === 0) {
+    return [
+      { user: '门前叹息之墙', text: `零封！！${name}今晚这双手跟涂了强力胶一样，${opp}射得再猛也别想进！` },
+      { user: '熬夜看球老哥', text: `后防线今天全靠${name}一个人擦屁股，不给本场MVP真说不过去！` },
+      { user: '金手套预言家', text: `按这零封效率踢下去，这赛季金手套可以直接刻${name}名字了！` },
+    ];
+  }
   if (session.pGoals >= 3) {
     return [
       { user: '熬夜看球老哥', text: `卧槽！！${name}今晚这帽子戏法直接把我从床上喊醒了，邻居差点报警！` },
