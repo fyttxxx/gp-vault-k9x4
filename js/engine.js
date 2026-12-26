@@ -3865,6 +3865,9 @@ export function advanceDays(state, days, opts = {}) {
       }
     });
 
+    // 每日推进后检测满 10 个月（300 天）预产期伴侣平安分娩
+    checkDuePregnancies(state);
+
     const dailyXp = Math.round(calcDailyTrainXp(state) * modeXpMult);
     xpGained += dailyXp;
     const lv = grantXp(state, dailyXp);
@@ -7359,10 +7362,11 @@ export function finalizeSeason(state) {
       if (state.marriage.suspicion >= 72 && Math.random() < 0.55) {
         triggerWifeUltimatum(state, sp, pick(secretGfs));
       }
-    } else if (sp && sp.affinity >= 85 && (state.children || []).length < 6 && state.nightlifeUnlocked && !state.pendingDrama && Math.random() < 0.18) {
+    } else if (sp && !isPartnerPregnant(state, sp) && sp.affinity >= 85 && (state.children || []).length < 6 && state.nightlifeUnlocked && !state.pendingDrama && Math.random() < 0.18) {
       queueBabyDrama(state, sp, true);
     }
   }
+  checkDuePregnancies(state);
   state.partners.forEach((pt) => {
     if (pt.status !== '正室妻子') pt.affinity = clamp((pt.affinity || 60) - 2, 15, 100);
   });
@@ -7646,32 +7650,126 @@ export function calcDivorceCost(state, isCheating = false) {
   return Math.min(cash, Math.round(cash * (isCheating ? 0.42 : 0.25)));
 }
 
+function diffCalendarDays(laterDate, earlierDate) {
+  const a = Date.parse(`${laterDate}T00:00:00Z`);
+  const b = Date.parse(`${earlierDate}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.round((a - b) / 86400000);
+}
+
+export const PREGNANCY_DAYS = 300; // 怀胎十月（10 个月 ≈ 300 天）
+
+export function isPartnerPregnant(state, pt) {
+  if (!pt?.pregnant || !pt.dueDate) return false;
+  return (state?.date || '2026-08-01') < pt.dueDate;
+}
+
+export function getPregnancyInfo(state, pt) {
+  if (!isPartnerPregnant(state, pt)) return null;
+  const elapsed = clamp(diffCalendarDays(state.date, pt.pregnantSince || state.date), 0, PREGNANCY_DAYS);
+  const daysLeft = Math.max(0, diffCalendarDays(pt.dueDate, state.date));
+  const month = clamp(Math.floor(elapsed / 30) + 1, 1, 10);
+  const pct = clamp(Math.round((elapsed / PREGNANCY_DAYS) * 100), 5, 100);
+  return { month, totalMonths: 10, elapsed, daysLeft, dueDate: pt.dueDate, pct };
+}
+
+export function checkDuePregnancies(state) {
+  if (!state?.partners?.length) return [];
+  const born = [];
+  state.partners.forEach((pt) => {
+    if (!pt?.pregnant || !pt.dueDate) return;
+    if ((state.date || '2026-08-01') < pt.dueDate) return;
+    const pb = pt.pendingBaby || {};
+    pt.pregnant = false;
+    pt.pregnantSince = null;
+    pt.dueDate = null;
+    pt.pendingBaby = null;
+    if (!pb.recognized) return;
+
+    const isMarital = Boolean(pb.isMarital);
+    const isGrand = Boolean(pb.isGrand);
+    const tProf = rollChildTalentProfile(isGrand, isMarital);
+    const tMeta = getChildTalentMeta(tProf.talent);
+    const babyFirst = pick(BABY_NAMES_FIRST);
+    const surname = (state.player?.name || '小').slice(0, 1);
+    const child = {
+      id: `ch_${Date.now()}_${randInt(10, 999)}`,
+      name: pb.babyName || `${surname}${babyFirst}`,
+      motherName: pt.name,
+      recognized: true,
+      isMarital,
+      age: 0,
+      supportPerYear: isMarital ? 80000 : 60000,
+      ...tProf,
+    };
+    if (!state.children) state.children = [];
+    state.children.push(child);
+    state.player.fame += isGrand ? 28 : 12;
+    state.player.followers += isGrand ? 85000 : 30000;
+    state.player.morale = clamp(state.player.morale + (isGrand ? 22 : 10), 15, 100);
+    if (!isMarital && state.marriage) {
+      state.marriage.suspicion = clamp((state.marriage.suspicion || 0) + 45, 0, 100);
+      state.scandalLevel = clamp((state.scandalLevel || 0) + 25, 0, 100);
+    }
+    addHighlight(state, isMarital ? '十月诞子' : '球星二代', `怀胎十月平安降生！迎来【${child.name}】（母亲：${pt.name}，${tMeta.label}·潜${child.talent}）！`);
+    addLog(state, `👶🎉 十月怀胎期满！【${pt.name}】平安诞下【${child.name}】（${tMeta.label} · 初始潜 ${child.talent}）！`);
+    born.push(child);
+  });
+  return born;
+}
+
+export function doPrenatalCare(state, partnerId) {
+  ensureFamilyState(state);
+  const pt = (state.partners || []).find((x) => x.id === partnerId);
+  if (!pt) return { ok: false, reason: '未找到该伴侣' };
+  const info = getPregnancyInfo(state, pt);
+  if (!info) return { ok: false, reason: `【${pt.name}】目前不在孕期中` };
+  const cost = 20000;
+  if (state.player.cash < cost) return { ok: false, reason: `陪产检营养花费不足（需 ${formatMoney(cost)}）` };
+  state.player.cash -= cost;
+  pt.affinity = clamp((pt.affinity || 65) + 12, 0, 100);
+  pt.giftSpent = (pt.giftSpent || 0) + cost;
+  state.player.morale = clamp(state.player.morale + 8, 15, 100);
+  state.player.followers += 12000;
+  state.personality.discipline = clamp((state.personality.discipline || 50) + 2, 10, 100);
+  const sp = getSpouse(state);
+  if (sp && pt.id === sp.id) {
+    state.marriage.suspicion = Math.max(0, (state.marriage.suspicion || 0) - 10);
+  }
+  addLog(state, `🩺 陪孕期【${pt.name}】（第 ${info.month}/10 月）完成产检与滋补，好感 ${pt.affinity}，粉丝 +1.2万！`);
+  return { ok: true, info, msg: `🩺 已陪【${pt.name}】产检（孕${info.month}/10月 · 剩${info.daysLeft}天）！` };
+}
+
 function queueBabyDrama(state, mother, isMarital = false) {
+  if (!mother || isPartnerPregnant(state, mother)) return null;
   const babyFirst = pick(BABY_NAMES_FIRST);
   const surname = state.player.name.slice(0, 1) || '小';
+  const estDue = addDays(state.date, PREGNANCY_DAYS);
   const drama = isMarital ? {
     type: 'baby_news',
     isMarital: true,
     title: `👶 天大喜讯！妻子【${mother.name}】怀孕了！`,
-    desc: `婚内迎来爱的结晶！俱乐部队友和全网球迷都在等着你的官宣消息！`,
+    desc: `婚内迎来爱的结晶！确认后需怀胎十月（预计 ${estDue} 分娩），孕期内禁止亲密行为，可安心陪产检！`,
+    motherId: mother.id,
     motherName: mother.name,
     babyName: `${surname}${babyFirst}`,
     choices: [
-      { id: 'acknowledge', label: '🍼 盛大官宣！承担每年 8万 精英抚养', sub: '婚生星二代（高天赋加成！）· 声望/粉丝暴涨', cost: 0 },
-      { id: 'grand_party', label: '🎉 砸 30万 办豪华宝宝性别派对', sub: '婚生星二代 + 天赋保底84 + 士气/粉丝拉满！', cost: 300000 },
-      { id: 'abort', label: '低调延后计划（5万 调养费）', sub: '本轮不生，但妻子好感 -10、士气 -6', cost: 50000 },
+      { id: 'acknowledge', label: '🍼 盛大官宣！进入 10 个月孕期', sub: `预产期 ${estDue} · 出生后每年 8万 抚养`, cost: 0 },
+      { id: 'grand_party', label: '🎉 砸 30万 办宝宝性别派对', sub: `预产期 ${estDue} · 婚生星二代 + 粉丝拉满！`, cost: 300000 },
+      { id: 'abort', label: '低调延后计划（5万 调养费）', sub: '本轮不进入孕期，但妻子好感 -10、士气 -6', cost: 50000 },
     ],
   } : {
     type: 'baby_news',
     isMarital: false,
     title: `🚨 大瓜！【${mother.name}】通知：“我怀孕了！”`,
     desc: state.marriage
-      ? `糟了！你已有妻子【${state.marriage.spouseName}】，而婚外对象【${mother.name}】发来体检单！一旦认领几乎必爆大瓜！`
-      : `【${mother.name}】发来消息与体检单——你极可能要当爸爸了！媒体一旦风声走漏，这将是本赛季最炸裂的头版新闻！`,
+      ? `糟了！你已有妻子【${state.marriage.spouseName}】，而婚外对象【${mother.name}】发来体检单！确认后需 10 个月分娩（预产期 ${estDue}）！`
+      : `【${mother.name}】发来消息与体检单——确认后需怀胎十月（预计 ${estDue} 平安分娩），孕期内禁止亲密互动！`,
+    motherId: mother.id,
     motherName: mother.name,
     babyName: `${surname}${babyFirst}`,
     choices: [
-      { id: 'acknowledge', label: '大方认下！承担每年 6万 抚养费', sub: state.marriage ? '获得【认领私生子】，但妻子怀疑度 +45！' : '获得【球星二代】传承 + 成熟度/口碑反转', cost: 0 },
+      { id: 'acknowledge', label: '大方认下！进入 10 个月孕期', sub: state.marriage ? `预产期 ${estDue} · 出生后妻子怀疑度 +45！` : `预产期 ${estDue} · 出生后每年 6万 抚养`, cost: 0 },
       { id: 'abort', label: '双方协商终止妊娠（8万 康复营养费）', sub: '无后续抚养费，但士气 -6 / 自律 -4 / 花边 +10', cost: 80000 },
       { id: 'nda', label: '砸 35万 签保密协议私下解决', sub: '短期保住清白，但花边隐患 +15', cost: 350000 },
     ],
@@ -7794,6 +7892,10 @@ export function doMarriageAction(state, kind) {
   };
   const cfg = cfgMap[kind];
   if (!cfg) return { ok: false, reason: '未知互动' };
+  const pregInfo = getPregnancyInfo(state, sp);
+  if (kind === 'try_baby' && pregInfo) {
+    return { ok: false, reason: `妻子【${sp.name}】已怀孕第 ${pregInfo.month}/10 月（预产期 ${pregInfo.dueDate}，剩 ${pregInfo.daysLeft} 天），孕期内不能备孕或亲密，请改为陪产检！` };
+  }
   if (state.player.cash < cfg.cost) return { ok: false, reason: `存款不足（需 ${formatMoney(cfg.cost)}）` };
 
   state.player.cash -= cfg.cost;
@@ -7808,7 +7910,7 @@ export function doMarriageAction(state, kind) {
   state.marriage.suspicion = clamp((state.marriage.suspicion || 0) + cfg.susp, 0, 100);
 
   let drama = null;
-  if (cfg.babyChance && !state.pendingDrama && (state.children || []).length < 8 && Math.random() < cfg.babyChance) {
+  if (cfg.babyChance && !pregInfo && !state.pendingDrama && (state.children || []).length < 8 && Math.random() < cfg.babyChance) {
     drama = queueBabyDrama(state, sp, true);
   }
   addLog(state, `💑 与妻子【${sp.name}】完成「${cfg.label}」（好感${sp.affinity} · 怀疑度${state.marriage.suspicion}%）${drama ? ' · 喜提孕事大惊喜！' : ''}`);
@@ -7819,6 +7921,10 @@ export function datePartner(state, partnerId) {
   ensureFamilyState(state);
   const pt = state.partners.find((x) => x.id === partnerId);
   if (!pt) return { ok: false, reason: '未找到该伴侣' };
+  const pregInfo = getPregnancyInfo(state, pt);
+  if (pregInfo) {
+    return { ok: false, reason: `【${pt.name}】当前怀孕第 ${pregInfo.month}/10 月（预产期 ${pregInfo.dueDate}，剩 ${pregInfo.daysLeft} 天），无法与孕期伴侣亲密约会，请改点「产检」陪伴！` };
+  }
   const cost = 50000;
   if (state.player.cash < cost) return { ok: false, reason: `存款不足（约会需 ${formatMoney(cost)}）` };
   state.player.cash -= cost;
@@ -7900,6 +8006,10 @@ export function tryBabyWithPartner(state, partnerId) {
   ensureFamilyState(state);
   const pt = state.partners.find((x) => x.id === partnerId);
   if (!pt) return { ok: false, reason: '未找到该伴侣' };
+  const pregInfo = getPregnancyInfo(state, pt);
+  if (pregInfo) {
+    return { ok: false, reason: `【${pt.name}】已怀孕第 ${pregInfo.month}/10 月（预产期 ${pregInfo.dueDate}，剩 ${pregInfo.daysLeft} 天），孕期内不能重复造人或亲密行为！` };
+  }
   const sp = getSpouse(state);
   const isMarital = Boolean(sp && pt.id === sp.id);
   const cost = isMarital ? 50000 : 80000;
@@ -8312,8 +8422,9 @@ export function doNightlifeActivity(state, itemId) {
       ],
     };
   } else if (item.babyChance && state.partners.length > 0 && Math.random() < item.babyChance) {
-    const mother = newPartner || pick(state.partners);
-    drama = queueBabyDrama(state, mother, Boolean(sp && mother.id === sp.id));
+    const eligible = state.partners.filter((x) => !isPartnerPregnant(state, x));
+    const mother = (newPartner && !isPartnerPregnant(state, newPartner)) ? newPartner : (eligible.length ? pick(eligible) : null);
+    if (mother) drama = queueBabyDrama(state, mother, Boolean(sp && mother.id === sp.id));
   }
 
   if (drama) state.pendingDrama = drama;
@@ -8345,31 +8456,31 @@ export function resolveDramaChoice(state, choiceId) {
         const pay = Math.min(state.player.cash, 300000);
         state.player.cash -= pay;
       }
-      const tProf = rollChildTalentProfile(isGrand, isMarital);
-      const tMeta = getChildTalentMeta(tProf.talent);
-      const child = {
-        id: `ch_${Date.now()}_${randInt(10, 999)}`,
-        name: d.babyName,
-        motherName: d.motherName,
-        recognized: true,
-        isMarital,
-        age: 0,
-        supportPerYear: isMarital ? 80000 : 60000,
-        ...tProf,
-      };
-      if (!state.children) state.children = [];
-      state.children.push(child);
-      state.player.fame += isGrand ? 28 : 12;
-      state.player.followers += isGrand ? 85000 : 30000;
-      state.player.morale = clamp(state.player.morale + (isGrand ? 22 : 10), 15, 100);
-      if (!isMarital && state.marriage) {
-        state.marriage.suspicion = clamp((state.marriage.suspicion || 0) + 45, 0, 100);
-        state.scandalLevel = clamp((state.scandalLevel || 0) + 25, 0, 100);
-        msg = `已认领婚外子【${child.name}】（${tMeta.label} · 潜 ${child.talent}）！妻子怀疑度飙升至 ${state.marriage.suspicion}%！`;
-      } else {
-        msg = `喜迎${isMarital ? '婚生嫡子' : '球星二代'}【${child.name}】（${tMeta.label} · 初始潜 ${child.talent}，随成长还会大幅波动！）${isGrand ? '，豪华派对引爆全网祝福！' : '！'}`;
+      const mother = (state.partners || []).find((x) => (d.motherId && x.id === d.motherId) || x.name === d.motherName);
+      const dueDate = addDays(state.date, PREGNANCY_DAYS);
+      if (mother) {
+        mother.pregnant = true;
+        mother.pregnantSince = state.date;
+        mother.dueDate = dueDate;
+        mother.pendingBaby = {
+          babyName: d.babyName,
+          motherName: d.motherName,
+          isMarital,
+          isGrand,
+          recognized: true,
+        };
       }
-      addHighlight(state, isMarital ? '婚生喜讯' : '球星二代', `迎来孩子【${child.name}】（母亲：${d.motherName}，${tMeta.label}·潜${child.talent}）！`);
+      state.player.fame += isGrand ? 16 : 6;
+      state.player.followers += isGrand ? 45000 : 12000;
+      state.player.morale = clamp(state.player.morale + (isGrand ? 16 : 8), 15, 100);
+      if (!isMarital && state.marriage) {
+        state.marriage.suspicion = clamp((state.marriage.suspicion || 0) + 25, 0, 100);
+        state.scandalLevel = clamp((state.scandalLevel || 0) + 12, 0, 100);
+        msg = `已确认【${d.motherName}】孕情（预产期 ${dueDate}，怀胎十月后分娩），孕期内已禁用亲密/造人；妻子怀疑度 +25！`;
+      } else {
+        msg = `🤰 已官宣【${d.motherName}】进入 10 个月孕期（预产期 ${dueDate}）！期间无法亲密互动，推进日历满 10 个月平安降生！`;
+      }
+      addHighlight(state, isMarital ? '孕期喜讯' : '绯闻孕情', `【${d.motherName}】进入怀胎十月（预产期 ${dueDate}）！`);
     } else if (choiceId === 'abort') {
       const pay = Math.min(state.player.cash, isMarital ? 50000 : 80000);
       state.player.cash -= pay;
@@ -8578,7 +8689,11 @@ export function hostHaremParty(state) {
   if (state.player.cash < cost) return { ok: false, reason: `存款不足（需 ${formatMoney(cost)}）` };
   if (!state.partners) state.partners = [];
   state.player.cash -= cost;
-  state.partners.forEach((p) => { p.affinity = clamp(p.affinity + randInt(6, 15), 0, 100); });
+  let pregSkipped = 0;
+  state.partners.forEach((p) => {
+    if (isPartnerPregnant(state, p)) { pregSkipped += 1; return; }
+    p.affinity = clamp(p.affinity + randInt(6, 15), 0, 100);
+  });
   const addCount = randInt(1, 2);
   for (let i = 0; i < addCount; i++) {
     const used = new Set(state.partners.map((x) => x.name));
@@ -8598,7 +8713,7 @@ export function hostHaremParty(state) {
   state.player.followers += 36000;
   state.matchBuff = 3;
   state.scandalLevel = clamp((state.scandalLevel || 0) + 18, 0, 100);
-  addLog(state, `👑 举办奢华后宫派对！新结识 ${addCount} 位佳人，当前共 ${state.partners.length} 人，下 3 场比赛 Buff 拉满！`);
+  addLog(state, `👑 举办奢华后宫派对！新结识 ${addCount} 位佳人，当前共 ${state.partners.length} 人${pregSkipped ? `（${pregSkipped} 位孕期准妈妈在家安心静养未出席）` : ''}，下 3 场比赛 Buff 拉满！`);
   return { ok: true, added: addCount, total: state.partners.length };
 }
 

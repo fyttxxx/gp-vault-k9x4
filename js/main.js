@@ -20,7 +20,7 @@ import {
   finalizeSeason, retirePlayer, maybeGenerateTransferOffers,
   doNightlifeActivity, resolveDramaChoice, hostHaremParty, hostPropertyParty, runPrCleanup, managePartner,
   ensureFamilyState, getSpouse, calcDivorceCost, proposeMarriage, divorceSpouse, doMarriageAction,
-  datePartner, giftPartner, tryBabyWithPartner,
+  datePartner, giftPartner, tryBabyWithPartner, doPrenatalCare,
   getWagTargets, interactWag,
   switchAgent, forceTransferStrike, upgradeHomeAcademy, createLegacyHeirCareer,
   placeVirtualBet, refreshSquadRole, applyPreMatchPress, drinkNrg, nssSocialAction, buyOrEquipBoots,
@@ -1962,6 +1962,12 @@ function handleAction(action, target) {
         render();
       }
     }
+    return;
+  }
+  if (action === 'partner-prenatal') {
+    const res = doPrenatalCare(state, target.dataset.id);
+    if (res.ok) { SFX.upgrade(); toast(res.msg, 'gold'); persist(); render(); }
+    else { SFX.miss(); toast(res.reason || '操作失败', 'bad'); }
     return;
   }
   if (action === 'marriage-action') {

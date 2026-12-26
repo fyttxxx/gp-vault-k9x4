@@ -28,6 +28,7 @@ import {
   KINGS_LEAGUE_CARDS,
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates,
   ensureChildTalentMeta,
+  getPregnancyInfo,
 } from './engine.js';
 import { TACTICS } from './match.js';
 import { PRESS_QUOTES, isSeniorSquad, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy } from './engine.js';
@@ -2724,23 +2725,29 @@ export function renderProfileTab(state) {
               const isSpouse = pt.status === '正室妻子';
               const isSecret = pt.status === '秘密情人';
               const isOfficial = pt.status === '正牌女友';
+              const preg = getPregnancyInfo(state, pt);
               const statusCls = isSpouse ? 'pill-diamond' : isOfficial ? 'pill-green' : isSecret ? 'pill-red' : 'pill-gold';
               return `
               <div class="skill-card unlocked">
                 <div class="skill-head">
                   <div class="skill-title">
-                    <span>${isSpouse ? '💍' : isOfficial ? '👑' : isSecret ? '🕶️' : '💋'}</span>
+                    <span>${preg ? '🤰' : isSpouse ? '💍' : isOfficial ? '👑' : isSecret ? '🕶️' : '💋'}</span>
                     <span>${esc(pt.name)}</span>
                     <span class="pill pill-soft">${esc(pt.role)}</span>
-                    <span class="pill pill-soft" style="font-size:10px">${esc(pt.temperLabel || '温婉贤惠')}</span>
+                    ${preg ? `<span class="pill pill-gold" style="font-size:10px">孕${preg.month}/10月·剩${preg.daysLeft}天</span>` : `<span class="pill pill-soft" style="font-size:10px">${esc(pt.temperLabel || '温婉贤惠')}</span>`}
                   </div>
                   <span class="pill ${statusCls} tabular">${esc(pt.status)} · 好感${pt.affinity}</span>
                 </div>
-                <div class="small muted mb-6">加成：${esc(pt.perk)}${pt.exHubbyName ? ` · <strong style="color:#dc2626">原属【${esc(pt.exHubbyName)}】</strong>` : ''} · 约会 ${pt.dateCount || 0} 次 · 花费 ${formatMoney(pt.giftSpent || 0)}</div>
+                <div class="small muted mb-6">${preg ? `预产期 <strong>${preg.dueDate}</strong>（怀胎十月 · 孕期内禁止亲密与重复备孕）` : `加成：${esc(pt.perk)}${pt.exHubbyName ? ` · <strong style="color:#dc2626">原属【${esc(pt.exHubbyName)}】</strong>` : ''} · 约会 ${pt.dateCount || 0} 次 · 花费 ${formatMoney(pt.giftSpent || 0)}`}</div>
+                ${preg ? `<div class="progress-track mb-6"><div class="progress-fill green" style="width:${preg.pct}%"></div></div>` : ''}
                 <div class="btn-row" style="flex-wrap:wrap;gap:5px">
-                  <button class="btn btn-sm btn-orange" data-action="partner-date" data-id="${pt.id}" type="button" ${p.cash < 50000 ? 'disabled' : ''}>💕 约会(5万)</button>
+                  ${preg
+                    ? `<button class="btn btn-sm btn-ghost" type="button" disabled>🚫 孕期禁亲密</button>
+                       <button class="btn btn-sm btn-orange" data-action="partner-prenatal" data-id="${pt.id}" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🩺 产检陪伴(2万)</button>`
+                    : `<button class="btn btn-sm btn-orange" data-action="partner-date" data-id="${pt.id}" type="button" ${p.cash < 50000 ? 'disabled' : ''}>💕 约会(5万)</button>
+                       <button class="btn btn-sm" data-action="partner-baby" data-id="${pt.id}" type="button" ${p.cash < (isSpouse ? 50000 : 80000) ? 'disabled' : ''}>👶 造人(${isSpouse ? '5万' : '8万'})</button>`
+                  }
                   <button class="btn btn-sm" data-action="partner-gift" data-id="${pt.id}" type="button" ${p.cash < 50000 ? 'disabled' : ''}>🎁 送包(5万)</button>
-                  <button class="btn btn-sm" data-action="partner-baby" data-id="${pt.id}" type="button" ${p.cash < (isSpouse ? 50000 : 80000) ? 'disabled' : ''}>👶 造人(${isSpouse ? '5万' : '8万'})</button>
                   ${!isSpouse ? `
                     ${!m ? `<button class="btn btn-sm btn-orange" data-action="open-propose" data-id="${pt.id}" type="button" ${pt.affinity < 75 ? 'disabled' : ''}>${pt.affinity >= 75 ? '💍 求婚' : '需好感75'}</button>` : ''}
                     ${!isOfficial ? `<button class="btn btn-sm" data-action="partner-promote" data-id="${pt.id}" type="button">👑 官宣</button>` : ''}
@@ -2792,7 +2799,13 @@ export function renderProfileTab(state) {
           </div>
           <div class="btn-row" style="flex-wrap:wrap;gap:6px">
             <button class="btn btn-sm btn-orange" data-action="marriage-action" data-kind="honeymoon" type="button" ${p.cash < 250000 ? 'disabled' : ''}>✈️ 蜜月(25万)</button>
-            <button class="btn btn-sm" data-action="marriage-action" data-kind="try_baby" type="button" ${p.cash < 50000 ? 'disabled' : ''}>👶 备孕(5万)</button>
+            ${(() => {
+              const spPreg = getPregnancyInfo(state, spouse);
+              return spPreg
+                ? `<button class="btn btn-sm btn-ghost" type="button" disabled>🤰 孕${spPreg.month}/10月(剩${spPreg.daysLeft}天)</button>
+                   <button class="btn btn-sm btn-orange" data-action="partner-prenatal" data-id="${spouse.id}" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🩺 陪产检(2万)</button>`
+                : `<button class="btn btn-sm" data-action="marriage-action" data-kind="try_baby" type="button" ${p.cash < 50000 ? 'disabled' : ''}>👶 备孕(5万)</button>`;
+            })()}
             <button class="btn btn-sm" data-action="marriage-action" data-kind="anniversary" type="button" ${p.cash < 100000 ? 'disabled' : ''}>💐 纪念日(10万)</button>
             <button class="btn btn-sm" data-action="marriage-action" data-kind="buy_bag" type="button" ${p.cash < 180000 ? 'disabled' : ''}>👜 买包(18万)</button>
             <button class="btn btn-sm" data-action="marriage-action" data-kind="family_dinner" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🍽️ 晚餐(2万)</button>
