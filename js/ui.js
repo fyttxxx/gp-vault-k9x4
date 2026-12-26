@@ -33,7 +33,7 @@ import {
   getInvestmentSnapshot,
 } from './engine.js';
 import { TACTICS } from './match.js';
-import { PRESS_QUOTES, isSeniorSquad, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
+import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
 import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js';
 import { WORLD_LEAGUES } from './leagues.js';
 import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js';
@@ -2958,7 +2958,8 @@ export function renderProfileTab(state) {
       </div>
 
       <div class="card">
-        <div class="card-head"><span class="badge-navy">死敌俱乐部名单</span></div>
+        <div class="card-head"><span class="badge-navy">死敌俱乐部名单（动态演进）</span></div>
+        <div class="small muted mb-6">💡 仅与<strong>实力接近的劲敌</strong>或<strong>历史德比对手</strong>结仇；青年队与非德比弱旅不会记入恩怨。久未交锋或降级变弱的旧恩怨每季自动降温消散！</div>
         ${clubList.length ? `
           <div class="stat-list">
             ${clubList.map(([name, info]) => `
@@ -3375,7 +3376,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
   const isCallUp = Boolean(fixture.isCallUp);
   const myTeamName = isNat ? `${state.nat.name}国家队` : (fixture.tempClubName || state.club.name);
   const myTeamStr = isNat ? state.nat.strength : (fixture.tempClubStrength || state.club.strength);
-  const senior = !isNat && (isSeniorSquad(state) || fixture.targetLevel === '一线队' || fixture.targetLevel === '二队/B队');
+  const senior = !isNat && canFormRivalry(state, fixture);
   const rivalHeat = senior ? (state.rivals?.clubs?.[fixture.oppName]?.heat || 0) : 0;
   const isRival = senior && (rivalHeat >= 50 || fixture.type.includes('德比'));
   return `

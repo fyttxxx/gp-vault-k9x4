@@ -3996,6 +3996,26 @@ export function refreshSquadRole(state) {
     }
   }
 
+  // 旧存档兼容修复：清除青年/预备队以及非历史德比弱旅的无效仇敌记录
+  if (state.rivals?.clubs && typeof state.rivals.clubs === 'object') {
+    let purgedRivals = 0;
+    Object.keys(state.rivals.clubs).forEach((opp) => {
+      const oppStr = getRealClubStrength(opp, 72);
+      if (isYouthOrReserveName(opp) || !canFormRivalry(state, { oppName: opp, oppStrength: oppStr }, oppStr)) {
+        if (!isHistoricDerbyName(state.club?.name || '', opp, '')) {
+          delete state.rivals.clubs[opp];
+          purgedRivals += 1;
+        }
+      }
+    });
+    if (state.rivals.nemesis?.clubName && !state.rivals.clubs[state.rivals.nemesis.clubName]) {
+      state.rivals.nemesis = null;
+    }
+    if (purgedRivals > 0) {
+      addLog(state, `🧹 已清理 ${purgedRivals} 条青年队/非德比弱旅的无效仇敌记录。`);
+    }
+  }
+
   // 旧存档兼容修复：修复曾因世预赛错用全球池而混入的跨大洲对手（如法国/巴西跑来踢亚洲18强赛！）
   let fixedQualCount = 0;
   const usedQualOpps = new Set();
@@ -5343,12 +5363,13 @@ export function commitMatchResult(state, fixture, result) {
     clearNatCampIfDone(state);
   }
 
-  // 仅成年队（二队/一线队）记录仇敌俱乐部胜负恩怨 & 宿命打脸加成 & 惨案血海深仇
+  // 仅成年队对阵劲敌或历史德比时才记录仇敌胜负恩怨（青年队与非德比弱旅不结仇！）
   if (!state.rivals) state.rivals = { clubs: {}, nemesis: null };
   const isBlowoutMercy = Boolean(result.noMercyMode) && (myGoals - oppGoals >= 4);
   if (isBlowoutMercy) state.noMercyUnlocked = true;
-  const rivalEntry = isSeniorSquad(state) ? state.rivals.clubs[fixture.oppName] : null;
-  if (isSeniorSquad(state) && (rivalEntry || fixture.type.includes('德比') || isBlowoutMercy || result.allOutRival)) {
+  const allowOppRival = canFormRivalry(state, fixture);
+  const rivalEntry = allowOppRival ? state.rivals.clubs[fixture.oppName] : null;
+  if (allowOppRival && (rivalEntry || fixture.type.includes('德比') || isBlowoutMercy || result.allOutRival)) {
     if (!state.rivals.clubs[fixture.oppName]) {
       state.rivals.clubs[fixture.oppName] = { heat: isBlowoutMercy ? 35 : 40, wins: 0, draws: 0, losses: 0, trashCount: 0 };
     }
@@ -8552,8 +8573,9 @@ export function finalizeSeason(state) {
     state.nat.fifaRank = Math.max(1, (state.nat.fifaRank || 60) - rankDrop);
     addLog(state, `🏫 家乡青训足校(Lv.${haLv})本季输出 ${Math.max(1, Math.ceil(haLv / 2))} 名新星登陆欧洲！【${state.nat.name}】注册球员+${regGain}万，FIFA排名升至第 ${state.nat.fifaRank} 位！`);
   }
-  // 双骄时代同代宿敌跨季同步模拟（梅罗式追逐！）
+  // 双骄时代同代宿敌跨季同步模拟（梅罗式追逐！）+ 动态仇敌降温出清
   advanceEraRivalSeason(state, record);
+  decayRivalriesSeason(state);
   // 进入新赛季：年龄 +1、合同 -1、位置熟练度 +2、衰老曲线判定
   state.seasonYear += 1;
   state.seasonIndex += 1;
@@ -10039,14 +10061,94 @@ export function isSeniorSquad(state) {
   return lv === '二队/B队' || lv === '一线队';
 }
 
+// 严格判定是否允许结成/升级仇敌关系：青年队、B队、国青/国奥及非历史德比的弱旅均不结仇！
+export function isYouthOrReserveName(name = '') {
+  return /(U15|U17|U19|U21|U23|二队|B队|青年队|足校|国少|国青|国奥|梯队)/.test(String(name || ''));
+}
+
+export function isHistoricDerbyName(clubName = '', oppName = '', fixtureType = '') {
+  if (/(德比|双红会|京鲁大战|京沪大战|国家德比|世纪大战)/.test(String(fixtureType || ''))) return true;
+  if (!clubName || !oppName) return false;
+  return Boolean(getRealDerbyLabel(clubName, oppName, '一线队'));
+}
+
+export function canFormRivalry(state, fixtureOrOpp, explicitOppStr = null) {
+  if (!state || !isSeniorSquad(state)) return false;
+  const fixture = typeof fixtureOrOpp === 'string' ? { oppName: fixtureOrOpp } : (fixtureOrOpp || {});
+  const oppName = String(fixture.oppName || '');
+  if (!oppName) return false;
+  if (isYouthOrReserveName(state.club?.name) || isYouthOrReserveName(oppName) || fixture.isYouthNatMatch || fixture.isYouthShowcase) {
+    return false;
+  }
+  if (isHistoricDerbyName(state.club?.name || '', oppName, fixture.type || '')) return true;
+  const myStr = Number(state.club?.strength || 75);
+  const oppStr = Number(explicitOppStr ?? fixture.oppStrength ?? getRealClubStrength(oppName, 72));
+  if (oppStr < 72 && myStr - oppStr >= 8) return false;
+  if (myStr - oppStr >= 12) return false;
+  return true;
+}
+
+// 赛季末动态仇恨降温与旧恩怨出清（历史德比保持底温，久未交锋或降级变弱的非德比球队自然淡忘）
+function decayRivalriesSeason(state) {
+  if (!state?.rivals) return;
+  if (!state.rivals.clubs || typeof state.rivals.clubs !== 'object') state.rivals.clubs = {};
+  const myClub = state.club?.name || '';
+  const myStr = Number(state.club?.strength || 75);
+  const metThisSeason = new Set((state.fixtures || []).filter((f) => f && f.oppName).map((f) => f.oppName));
+  Object.keys(state.rivals.clubs).forEach((opp) => {
+    const entry = state.rivals.clubs[opp];
+    if (!entry) { delete state.rivals.clubs[opp]; return; }
+    if (isYouthOrReserveName(opp)) { delete state.rivals.clubs[opp]; return; }
+    const isHist = isHistoricDerbyName(myClub, opp, '');
+    const oppStr = getRealClubStrength(opp, 72);
+    const isWeakNonDerby = !isHist && ((oppStr < 72 && myStr - oppStr >= 8) || myStr - oppStr >= 12);
+    if (isWeakNonDerby) {
+      entry.heat = Math.max(0, (entry.heat || 0) - 28);
+    } else if (!metThisSeason.has(opp)) {
+      entry.heat = Math.max(0, (entry.heat || 0) - 22);
+    } else {
+      entry.heat = Math.max(isHist ? 45 : 0, (entry.heat || 0) - 8);
+    }
+    if (isHist && (entry.heat || 0) < 45) entry.heat = 45;
+    if (!isHist && (entry.heat || 0) <= 10) {
+      delete state.rivals.clubs[opp];
+    }
+  });
+  const nem = state.rivals.nemesis;
+  if (nem && nem.clubName) {
+    const stillEntry = state.rivals.clubs[nem.clubName];
+    if (isYouthOrReserveName(nem.clubName) || !stillEntry || (stillEntry.heat || 0) < 30) {
+      addLog(state, `⏳ 往日恩怨随时间淡去，与【${nem.clubName}·${nem.name}】的宿命对决告一段落，新的劲敌正等待诞生！`);
+      state.rivals.nemesis = null;
+    }
+  }
+}
+
 export function applyPreMatchPress(state, fixture, quoteId) {
   if (!state.rivals) state.rivals = { clubs: {}, nemesis: null };
-  // 青年梯队（U15 / U17 / U19）阶段不开启恩怨、死敌与宿命仇敌，升入二队/一线队后解锁！
+  // 青年梯队（U15 / U17 / U19）、对手青年/B队以及非历史德比的弱旅均不开启恩怨与死敌！
   if (!isSeniorSquad(state)) {
     state.personality.discipline = clamp(state.personality.discipline + 1, 10, 100);
     return { heat: 0, isRival: false, createdNemesis: null, msg: '青年赛以成长为主，暂不开启恩怨与死敌系统。', trashTalked: false };
   }
   const opp = fixture.oppName;
+  const allowRivalry = canFormRivalry(state, fixture);
+  if (!allowRivalry) {
+    if (quoteId === 'humble' || quoteId === 'respect') {
+      state.personality.discipline = clamp(state.personality.discipline + 1, 10, 100);
+      return { heat: 0, isRival: false, createdNemesis: null, msg: '展现强者风度，无需与青年队/弱旅结怨。', trashTalked: false };
+    }
+    state.player.fame += 2;
+    state.player.followers += 1500;
+    return {
+      heat: 0,
+      isRival: false,
+      createdNemesis: null,
+      msg: `对手【${fixture.oppShort}】属于${isYouthOrReserveName(opp) ? '青年/预备队' : '非德比弱旅'}，没必要结下仇敌（未计入死敌名单）。`,
+      trashTalked: false,
+      allOutRival: false,
+    };
+  }
   if (!state.rivals.clubs[opp]) {
     state.rivals.clubs[opp] = { heat: fixture.type.includes('德比') ? 45 : 0, wins: 0, draws: 0, losses: 0, trashCount: 0 };
   }

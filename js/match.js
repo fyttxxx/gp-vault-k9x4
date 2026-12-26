@@ -1,7 +1,7 @@
 // 实时互动比赛引擎：文字直播、攻势槽、突发事件、主动比赛技能触发、高光记录
 
 import { MATCH_SKILLS, POSITIONS, BOOTS_SHOP } from './config.js';
-import { clamp, pick, randInt, calcOvr } from './engine.js';
+import { clamp, pick, randInt, calcOvr, canFormRivalry } from './engine.js';
 
 export const TACTICS = [
   { id: 'attack', name: '全力抢攻', desc: '更多进攻突发事件，射门加成 +8%，但防守压力稍增', atkBonus: 8, defBonus: -5 },
@@ -458,12 +458,13 @@ function buildDerbyBrawlEvent(state, session, minute) {
 export function createMatchSession(state, fixture, tacticId = 'control', pressCtx = null) {
   const isStarter = state.club.roleStatus === 'starter' && state.player.injuryDays === 0;
   const isSub = state.club.roleStatus === 'sub' && state.player.injuryDays === 0;
-  const rivalHeat = state.rivals?.clubs?.[fixture.oppName]?.heat || 0;
-  const nemesisHere = Boolean(state.rivals?.nemesis && state.rivals.nemesis.clubName === fixture.oppName);
-  const isEraRivalDerby = Boolean(state.eraRival && fixture.oppName && state.eraRival.club && fixture.oppName.includes(state.eraRival.club));
-  const isDerby = Boolean(fixture.type.includes('德比') || fixture.type === '双红会' || fixture.type === '京鲁大战' || fixture.type === '京沪大战' || isEraRivalDerby);
-  const isRivalMatch = rivalHeat >= 50 || Boolean(pressCtx?.trashTalked) || isDerby || nemesisHere;
-  const allOutRival = Boolean(pressCtx?.allOutRival) || rivalHeat >= 65 || nemesisHere;
+  const allowRivalry = canFormRivalry(state, fixture);
+  const rivalHeat = allowRivalry ? (state.rivals?.clubs?.[fixture.oppName]?.heat || 0) : 0;
+  const nemesisHere = allowRivalry && Boolean(state.rivals?.nemesis && state.rivals.nemesis.clubName === fixture.oppName);
+  const isEraRivalDerby = allowRivalry && Boolean(state.eraRival && fixture.oppName && state.eraRival.club && fixture.oppName.includes(state.eraRival.club));
+  const isDerby = allowRivalry && Boolean(fixture.type.includes('德比') || fixture.type === '双红会' || fixture.type === '京鲁大战' || fixture.type === '京沪大战' || isEraRivalDerby);
+  const isRivalMatch = allowRivalry && (rivalHeat >= 50 || Boolean(pressCtx?.trashTalked) || isDerby || nemesisHere);
+  const allOutRival = allowRivalry && (Boolean(pressCtx?.allOutRival) || rivalHeat >= 65 || nemesisHere);
   const isCallUp = Boolean(fixture.isCallUp);
   const isStarterNow = (isCallUp ? (fixture.callUpRole === 'starter' || state.godMode) : isStarter) && state.player.injuryDays === 0;
   const startsOnBench = !state.godMode && !isStarterNow;
@@ -941,11 +942,13 @@ export function resolveMatchChoice(state, session, choiceId) {
     session.highlights.unshift(`${ev.minute}' 🚜 ${choice.highlightText}`);
     banner = { kind: 'goal', text: '🚜 不松油门已激活！惨案继续！' };
   } else if (choice.kind === 'derby_brawl_allout') {
-    if (!state.rivals) state.rivals = { clubs: {}, nemesis: null };
-    if (!state.rivals.clubs[session.fixture.oppName]) {
-      state.rivals.clubs[session.fixture.oppName] = { heat: 50, wins: 0, draws: 0, losses: 0, trashCount: 0 };
+    if (canFormRivalry(state, session.fixture)) {
+      if (!state.rivals) state.rivals = { clubs: {}, nemesis: null };
+      if (!state.rivals.clubs[session.fixture.oppName]) {
+        state.rivals.clubs[session.fixture.oppName] = { heat: 50, wins: 0, draws: 0, losses: 0, trashCount: 0 };
+      }
+      state.rivals.clubs[session.fixture.oppName].heat = clamp(state.rivals.clubs[session.fixture.oppName].heat + 20, 0, 100);
     }
-    state.rivals.clubs[session.fixture.oppName].heat = clamp(state.rivals.clubs[session.fixture.oppName].heat + 20, 0, 100);
     state.player.fame += 10;
     state.player.followers += 16000;
     // 冲上去护队友 → 仅俱乐部赛提升本队队友全员好感度（国家队不误加俱乐部队友！）
@@ -1168,7 +1171,7 @@ export function resolveCelebration(state, session, celId) {
   } else if (celId === 'shush') {
     state.player.followers += 18000;
     state.player.fame += 6;
-    if (state.rivals?.clubs) {
+    if (state.rivals?.clubs && canFormRivalry(state, session.fixture)) {
       if (!state.rivals.clubs[opp]) state.rivals.clubs[opp] = { heat: 0, label: '对手' };
       state.rivals.clubs[opp].heat = clamp((state.rivals.clubs[opp].heat || 0) + 22, 0, 100);
     }
