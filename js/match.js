@@ -277,10 +277,22 @@ function buildSuddenEvent(state, session, minute) {
 
   if (pickType === 'def_slide' || pickType === 'gk_onevone' || pickType === 'gk_penalty') {
     const isPen = pickType === 'gk_penalty';
-    const choices = attachSkills(state, session, ['defense', 'penalty'], [
-      { id: 'def_tackle', label: isPen ? '预判扑向球门左下角！' : '倒地精准解围/拦阻', sub: '成功零失球+评分飙升', stat: isGk ? 'anticipation' : 'tackling', chance: calcChance(state, session, isGk ? 'anticipation' : 'tackling', isPen ? -10 : 6), kind: 'save', highlightText: isPen ? '神级扑出对手关键点球！' : '关键救险化解对手必进球' },
-      { id: 'def_tactical', label: isPen ? '紧盯射手脚型居中站位' : '卡住身位延缓等队友回追', sub: '稳健降低丢球概率', stat: 'decisions', chance: calcChance(state, session, 'decisions', 8), kind: 'safe', highlightText: '老练选位逼出对手失误' },
-    ]);
+    const choices = attachSkills(state, session, ['defense', 'penalty'], isGk
+      ? (isPen
+        ? [
+          { id: 'def_tackle', label: '预判飞身扑向死角！', sub: '依赖反应与扑救 · 扑出评分飙升！', stat: 'gkReflexes', chance: calcChance(state, session, 'gkReflexes', -6), kind: 'save', highlightText: '神级飞身扑出对手关键点球！' },
+          { id: 'def_dive', label: '舒展鱼跃封堵远角！', sub: '依赖扑救与手型 · 稳稳化解不脱手', stat: 'gkDiving', chance: calcChance(state, session, 'gkDiving', -4), kind: 'save', highlightText: '舒展鱼跃将点球单掌托出！' },
+          { id: 'def_tactical', label: '紧盯射手脚型稳健选位', sub: '依赖站位与冷静 · 降低丢球概率', stat: 'gkPositioning', chance: calcChance(state, session, 'gkPositioning', 8), kind: 'safe', highlightText: '冷静读懂罚球眼神化解危机' },
+        ]
+        : [
+          { id: 'def_tackle', label: '果断出击缩小射门角度！', sub: '依赖出击与反应 · 封死单刀线路', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', 4), kind: 'save', highlightText: '果断出击神勇化解单刀！' },
+          { id: 'def_hold', label: '倒地侧扑稳稳抱住来球！', sub: '依赖手型与扑救 · 绝不给补射机会', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 6), kind: 'save', highlightText: '飞身侧扑稳稳抱住必进球！' },
+          { id: 'def_tactical', label: '封堵近角指挥防线回追', sub: '依赖站位与决断 · 稳健压低失球率', stat: 'gkPositioning', chance: calcChance(state, session, 'gkPositioning', 9), kind: 'safe', highlightText: '教科书级站位逼偏对手射门' },
+        ])
+      : [
+        { id: 'def_tackle', label: '倒地精准解围/拦阻', sub: '成功零失球+评分飙升', stat: 'tackling', chance: calcChance(state, session, 'tackling', 6), kind: 'save', highlightText: '关键救险化解对手必进球' },
+        { id: 'def_tactical', label: '卡住身位延缓等队友回追', sub: '稳健降低丢球概率', stat: 'decisions', chance: calcChance(state, session, 'decisions', 8), kind: 'safe', highlightText: '老练选位逼出对手失误' },
+      ]);
     return {
       minute,
       tag: isPen ? '🧤 门前点球生死局' : '🛡️ 门前拉响警报',

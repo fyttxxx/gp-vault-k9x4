@@ -52,14 +52,24 @@ export function renderStatRadarSvg(state) {
     const vals = keys.map((k) => Number(st[k] ?? 60)).filter((v) => Number.isFinite(v));
     return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 60;
   };
-  const axes = [
-    { label: '速度', val: clamp(avg(['acceleration', 'topSpeed', 'burst']), 30, 99) },
-    { label: '射门', val: clamp(avg(['finishing', 'longShot', 'shotPower', 'positioning']), 30, 99) },
-    { label: '传球', val: clamp(avg(['vision', 'shortPass', 'longPass', 'crossing']), 30, 99) },
-    { label: '盘带', val: clamp(avg(['ballControl', 'dribbling', 'agility', 'balance']), 30, 99) },
-    { label: '防守', val: clamp(avg(['tackling', 'interceptions', 'marking', 'heading']), 30, 99) },
-    { label: '身体', val: clamp(avg(['stamina', 'strength', 'injuryRes']), 30, 99) },
-  ];
+  const isGk = state?.player?.position === 'GK';
+  const axes = isGk
+    ? [
+      { label: '扑救', val: clamp(avg(['gkDiving']), 30, 99) },
+      { label: '反应', val: clamp(avg(['gkReflexes']), 30, 99) },
+      { label: '手型', val: clamp(avg(['gkHandling']), 30, 99) },
+      { label: '站位', val: clamp(avg(['gkPositioning']), 30, 99) },
+      { label: '出击', val: clamp(avg(['gkKicking']), 30, 99) },
+      { label: '冷静', val: clamp(avg(['composure', 'decisions', 'longPass']), 30, 99) },
+    ]
+    : [
+      { label: '速度', val: clamp(avg(['acceleration', 'topSpeed', 'burst']), 30, 99) },
+      { label: '射门', val: clamp(avg(['finishing', 'longShot', 'shotPower', 'positioning']), 30, 99) },
+      { label: '传球', val: clamp(avg(['vision', 'shortPass', 'longPass', 'crossing']), 30, 99) },
+      { label: '盘带', val: clamp(avg(['ballControl', 'dribbling', 'agility', 'balance']), 30, 99) },
+      { label: '防守', val: clamp(avg(['tackling', 'interceptions', 'marking', 'heading']), 30, 99) },
+      { label: '身体', val: clamp(avg(['stamina', 'strength', 'injuryRes']), 30, 99) },
+    ];
   const cx = 135;
   const cy = 104;
   const maxR = 68;
@@ -481,7 +491,18 @@ export function renderAttrTab(state) {
   `;
 
   if (sub === 'growth') {
-    const activeCat = STAT_CATEGORIES.find((c) => c.id === state.selectedStatCat) || STAT_CATEGORIES[0];
+    const orderedCats = p.position === 'GK'
+      ? [STAT_CATEGORIES.find((c) => c.id === 'goalkeeping'), ...STAT_CATEGORIES.filter((c) => c.id !== 'goalkeeping')].filter(Boolean)
+      : STAT_CATEGORIES;
+    const activeCat = orderedCats.find((c) => c.id === state.selectedStatCat) || orderedCats[0];
+    const corePosMeta = POSITIONS[p.position] || POSITIONS.ST;
+    const coreLabels = corePosMeta.core.map((k) => {
+      for (const cat of STAT_CATEGORIES) {
+        const hit = cat.stats.find((s) => s.key === k);
+        if (hit) return `★${hit.name}`;
+      }
+      return k;
+    }).join(' · ');
     return `
       ${heroCard}
       <div class="card">
@@ -558,9 +579,14 @@ export function renderAttrTab(state) {
           <span class="pill pill-gold tabular">经验池 ${p.xpPool.toLocaleString('zh-CN')}</span>
         </div>
 
+        <div class="small muted mb-6" style="padding:6px 8px;border-radius:7px;background:rgba(24,52,82,0.06);line-height:1.45">
+          ${p.position === 'GK' ? '🧤 <strong>门将专属加点指南</strong>' : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>`}（决定总评且半价）：<strong style="color:var(--orange)">${coreLabels}</strong>
+          ${p.position === 'GK' ? '<br/><span>优先点满「门将」页签 5 项扑救属性，点球/单刀扑救与总评涨得最快！</span>' : ''}
+        </div>
+
         <div class="subtabs">
-          ${STAT_CATEGORIES.map((c) => `
-            <button type="button" class="subtab ${state.selectedStatCat === c.id ? 'active' : ''}" data-action="stat-cat" data-cat="${c.id}">${c.name}</button>
+          ${orderedCats.map((c) => `
+            <button type="button" class="subtab ${(activeCat.id === c.id) ? 'active' : ''}" data-action="stat-cat" data-cat="${c.id}">${c.id === 'goalkeeping' ? '🧤 ' : ''}${c.name}</button>
           `).join('')}
         </div>
 

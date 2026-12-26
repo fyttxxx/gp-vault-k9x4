@@ -477,8 +477,8 @@ export const POSITIONS = {
   },
   GK: {
     code: 'GK', name: '门将', short: '门将', group: 'GK',
-    core: ['anticipation', 'agility', 'composure', 'decisions', 'longPass', 'bigGames'],
-    weights: { anticipation: 0.22, agility: 0.18, composure: 0.15, decisions: 0.13, bigGames: 0.10, balance: 0.08, longPass: 0.08, strength: 0.06 },
+    core: ['gkDiving', 'gkReflexes', 'gkHandling', 'gkPositioning', 'gkKicking', 'composure'],
+    weights: { gkDiving: 0.22, gkReflexes: 0.24, gkHandling: 0.18, gkPositioning: 0.16, gkKicking: 0.08, composure: 0.06, longPass: 0.06 },
   },
 };
 
@@ -593,6 +593,17 @@ export const STAT_CATEGORIES = [
       { key: 'acceleration', name: '加速', desc: '影响起步摆脱、短距离前插与回追速度。' },
       { key: 'topSpeed', name: '极速', desc: '影响长途奔袭反击、单刀甩开后卫的能力。' },
       { key: 'burst', name: '爆发', desc: '影响高强度冲刺次数与突然变向假动作。' },
+    ],
+  },
+  {
+    id: 'goalkeeping',
+    name: '门将',
+    stats: [
+      { key: 'gkDiving', name: '扑救', desc: '【门将核心】飞身鱼跃扑救远射、弧线球与上下死角。' },
+      { key: 'gkReflexes', name: '反应', desc: '【门将核心】近距离折射、点球与单刀极限下地反应速度。' },
+      { key: 'gkHandling', name: '手型', desc: '【门将核心】高空球摘球稳健度、扑救不脱手防补射。' },
+      { key: 'gkPositioning', name: '站位', desc: '【门将核心】封堵射门角度、禁区指挥防线与预判线路。' },
+      { key: 'gkKicking', name: '出击/手抛', desc: '【门将核心】单刀果断出击封堵、门球大脚长传与快速手抛反击。' },
     ],
   },
 ];

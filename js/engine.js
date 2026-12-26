@@ -2485,6 +2485,12 @@ export function createNewCareer({ name, natCode, secondNatCode = '', position, s
   const stats = {};
   const caps = {};
   ALL_STAT_KEYS.forEach((k) => {
+    const isGkStat = k.startsWith('gk');
+    if (isGkStat && position !== 'GK') {
+      stats[k] = randInt(18, 32);
+      caps[k] = randInt(42, 58);
+      return;
+    }
     const isCore = posMeta.core.includes(k);
     const base = 44 + (isCore ? 5 : 0) + rMeta.startingOvrBonus + randInt(-3, 4);
     const bonus = (academy.bonuses[k] || 0) + (fam.stats?.[k] || 0) + (bodyObj.stats?.[k] || 0) + (footObj.stats?.[k] || 0) + (injObj.stats?.[k] || 0);
@@ -2612,7 +2618,7 @@ export function createNewCareer({ name, natCode, secondNatCode = '', position, s
       national: 'overview',
       profile: 'overview',
     },
-    selectedStatCat: 'passing',
+    selectedStatCat: position === 'GK' ? 'goalkeeping' : 'passing',
     selectedMonth: initSched.isCalendarYear ? 2 : 8,
     player,
     club,
@@ -3614,6 +3620,36 @@ export function refreshSquadRole(state) {
   if (state.player?.skillPoints > 0) {
     state.player.skillPts = (state.player.skillPts || 0) + state.player.skillPoints;
     delete state.player.skillPoints;
+  }
+
+  // 旧存档兼容修复：补齐门将专属五维属性（门将按现有敏捷/预判/冷静/决断/长传无损继承，杜绝总评骤降！）
+  if (state.player?.stats) {
+    if (!state.player.caps) state.player.caps = {};
+    const st = state.player.stats;
+    const isGkPos = state.player.position === 'GK';
+    const gkSeeds = {
+      gkDiving: Math.round(((st.agility || 60) + (st.anticipation || 60)) / 2),
+      gkReflexes: Math.round(((st.agility || 60) * 0.6 + (st.anticipation || 60) * 0.4)),
+      gkHandling: Math.round(((st.composure || 60) + (st.decisions || 60)) / 2),
+      gkPositioning: Math.round(((st.anticipation || 60) + (st.decisions || 60)) / 2),
+      gkKicking: Math.round(((st.longPass || 60) + (st.strength || 60)) / 2),
+    };
+    const gkAvgCap = isGkPos
+      ? Math.max(75, Math.round(((state.player.caps.anticipation || 80) + (state.player.caps.agility || 80) + (state.player.caps.composure || 80)) / 3))
+      : 52;
+    let addedGk = false;
+    Object.entries(gkSeeds).forEach(([k, seed]) => {
+      if (st[k] === undefined) {
+        st[k] = isGkPos ? clamp(seed, 35, 99) : 24;
+        addedGk = true;
+      }
+      if (state.player.caps[k] === undefined) {
+        state.player.caps[k] = isGkPos ? clamp(Math.max(st[k] + 8, gkAvgCap), 45, 99) : clamp(st[k] + 22, 42, 60);
+      }
+    });
+    if (addedGk && isGkPos && (!state.selectedStatCat || state.selectedStatCat === 'passing')) {
+      state.selectedStatCat = 'goalkeeping';
+    }
   }
 
   // 旧存档修复：1) 双向重校历史失真转会费（过虚高下调 + 过低估上调至真实 Transfermarkt 量级，如努诺门德斯 2200万 → 约 8400万！）；2) 同步写入全球转会账本！
