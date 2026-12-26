@@ -7512,9 +7512,8 @@ function checkOwnedClubPromotion(state, oc, fromSeasonEnd = false) {
     return '';
   }
   const played = Math.max(0, oc.played || 0);
-  const shouldPromote = played >= 10
-    ? (oc.estRank || 10) <= 3
-    : ((oc.estRank || 10) <= 3 && played >= 4) || teamOvr >= meta.baseStr + 9;
+  // 严格按联赛积分榜战绩晋升：必须踢满至少 10 轮且赛季末排名前 3，严禁靠买球星跳过联赛直接升级！
+  const shouldPromote = played >= 10 && (oc.estRank || 10) <= 3;
   if (shouldPromote && meta.up) {
     const oldName = meta.name;
     oc.leaguePool = meta.up;

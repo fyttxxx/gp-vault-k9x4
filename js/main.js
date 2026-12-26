@@ -3136,9 +3136,21 @@ window.addEventListener('unhandledrejection', (ev) => {
 // 首次渲染优先（避免 SW 注册与首屏抢带宽）
 render();
 
-// 注册离线 PWA Service Worker（仅 http/https 环境；updateViaCache: 'none' 确保版本及时感知）
+// 注册离线 PWA Service Worker（仅 http/https 环境；发现新版本激活后自动刷新一次，彻底杜绝手机/桌面卡在旧缓存！）
 if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
-  const regSw = () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let swRefreshing = false;
+  if (hadController) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swRefreshing) return;
+      swRefreshing = true;
+      toast('🔄 检测到新版本已就绪，正在刷新…', 'gold');
+      setTimeout(() => location.reload(), 650);
+    });
+  }
+  const regSw = () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    reg.update().catch(() => {});
+  }).catch(() => {});
   if (document.readyState === 'complete') regSw();
   else window.addEventListener('load', regSw, { once: true });
 }

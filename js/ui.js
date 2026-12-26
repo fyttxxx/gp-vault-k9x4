@@ -3832,7 +3832,7 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
   return `
     <div class="modal-card">
       <div class="modal-header">
-        <span class="modal-title">存档与系统菜单</span>
+        <span class="modal-title">存档与系统菜单${typeof window !== 'undefined' && window.__GP_BUILD__ ? ` <span class="small" style="opacity:.7;font-weight:600">· ${esc(window.__GP_BUILD__)}</span>` : ''}</span>
         <button class="icon-btn" data-action="close-modal" type="button">✕</button>
       </div>
       <div class="modal-body">
