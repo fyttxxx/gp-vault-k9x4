@@ -57,6 +57,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  -webkit-text-size-adjust: 100%;
   font-family: var(--font-sans);
   color: var(--ink);
   background-color: var(--bg-desk);
@@ -69,6 +70,15 @@ input,
 select {
   font-family: inherit;
   color: inherit;
+}
+
+button,
+.btn,
+.subtab,
+.nav-item,
+.month-chip,
+.icon-btn {
+  touch-action: manipulation;
 }
 
 .tabular {
@@ -2782,3 +2792,212 @@ select {
 .slot-card.active { background: #fff9e6; border-color: #d97706; }
 .modal-header.red { background: linear-gradient(135deg, #991b1b, #dc2626); color: #fff; }
 .fm-league-pills { scrollbar-width: thin; }
+
+/* ==================== iOS Safari 全屏 / 安全区 / 零多余滑动优化 ==================== */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.app-content,
+.modal-body,
+.fm-list-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+/* 主屏幕独立启动模式（Safari 添加到主屏幕后 100% 全屏） */
+.app-header {
+  padding-top: max(10px, env(safe-area-inset-top));
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+
+.bottom-nav {
+  padding-left: max(4px, env(safe-area-inset-left));
+  padding-right: max(4px, env(safe-area-inset-right));
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 640px) {
+  /* 阻止 iOS Safari 聚焦输入框时自动放大页面导致横向偏移 */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .modal-root {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .modal-card {
+    max-width: 100%;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  /* FM 主帅模式在手机端全屏铺满，告别悬浮小窗来回滑动 */
+  .modal-root:has(.fm-modal-card) {
+    padding: 0;
+  }
+
+  .fm-modal-card {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .fm-modal-card .modal-header {
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .fm-modal-card .modal-body {
+    padding: 10px max(10px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .fm-pl-main {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .fm-subtabs {
+    gap: 4px;
+  }
+
+  .fm-subtabs .subtab,
+  .subtabs .subtab {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+
+  .fm-top-strip {
+    padding: 6px 8px;
+    gap: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  .fm-btn-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fm-pitch {
+    height: 256px;
+  }
+
+  .fm-dot {
+    min-width: 44px;
+  }
+
+  .fm-dot-ovr {
+    width: 26px;
+    height: 26px;
+    font-size: 11px;
+  }
+
+  .fm-dot-name {
+    font-size: 9.5px;
+  }
+
+  .mini-table th,
+  .mini-table td,
+  .data-table th,
+  .data-table td {
+    padding: 4px 3px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 520px) {
+  html,
+  body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: var(--bg-app);
+    background-image: none;
+  }
+
+  .desk-shell {
+    padding: 0;
+    min-height: 100%;
+  }
+
+  /* 固定贴合 iOS Safari 真实可视视口，彻底解决外层橡皮筋滑动带动地址栏上下抖动 */
+  .app-frame {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+  }
+
+  .app-content {
+    padding: 10px max(10px, env(safe-area-inset-right)) 12px max(10px, env(safe-area-inset-left));
+    gap: 10px;
+  }
+
+  .app-frame:has(#bottom-nav.hidden) .app-content {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  /* 日历 12 个月改为 2×6 网格，一屏看全告别左右滑动 */
+  .season-strip {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+
+  .month-chip {
+    min-width: 0;
+    padding: 5px 2px;
+  }
+
+  .bottom-action-wrap {
+    padding: 6px max(10px, env(safe-area-inset-right)) 5px max(10px, env(safe-area-inset-left));
+  }
+
+  .btn-primary-bar {
+    padding: 11px 14px;
+    font-size: 14.5px;
+  }
+
+  .nav-item {
+    padding: 4px 1px;
+  }
+
+  .nav-label {
+    font-size: 10.5px;
+  }
+
+  .subtabs {
+    gap: 4px;
+  }
+
+  .card {
+    padding: 11px;
+  }
+
+  .btn-row {
+    gap: 5px;
+  }
+}
