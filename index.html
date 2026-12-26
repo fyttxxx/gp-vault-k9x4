@@ -136,7 +136,7 @@
       </label>
       <button id="vault-submit" class="vault-btn" type="submit">解锁进入</button>
       <div id="vault-status" class="vault-status"></div>
-      <div id="vault-ver" class="vault-ver">build 6e6e0fc781</div>
+      <div id="vault-ver" class="vault-ver">build a7fdb1d97d</div>
     </form>
   </div>
   <script>
@@ -215,11 +215,11 @@
     async function fetchRemoteVersion() {
       try {
         const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) return '6e6e0fc781';
+        if (!res.ok) return 'a7fdb1d97d';
         const meta = await res.json();
-        return String(meta.version || '6e6e0fc781');
+        return String(meta.version || 'a7fdb1d97d');
       } catch {
-        return '6e6e0fc781';
+        return 'a7fdb1d97d';
       }
     }
 
@@ -360,7 +360,7 @@
     }
 
     let cachedPayloadPromise = null;
-    let currentVersion = '6e6e0fc781';
+    let currentVersion = 'a7fdb1d97d';
     async function ensurePayload() {
       if (!cachedPayloadPromise) {
         cachedPayloadPromise = (async () => {
