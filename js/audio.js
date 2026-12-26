@@ -2,21 +2,106 @@
 
 let audioCtx = null;
 let soundEnabled = true;
+let listenersBound = false;
+let lastResumeTry = 0;
 
-function getCtx() {
-  if (!soundEnabled) return null;
-  if (!audioCtx && typeof window !== 'undefined') {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (Ctx) audioCtx = new Ctx();
+function createCtx() {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  try {
+    return new Ctx();
+  } catch {
+    return null;
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
+}
+
+// iOS Safari 切后台返回后播放 1 个静音采样，强制唤醒硬件音频通道
+function pingSilentBuffer(ctx) {
+  try {
+    const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {}
+}
+
+export function unlockAudio(forceRecreate = false) {
+  if (!soundEnabled || typeof window === 'undefined') return null;
+  if (forceRecreate && audioCtx) {
+    try { audioCtx.close?.(); } catch {}
+    audioCtx = null;
+  }
+  if (!audioCtx || audioCtx.state === 'closed') {
+    audioCtx = createCtx();
+  }
+  if (!audioCtx) return null;
+
+  // 关键修复：iOS Safari 切屏/锁屏/来电后会进入 'interrupted' 状态（不仅限 'suspended'！）
+  if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
+    const now = Date.now();
+    if (now - lastResumeTry > 120) {
+      lastResumeTry = now;
+      const prevCtx = audioCtx;
+      Promise.resolve(prevCtx.resume?.())
+        .then(() => {
+          if (prevCtx.state === 'running') {
+            pingSilentBuffer(prevCtx);
+          } else if (prevCtx === audioCtx && (prevCtx.state === 'interrupted' || prevCtx.state === 'closed')) {
+            // 极少数 iOS WebKit 挂死场景：丢弃旧上下文，下次点击时自动重建
+            try { prevCtx.close?.(); } catch {}
+            audioCtx = createCtx();
+            if (audioCtx) {
+              Promise.resolve(audioCtx.resume?.()).then(() => pingSilentBuffer(audioCtx)).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {
+          if (prevCtx === audioCtx && prevCtx.state === 'interrupted') {
+            try { prevCtx.close?.(); } catch {}
+            audioCtx = null;
+          }
+        });
+    }
+  } else if (audioCtx.state === 'running') {
+    // 已正常运行时无需额外操作
   }
   return audioCtx;
 }
 
+function bindResumeListeners() {
+  if (listenersBound || typeof window === 'undefined') return;
+  listenersBound = true;
+  const onGesture = () => {
+    if (soundEnabled && (!audioCtx || audioCtx.state !== 'running')) {
+      unlockAudio(false);
+    }
+  };
+  const onReturn = () => {
+    if (document.visibilityState === 'visible' && soundEnabled) {
+      unlockAudio(false);
+    }
+  };
+  window.addEventListener('pointerdown', onGesture, { passive: true, capture: true });
+  window.addEventListener('touchend', onGesture, { passive: true, capture: true });
+  window.addEventListener('click', onGesture, { passive: true, capture: true });
+  window.addEventListener('pageshow', onReturn);
+  window.addEventListener('focus', onReturn);
+  document.addEventListener('visibilitychange', onReturn);
+}
+
+bindResumeListeners();
+
+function getCtx() {
+  if (!soundEnabled) return null;
+  bindResumeListeners();
+  return unlockAudio(false);
+}
+
 export function setSoundEnabled(val) {
   soundEnabled = Boolean(val);
+  if (soundEnabled) unlockAudio(false);
 }
 
 export function isSoundEnabled() {
