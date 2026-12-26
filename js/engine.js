@@ -2092,7 +2092,9 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     const intlName = isTourSeason
       ? (isWorldCup ? '世界杯' : (nat.label === '欧洲' ? '欧洲杯' : nat.label === '亚洲' ? '亚洲杯' : '美洲杯'))
       : null;
-    const intPool = getIntlPoolExcluding(intlName || '世界杯', nat);
+    // 预选赛/欧国联/大洲杯预选/U17预选严格锁定本大洲对手池（彻底杜绝法国跑来踢亚洲18强赛！）
+    const qualPoolName = nat.label === '亚洲' ? '亚洲杯' : nat.label === '欧洲' ? '欧洲杯' : '美洲杯';
+    const intPool = [...getIntlPoolExcluding(qualPoolName, nat)].sort(() => Math.random() - 0.5);
     const intlDates = [
       `${year}-09-06`,
       `${year}-10-12`,
@@ -3751,6 +3753,38 @@ export function refreshSquadRole(state) {
     }
     if (state.lastOlympicJoinedYear && state.lastOlympicJoinedYear % 4 !== 0) state.lastOlympicJoinedYear = null;
     addLog(state, `🧹 已修复错位赛程：移除了 ${beforeLen - state.fixtures.length} 场年份/月份不符的旧奥运或亚运比赛（奥运严格限 4 年一次 7–8 月，亚运严格限 4 年一次 9 月）。`);
+  }
+
+  // 旧存档兼容修复：修复曾因世预赛错用全球池而混入的跨大洲对手（如法国/巴西跑来踢亚洲18强赛！）
+  let fixedQualCount = 0;
+  const usedQualOpps = new Set();
+  (state.fixtures || []).forEach((f) => {
+    if (!f || f.played || !f.isNationalMatch) return;
+    const t = f.type || '';
+    const needPool = /(亚洲18强赛|18强赛|亚洲杯预选|U17亚青赛)/.test(t)
+      ? '亚洲杯'
+      : /(欧洲区世预赛|欧国联|欧洲杯预选|U17欧青赛)/.test(t)
+        ? '欧洲杯'
+        : /(南美区世预赛|南美世预赛|美洲杯预选)/.test(t)
+          ? '美洲杯'
+          : null;
+    if (!needPool) return;
+    const validPool = getIntlPoolExcluding(needPool, state.nat);
+    const isValid = validPool.some((o) => o.name === f.oppName);
+    if (!isValid && validPool.length) {
+      const avail = validPool.filter((o) => !usedQualOpps.has(o.name));
+      const rep = pick(avail.length ? avail : validPool);
+      f.oppName = rep.name;
+      f.oppShort = rep.short;
+      f.oppStrength = Math.max(48, rep.strength - (f.isYouthNatMatch ? 14 : 0));
+      usedQualOpps.add(rep.name);
+      fixedQualCount += 1;
+    } else {
+      usedQualOpps.add(f.oppName);
+    }
+  });
+  if (fixedQualCount > 0) {
+    addLog(state, `🧹 已修复 ${fixedQualCount} 场跨大洲错配的国家队预选赛对手，已全部替换为本大洲真实对手！`);
   }
 
   // 旧存档兼容修复：若年满 18 岁且已有国家队出场记录却未标 capTied，按 FIFA 规则补锁唯一代表权！
