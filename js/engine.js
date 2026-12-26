@@ -2384,9 +2384,8 @@ export function isSkillAllowedForPos(skill, mainPos, secondaryPositions = []) {
 
 export function getSkillUpgradeCost(skill, curLv = 0) {
   if (curLv === 0) return skill.cost || 1;
-  if (curLv >= 5) return 3; // 升至 Lv.6 至尊需 3 点
-  if (curLv >= 3) return 2; // 升至 Lv.4 钻石 / Lv.5 传奇需 2 点
-  return 1;
+  if (curLv >= 5) return 2; // 方案一平衡：升至 Lv.6 至尊需 2 点（原 3 点）
+  return 1; // 方案一平衡：Lv.1–5 各只需 1 点（原 Lv.4–5 需 2 点），全位置均可顺畅成型！
 }
 
 // 按主打位置抽取 4 个开局比赛技能（严格位置硬隔离，绝不会给前锋抽两连扑！）
@@ -3996,6 +3995,18 @@ export function refreshSquadRole(state) {
     }
   }
 
+  // 旧存档兼容修复：若同代宿敌（eraRival）因旧版按主角金手指进球 0.85 倍镜像导致数据虚高破千，自动校正为写实生涯数据！
+  if (state.eraRival && typeof state.eraRival.goals === 'number') {
+    const seasonsPlayed = Math.max(1, (state.player?.age || 17) - 16);
+    const maxSaneGoals = Math.max(70, seasonsPlayed * 46);
+    if (state.eraRival.goals > maxSaneGoals) {
+      state.eraRival.goals = Math.max(14, Math.min(540, seasonsPlayed * 26));
+      state.eraRival.assists = Math.max(6, Math.min(260, seasonsPlayed * 13));
+      state.eraRival.age = state.eraRival.age || Math.min(34, state.player?.age || 22);
+      addLog(state, `🧹 已校正同代宿敌【${state.eraRival.name}】异常膨胀的旧数据，现已恢复写实动态成长曲线。`);
+    }
+  }
+
   // 旧存档兼容修复：清除青年/预备队以及非历史德比弱旅的无效仇敌记录
   if (state.rivals?.clubs && typeof state.rivals.clubs === 'object') {
     let purgedRivals = 0;
@@ -4129,6 +4140,24 @@ export function upgradeSkill(state, skillId) {
   const tier = SKILL_TIER_BY_LV[curLv + 1] || SKILL_TIER_BY_LV[4];
   addLog(state, `${curLv === 0 ? '领悟新绝技' : '强化绝技'}【${skill.name}】至 ${tier.label} Lv.${curLv + 1}！`);
   return { ok: true, lv: curLv + 1, tierLabel: tier.label };
+}
+
+// 溢出技能点兑换（防止后期门将/后卫技能全满后点数堆着浪费！）
+export function exchangeSkillPts(state, kind = 'xp') {
+  if (!state?.player || (state.player.skillPts || 0) < 1) {
+    return { ok: false, reason: '当前没有可兑换的多余技能点' };
+  }
+  state.player.skillPts -= 1;
+  if (kind === 'rep') {
+    if (!state.coachProfile) state.coachProfile = { licenseLv: 0, coachingRep: 10, preferredFormation: '4-3-3' };
+    state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + 5;
+    state.player.fame = (state.player.fame || 0) + 6;
+    addLog(state, '♻️ 将 1 点技能点兑换为【执教声望 +5 · 名气 +6】！');
+    return { ok: true, kind, label: '执教声望 +5 · 名气 +6' };
+  }
+  state.player.xpPool = (state.player.xpPool || 0) + 80000;
+  addLog(state, '♻️ 将 1 点技能点兑换为【经验池 +80,000】！');
+  return { ok: true, kind: 'xp', label: '经验池 +80,000' };
 }
 
 // 雇佣/升级私人训练师
@@ -9336,45 +9365,90 @@ export function upgradeHomeAcademy(state) {
   return { ok: true, lv: emp.homeAcademyLv, cost };
 }
 
-export function ensureEraRival(state) {
-  if (!state?.player) return null;
-  if (state.eraRival && state.eraRival.name) return state.eraRival;
-  const cand = ERA_RIVAL_POOL.filter((r) => r.name !== state.player.name);
+const ERA_RIVAL_GIANT_CLUBS = ['皇家马德里', '巴塞罗那', '曼彻斯特城', '拜仁慕尼黑', '巴黎圣日耳曼', '利物浦', '阿森纳', '国际米兰', '切尔西'];
+
+function buildFreshEraRival(state, excludeNames = new Set()) {
+  const cand = ERA_RIVAL_POOL.filter((r) => r.name !== state.player.name && !excludeNames.has(r.name));
   const r = pick(cand.length ? cand : ERA_RIVAL_POOL);
-  state.eraRival = {
+  // 彻底杜绝按主角金手指进球数镜像（如 1000+ 球 → 宿敌 850+ 球）！改按真实年龄曲线生成！
+  const pAge = state.player?.age || 16;
+  const rAge = excludeNames.size > 0 ? randInt(17, 19) : clamp(pAge + randInt(-1, 2), 16, 25);
+  const seasonsPlayed = excludeNames.size > 0 ? 1 : Math.max(1, rAge - 16);
+  const posRate = r.pos === 'ST' ? [20, 31] : /LW|RW/.test(r.pos) ? [15, 25] : r.pos === 'CAM' ? [12, 21] : [6, 13];
+  const initGoals = excludeNames.size > 0 ? randInt(6, 18) : clamp(Math.round(seasonsPlayed * randInt(posRate[0], posRate[1]) * 0.9), 8, 420);
+  const initAssists = excludeNames.size > 0 ? randInt(4, 12) : clamp(Math.round(seasonsPlayed * randInt(7, 14) * 0.9), 4, 220);
+  return {
     name: r.name,
     club: r.club,
     pos: r.pos,
     nat: r.nat,
-    ovr: r.baseOvr,
+    age: rAge,
+    ovr: excludeNames.size > 0 ? randInt(76, 82) : r.baseOvr,
     pa: r.pa,
-    goals: Math.max(12, Math.round((state.careerStats?.goals || 10) * 0.85)),
-    assists: Math.max(6, Math.round((state.careerStats?.assists || 6) * 0.85)),
+    goals: initGoals,
+    assists: initAssists,
     bdor: 0,
     ucl: 0,
     leagueTitles: 0,
-    mv: Math.round(r.baseOvr * 1200000),
+    mv: Math.round((r.baseOvr >= 86 ? 110000000 : 65000000) * (0.9 + Math.random() * 0.25)),
     timeline: [],
+    gen: excludeNames.size + 1,
+    historyClubs: [r.club],
   };
+}
+
+export function ensureEraRival(state) {
+  if (!state?.player) return null;
+  if (state.eraRival && state.eraRival.name) {
+    if (!state.eraRival.age) state.eraRival.age = clamp((state.player.age || 18), 16, 30);
+    return state.eraRival;
+  }
+  state.eraRival = buildFreshEraRival(state);
   return state.eraRival;
 }
 
 function advanceEraRivalSeason(state, myRecord) {
   const rv = ensureEraRival(state);
   if (!rv) return;
-  const sg = randInt(16, 42) + (rv.ovr >= 90 ? 6 : 0);
-  const sa = randInt(8, 22);
+  rv.age = (rv.age || 20) + 1;
+  // 按位置与真实年龄曲线计算当季进球/助攻（严禁随主角金手指同步暴涨！）
+  const [gLo, gHi] = rv.pos === 'ST' ? [22, 36] : /LW|RW/.test(rv.pos) ? [16, 28] : rv.pos === 'CAM' ? [12, 22] : [6, 14];
+  const [aLo, aHi] = rv.pos === 'ST' ? [6, 13] : /LW|RW|CAM/.test(rv.pos) ? [10, 19] : [8, 17];
+  const ageMult = rv.age <= 19 ? 0.65 : rv.age <= 23 ? 0.90 : rv.age <= 29 ? 1.08 : rv.age <= 32 ? 0.88 : rv.age <= 35 ? 0.62 : 0.38;
+  const ovrMult = rv.ovr >= 92 ? 1.16 : rv.ovr >= 88 ? 1.06 : 0.92;
+  const formRoll = 0.78 + Math.random() * 0.44;
+  const sg = clamp(Math.round(randInt(gLo, gHi) * ageMult * ovrMult * formRoll), 3, 52);
+  const sa = clamp(Math.round(randInt(aLo, aHi) * ageMult * ovrMult * formRoll), 2, 28);
   rv.goals += sg;
   rv.assists += sa;
-  if (rv.ovr < rv.pa) rv.ovr = Math.min(rv.pa, rv.ovr + randInt(0, 2));
-  rv.mv = Math.round((rv.ovr >= 92 ? 180000000 : rv.ovr >= 88 ? 130000000 : 85000000) * (0.9 + Math.random() * 0.25));
+  // 动态成长与衰老曲线
+  if (rv.age <= 25 && rv.ovr < rv.pa) rv.ovr = Math.min(rv.pa, rv.ovr + randInt(0, 2));
+  else if (rv.age >= 31) rv.ovr = Math.max(72, rv.ovr - (rv.age >= 34 ? randInt(1, 2) : (Math.random() < 0.65 ? 1 : 0)));
+  // 动态转会：巅峰期有概率在五大豪门之间流动
+  if (rv.age >= 21 && rv.age <= 31 && Math.random() < 0.16) {
+    const dest = pick(ERA_RIVAL_GIANT_CLUBS.filter((c) => c !== rv.club));
+    if (dest) {
+      addLog(state, `🔄 【双骄动态】你的同代宿敌【${rv.name}】转会加盟【${dest}】！`);
+      rv.club = dest;
+      rv.historyClubs = [...(rv.historyClubs || []), dest].slice(-5);
+    }
+  }
+  rv.mv = Math.round((rv.ovr >= 92 ? 175000000 : rv.ovr >= 88 ? 125000000 : rv.ovr >= 82 ? 70000000 : 32000000) * (rv.age >= 32 ? 0.48 : 1) * (0.9 + Math.random() * 0.2));
   const myWonBdor = (myRecord?.awards || []).some((a) => /金球/.test(a));
-  if (!myWonBdor && rv.ovr >= 88 && Math.random() < 0.34) rv.bdor += 1;
-  if (Math.random() < 0.24) rv.ucl += 1;
-  if (Math.random() < 0.42) rv.leagueTitles += 1;
+  if (!myWonBdor && rv.ovr >= 88 && rv.age <= 32 && Math.random() < 0.30) rv.bdor += 1;
+  if (rv.age <= 34 && Math.random() < 0.22) rv.ucl += 1;
+  if (rv.age <= 34 && Math.random() < 0.38) rv.leagueTitles += 1;
   rv.timeline = rv.timeline || [];
   rv.timeline.unshift({ year: myRecord?.year || state.seasonYear, myG: myRecord?.goals || 0, rvG: sg });
   rv.timeline = rv.timeline.slice(0, 8);
+  // 老宿敌退役后动态交替给新生代超新星接棒！
+  if (rv.age >= 37 || (rv.age >= 35 && rv.ovr <= 76)) {
+    const retiredSet = new Set([...(state.pastEraRivals || []).map((x) => x.name), rv.name]);
+    state.pastEraRivals = [...(state.pastEraRivals || []), { name: rv.name, goals: rv.goals, assists: rv.assists, bdor: rv.bdor, ucl: rv.ucl }].slice(-5);
+    const nextRival = buildFreshEraRival(state, retiredSet);
+    addLog(state, `👋 一代双骄落幕！【${rv.name}】在 ${rv.age} 岁挂靴（生涯 ${rv.goals}球 ${rv.assists}助）；新生代宿敌【${nextRival.name}】（${nextRival.club}）接过挑战旗帜！`);
+    state.eraRival = nextRival;
+  }
 }
 
 // 一键继承已认领子女（≥15岁）开启「第二代星二代生涯」

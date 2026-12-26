@@ -4,7 +4,7 @@ import { ACADEMIES, FAMILY_BACKGROUNDS, BODY_TYPES, PREFERRED_FEET, RARITY_META,
 import {
   rollAcademy, rollFamily, rollPhysical, rollStartingSkills, applySeasonSkillDraft,
   randomPlayerName, createNewCareer, calcOvr,
-  upgradeStat, upgradeSkill, upgradeTrainer, investPositionTraining,
+  upgradeStat, upgradeSkill, exchangeSkillPts, upgradeTrainer, investPositionTraining,
   switchMainPosition, toggleSecondaryPosition, getNextFixture, advanceDays, commitMatchResult,
   quickSimulateMatch, resolveCareerEvent, acceptTransferOffer, cancelPendingTransfer, getTransferWindowStatus,
   negotiateRenewal, investNationalFootball, signEndorsement, buyAsset,
@@ -921,6 +921,18 @@ function handleAction(action, target) {
     if (res.ok) {
       SFX.upgrade();
       toast(`技能升级至 Lv.${res.lv}！`, 'gold');
+      persist();
+      render();
+    } else {
+      toast(res.reason, 'bad');
+    }
+    return;
+  }
+  if (action === 'exchange-skill-pt') {
+    const res = exchangeSkillPts(state, target.dataset.kind || 'xp');
+    if (res.ok) {
+      SFX.upgrade();
+      toast(`♻️ 兑换成功：${res.label}！`, 'gold');
       persist();
       render();
     } else {

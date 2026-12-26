@@ -731,7 +731,14 @@ export function renderAttrTab(state) {
           <span class="badge-navy">比赛主动技能（${p.position}${(p.secondaryPositions || []).length ? `/${p.secondaryPositions.join('/')}` : ''} 专属池 · ${unlockedCount}/${allowedSkills.length}）</span>
           <span class="pill pill-diamond tabular">可用技能点 ${p.skillPts}</span>
         </div>
-        <p class="muted mb-6">已按你的主/副位置严格筛选（全库共 <strong>${MATCH_SKILLS.length} 个技能</strong>，门将专属两连扑绝不会混入前锋池！）。所有技能开放至 <strong>Lv.6 至尊</strong>（青铜→白银→黄金→钻石→传奇→至尊），高阶更猛更吃点数！</p>
+        <p class="muted mb-6">已按你的主/副位置严格筛选（全库共 <strong>${MATCH_SKILLS.length} 个技能</strong>，门将专属绝技不会混入前锋池）。已采用均衡耗点：<strong>Lv.1–5 各 1 点，Lv.6 至尊 2 点</strong>，多余点数可随时兑换经验或执教声望！</p>
+        ${p.skillPts > 0 ? `
+          <div class="btn-row mb-8" style="flex-wrap:wrap;gap:6px;padding:6px 8px;background:rgba(120,85,204,0.08);border-radius:8px">
+            <span class="small" style="font-weight:800;color:var(--purple)">♻️ 溢出技能点兑换：</span>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="exchange-skill-pt" data-kind="xp">1点 → +8万经验池</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="exchange-skill-pt" data-kind="rep">1点 → +5声望/+6名气</button>
+          </div>
+        ` : ''}
         <div class="stat-list">
           ${sorted.map((sk) => {
             const lv = p.skills[sk.id] || 0;
