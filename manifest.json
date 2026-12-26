@@ -1,8 +1,16 @@
 {
-  "name": "Pocket Vault",
-  "short_name": "Vault",
+  "name": "绿茵轨迹 · 足球球员生涯模拟",
+  "short_name": "绿茵轨迹",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0e1722",
-  "theme_color": "#0e1722"
+  "background_color": "#f3f2e8",
+  "theme_color": "#102030",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "assets/hero-stadium.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
 }
