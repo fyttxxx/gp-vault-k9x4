@@ -288,12 +288,17 @@ function render() {
     btn.classList.toggle('active', btn.dataset.tab === state.activeTab);
   });
 
-  if (state.activeTab === 'attr') elContent.innerHTML = renderAttrTab(state);
-  else if (state.activeTab === 'club') elContent.innerHTML = renderClubTab(state);
-  else if (state.activeTab === 'calendar') elContent.innerHTML = renderCalendarTab(state);
-  else if (state.activeTab === 'national') elContent.innerHTML = renderNationalTab(state);
-  else if (state.activeTab === 'myclub') elContent.innerHTML = renderMyClubTab(state);
-  else if (state.activeTab === 'profile') elContent.innerHTML = renderProfileTab(state);
+  try {
+    if (state.activeTab === 'attr') elContent.innerHTML = renderAttrTab(state);
+    else if (state.activeTab === 'club') elContent.innerHTML = renderClubTab(state);
+    else if (state.activeTab === 'calendar') elContent.innerHTML = renderCalendarTab(state);
+    else if (state.activeTab === 'national') elContent.innerHTML = renderNationalTab(state);
+    else if (state.activeTab === 'myclub') elContent.innerHTML = renderMyClubTab(state);
+    else if (state.activeTab === 'profile') elContent.innerHTML = renderProfileTab(state);
+  } catch (err) {
+    console.error('[RenderError]', err);
+    elContent.innerHTML = `<div class="card"><div class="badge-navy">界面渲染异常</div><p class="small muted mt-8">${String(err?.message || err).slice(0, 180)}</p><button class="btn btn-sm btn-orange mt-8" data-action="save-now" type="button">保存当前状态</button></div>`;
+  }
 
   elPrimaryBtn.textContent = getPrimaryBarLabel(state);
   elPrimaryBtn.classList.toggle('match-ready', Boolean(getNextFixture(state)));

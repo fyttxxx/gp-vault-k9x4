@@ -125,5 +125,31 @@
   <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
 
   <script type="module" src="js/main.js"></script>
+  <script>
+    // 防白屏自愈：若模块脚本因浏览器旧缓存混载或异常未渲染内容，自动展示一键清缓存修复按钮
+    setTimeout(function () {
+      var content = document.getElementById('app-content');
+      if (content && content.children.length === 0) {
+        content.innerHTML = '<div style="padding:20px;margin:20px;border:2px solid #102030;border-radius:12px;background:#fff;text-align:center;font-family:sans-serif">' +
+          '<h3 style="margin:0 0 8px">页面加载未完成（多为旧缓存混载）</h3>' +
+          '<p style="margin:0 0 14px;font-size:13px;color:#555">点击下方按钮清理旧缓存并重新加载最新版，不影响本地存档。</p>' +
+          '<button type="button" id="gp-force-reload" style="padding:10px 18px;border:none;border-radius:8px;background:#ff6b2c;color:#fff;font-weight:700;cursor:pointer">🔄 一键清缓存刷新</button>' +
+          '</div>';
+        var btn = document.getElementById('gp-force-reload');
+        if (btn) btn.onclick = function () {
+          var jobs = [];
+          if ('serviceWorker' in navigator) {
+            jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }).catch(function () {}));
+          }
+          if ('caches' in window) {
+            jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).catch(function () {}));
+          }
+          Promise.all(jobs).finally(function () {
+            location.replace(location.pathname + '?v=' + Date.now());
+          });
+        };
+      }
+    }, 3500);
+  </script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // 轻量 PWA Service Worker（网络优先，离线回退缓存，确保代码更新立即生效）
-const CACHE_NAME = 'green-pitch-pwa-32a1142639';
+const CACHE_NAME = 'green-pitch-pwa-3f29f055c5';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -15,8 +15,11 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+  const isCode = /\.(html|js|css|json)$/i.test(reqUrl.pathname) || reqUrl.pathname.endsWith('/');
+  const fetchReq = isCode ? new Request(event.request, { cache: 'no-cache' }) : event.request;
   event.respondWith(
-    fetch(event.request)
+    fetch(fetchReq)
       .then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const clone = res.clone();
