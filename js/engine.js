@@ -958,6 +958,65 @@ export function getNatCampKeyForFixture(fixture) {
   return `win_${(fixture.date || '').slice(0, 7)}`;
 }
 
+function isLeagueMatchType(fixture) {
+  if (!fixture || fixture.isCallUp) return false;
+  const t = fixture.type || '';
+  return t === '联赛' || t.includes('德比') || t === '双红会' || t === '京鲁大战' || t === '京沪大战' || t === '争冠冲刺' || t === '提前夺冠·轮休';
+}
+
+export function checkLeagueTitleClinched(state) {
+  if (!state || !Array.isArray(state.standings) || state.standings.length < 2) return false;
+  const sorted = [...state.standings].sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+  const meIdx = sorted.findIndex((r) => r.isMe);
+  if (meIdx < 0) return false;
+  const meRow = sorted[meIdx];
+  const unplayedLeague = (state.fixtures || []).filter((f) => !f.played && isLeagueMatchType(f));
+  const rem = unplayedLeague.length;
+  if (rem === 0) return Boolean(state.leagueTitleClinched);
+
+  // 1) 若已彻底无缘争冠且无保级压力，把最后 3 轮的「争冠冲刺」降回普通联赛，避免误标关键战
+  if (meIdx > 0 && meRow.p >= 12) {
+    const leader = sorted[0];
+    const myMax = meRow.pts + rem * 3;
+    const safeFromRel = meIdx < Math.max(4, sorted.length - 4);
+    if (myMax < leader.pts && safeFromRel) {
+      unplayedLeague.forEach((f) => {
+        if (f.type === '争冠冲刺') {
+          f.type = '联赛';
+          f.isKey = false;
+        }
+      });
+    }
+    return false;
+  }
+
+  // 2) 若已数学锁定联赛冠军（算上第 2 名少赛的补赛场次仍不可能追平！）
+  const runnerUp = sorted[1];
+  const gamesInHand = Math.max(0, (meRow.p || 0) - (runnerUp.p || 0));
+  const runnerUpMax = runnerUp.pts + (rem + gamesInHand) * 3;
+  if (meIdx === 0 && meRow.p >= 10 && meRow.pts > runnerUpMax) {
+    const wasClinched = Boolean(state.leagueTitleClinched);
+    state.leagueTitleClinched = true;
+    let downgraded = 0;
+    unplayedLeague.forEach((f) => {
+      if (f.isKey || !f.skipped || f.type === '争冠冲刺') {
+        f.isKey = false;
+        f.skipped = true;
+        if (f.type === '联赛' || f.type === '争冠冲刺') {
+          f.type = '提前夺冠·轮休';
+        }
+        downgraded += 1;
+      }
+    });
+    if (!wasClinched) {
+      addHighlight(state, '提前夺冠', `提前 ${rem} 轮数学锁定联赛冠军！余下联赛自动转为轮休跳过，全力冲刺杯赛/欧战！`);
+      addLog(state, `🎉 【提前 ${rem} 轮夺冠！】积分领先第 2 名已无法被追上，剩余 ${downgraded} 场联赛已取消「★关键战」并默认跳过轮休（仍可在赛程页手动取消跳过）。`);
+    }
+    return true;
+  }
+  return Boolean(state.leagueTitleClinched);
+}
+
 // 模拟俱乐部队友在缺少主角情况下的比赛（真实更新联赛积分榜，绝不给主角记出场/进球/助攻/经验/伤病！）
 function simulateClubMatchWithoutPlayer(state, fixture, campLabel) {
   const myStr = state.club?.strength || 75;
@@ -974,7 +1033,7 @@ function simulateClubMatchWithoutPlayer(state, fixture, campLabel) {
   fixture.absentLabel = campLabel || '国家队';
   fixture.result = { myGoals, oppGoals, pGoals: 0, pAssists: 0, rating: 0, isWon, isDraw };
 
-  const isLeagueFixture = !fixture.isCallUp && (fixture.type === '联赛' || fixture.type.includes('德比') || fixture.type === '双红会' || fixture.type === '京鲁大战' || fixture.type === '京沪大战' || fixture.type === '争冠冲刺');
+  const isLeagueFixture = isLeagueMatchType(fixture);
   if (isLeagueFixture && Array.isArray(state.standings)) {
     const meRow = state.standings.find((r) => r.isMe);
     const oppRow = state.standings.find((r) => r.name === fixture.oppName);
@@ -3786,6 +3845,7 @@ export function refreshSquadRole(state) {
   if (fixedQualCount > 0) {
     addLog(state, `🧹 已修复 ${fixedQualCount} 场跨大洲错配的国家队预选赛对手，已全部替换为本大洲真实对手！`);
   }
+  checkLeagueTitleClinched(state);
 
   // 旧存档兼容修复：若年满 18 岁且已有国家队出场记录却未标 capTied，按 FIFA 规则补锁唯一代表权！
   if (!state.player.capTied && state.player.age >= 18 && (state.nat?.caps || 0) >= 1) {
@@ -4592,8 +4652,8 @@ export function commitMatchResult(state, fixture, result) {
   fixture.played = true;
   fixture.result = { myGoals, oppGoals, pGoals, pAssists, rating, isWon, isDraw };
 
-  // 更新积分榜（仅普通联赛 / 各类真实德比 / 争冠冲刺计入积分榜，临时抽调/杯赛/欧战/世俱杯/国家队独立结算）
-  const isLeagueFixture = !fixture.isCallUp && (fixture.type === '联赛' || fixture.type.includes('德比') || fixture.type === '双红会' || fixture.type === '京鲁大战' || fixture.type === '京沪大战' || fixture.type === '争冠冲刺');
+  // 更新积分榜（仅普通联赛 / 各类真实德比 / 争冠冲刺 / 提前夺冠轮休计入积分榜，临时抽调/杯赛/欧战/世俱杯/国家队独立结算）
+  const isLeagueFixture = isLeagueMatchType(fixture);
   if (isLeagueFixture) {
     const meRow = state.standings.find((r) => r.isMe);
     const oppRow = state.standings.find((r) => r.name === fixture.oppName);
@@ -4627,6 +4687,7 @@ export function commitMatchResult(state, fixture, result) {
       }
     });
     state.standings.sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+    checkLeagueTitleClinched(state);
   }
 
   // 更新球员数据
@@ -7867,6 +7928,7 @@ export function finalizeSeason(state) {
   state.date = `${state.seasonYear}-08-01`;
   state.selectedMonth = 8;
   state.natCampaign = null;
+  state.leagueTitleClinched = false;
   state.youthNatCampaign = null;
   state.olympicCampaign = null;
   state.euroCampaign = null;
