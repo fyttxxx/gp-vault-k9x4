@@ -3010,10 +3010,12 @@ window.addEventListener('unhandledrejection', (ev) => {
   toast(`异步异常已拦截：${String(ev.reason?.message || ev.reason || '未知错误').slice(0, 48)}`, 'bad');
 });
 
-// 注册离线 PWA Service Worker（仅 http/https 环境）
-if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
-
-// 首次渲染
+// 首次渲染优先（避免 SW 注册与首屏抢带宽）
 render();
+
+// 注册离线 PWA Service Worker（仅 http/https 环境；updateViaCache: 'none' 确保版本及时感知）
+if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
+  const regSw = () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  if (document.readyState === 'complete') regSw();
+  else window.addEventListener('load', regSw, { once: true });
+}

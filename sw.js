@@ -1,8 +1,17 @@
-// 轻量 PWA Service Worker（网络优先，离线回退缓存，确保代码更新立即生效）
-const CACHE_NAME = 'green-pitch-pwa-3f29f055c5';
+// 自动生成的原子预缓存秒开 Service Worker（build bfd01f6793）
+const CACHE_NAME = 'green-pitch-pwa-bfd01f6793';
+const PRECACHE = ["./","index.html","styles.css","manifest.json","js/audio.js","js/cardExporter.js","js/config.js","js/engine.js","js/events.js","js/leaguePyramids.js","js/leagues.js","js/main.js","js/manager.js","js/managerUi.js","js/match.js","js/playerDb.js","js/realAssets.js","js/realPlayersData.js","js/realPlayersDataBatch3.js","js/realPlayersDataBatch4.js","js/realPlayersDataCompleteA.js","js/realPlayersDataCompleteB.js","js/realPlayersDataMore.js","js/realPlayersDataWorldC.js","js/storage.js","js/ui.js","assets/hero-stadium.jpg","assets/match-tunnel.jpg","assets/trophy-night.jpg"];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.all(PRECACHE.map(async (u) => {
+      const res = await fetch(new Request(u, { cache: 'reload' }));
+      if (!res.ok) throw new Error('precache failed: ' + u + ' ' + res.status);
+      await cache.put(u, res);
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -16,17 +25,29 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const reqUrl = new URL(event.request.url);
-  const isCode = /\.(html|js|css|json)$/i.test(reqUrl.pathname) || reqUrl.pathname.endsWith('/');
-  const fetchReq = isCode ? new Request(event.request, { cache: 'no-cache' }) : event.request;
-  event.respondWith(
-    fetch(fetchReq)
-      .then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() => caches.match(event.request))
-  );
+  if (reqUrl.origin !== self.location.origin) return;
+  // version.json 始终直连网络，便于检测更新
+  if (reqUrl.pathname.endsWith('/version.json')) return;
+
+  const isNav = event.request.mode === 'navigate' || reqUrl.pathname.endsWith('/');
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = isNav
+      ? (await cache.match('index.html')) || (await cache.match('./'))
+      : await cache.match(event.request, { ignoreSearch: true });
+    if (cached) return cached;
+    try {
+      const res = await fetch(event.request);
+      if (res && res.status === 200 && res.type === 'basic') {
+        cache.put(event.request, res.clone()).catch(() => {});
+      }
+      return res;
+    } catch (err) {
+      if (isNav) {
+        const fallback = await cache.match('index.html');
+        if (fallback) return fallback;
+      }
+      throw err;
+    }
+  })());
 });
