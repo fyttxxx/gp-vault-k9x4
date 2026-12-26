@@ -32,7 +32,7 @@ import {
   getInvestmentSnapshot,
 } from './engine.js';
 import { TACTICS } from './match.js';
-import { PRESS_QUOTES, isSeniorSquad, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy } from './engine.js';
+import { PRESS_QUOTES, isSeniorSquad, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext } from './engine.js';
 import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js';
 import { WORLD_LEAGUES } from './leagues.js';
 import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js';
@@ -816,7 +816,7 @@ export function renderClubTab(state) {
         <div class="hero-main">
           <div class="hero-name" style="font-size:18px">${esc(club.name)}</div>
           <div class="hero-sub">
-            ${esc(club.league)} · 联赛第 <strong style="color:var(--accent)">${myRank}</strong> 位 · 实力 <strong class="tabular">${club.strength}</strong>
+            ${esc(club.league)} · <span class="pill pill-soft" style="font-size:10px;padding:1px 6px">${esc(getLeagueScheduleMeta(club).shortLabel)}</span> · 联赛第 <strong style="color:var(--accent)">${myRank}</strong> 位 · 实力 <strong class="tabular">${club.strength}</strong>
           </div>
           <div class="small muted mt-2">🏟️ ${esc(getClubStadiumInfo(club.name).name)}（容 ${getClubStadiumInfo(club.name).cap} 人）</div>
           <div class="hero-sub mt-4">
@@ -1310,13 +1310,18 @@ export function renderClubTab(state) {
         <div class="stat-list">
           ${state.transferOffers.map((o) => {
             const isDeferred = o.freeTransfer || (!win.isOpen && !state.godMode);
+            const offerSched = getLeagueScheduleMeta({ name: o.clubName, league: o.league });
+            const offerCtx = getActiveSeasonContext(state.date, offerSched.isCalendarYear);
+            const showHalfWay = !isDeferred && offerCtx.inSeason && offerCtx.progress >= 0.08;
             const timingPill = o.freeTransfer
               ? `<span class="pill pill-green">🆓 免签 · ${o.effectiveDate}</span>`
               : o.deadlineDay && win.isOpen
                 ? `<span class="pill pill-red">🔥 压哨即刻注册</span>`
                 : isDeferred
                   ? `<span class="pill pill-soft">📝 预签 · ${o.effectiveDate || win.nextWindowDate}</span>`
-                  : `<span class="pill pill-green">🟢 即刻注册</span>`;
+                  : showHalfWay
+                    ? `<span class="pill pill-gold">⏳ 半途加盟(约已踢${Math.round(offerCtx.progress * 100)}%)</span>`
+                    : `<span class="pill pill-green">🟢 即刻注册</span>`;
             return `
             <div class="skill-card unlocked">
               <div class="skill-head">
@@ -1327,7 +1332,7 @@ export function renderClubTab(state) {
                 <span class="pill ${o.tier >= 4 ? 'pill-diamond' : o.tier === 3 ? 'pill-tier-gold' : 'pill-soft'}">T${o.tier} · 实力${o.strength}</span>
               </div>
               <div class="skill-desc">
-                ${esc(o.league)} · ${o.isLoan ? '租借历练' : o.isNostalgia ? `<strong style="color:#c62828">❤️ 情怀降薪回归（${esc(o.nostalgiaReason || '母队')}）</strong>` : o.freeTransfer ? '<strong style="color:#1f6430">博斯曼免签预合同</strong>' : o.triggeredClause ? '<strong style="color:var(--red)">⚡ 激活违约金强挖</strong>' : '正式转会'} · 合同 ${o.years} 年<br/>
+                ${esc(o.league)} · <span class="pill pill-soft" style="font-size:10px;padding:0 5px">${esc(offerSched.shortLabel)}</span> · ${o.isLoan ? '租借历练' : o.isNostalgia ? `<strong style="color:#c62828">❤️ 情怀降薪回归（${esc(o.nostalgiaReason || '母队')}）</strong>` : o.freeTransfer ? '<strong style="color:#1f6430">博斯曼免签预合同</strong>' : o.triggeredClause ? '<strong style="color:var(--red)">⚡ 激活违约金强挖</strong>' : '正式转会'} · 合同 ${o.years} 年<br/>
                 周薪 <strong class="tabular">${formatMoney(o.wage)}</strong>${o.wage > club.wage ? ` <span style="color:#1f6430;font-weight:800">(+${Math.round((o.wage / Math.max(1, club.wage) - 1) * 100)}%)</span>` : o.wage < club.wage && o.isNostalgia ? ` <span style="color:#c62828;font-weight:800">(情怀降薪)</span>` : ''} · 签字费 <strong class="tabular">${formatMoney(o.signingBonus)}</strong><br/>
                 转会费 <strong class="tabular">${o.freeTransfer ? '免签(0)' : formatMoney(o.transferFee || 0)}</strong> · 新买断费 <strong class="tabular">${formatMoney(o.newReleaseClause || 0)}</strong>
               </div>
@@ -1388,10 +1393,13 @@ export function renderClubTab(state) {
 // ==================== 4. 日历页（参考截图 #6） ====================
 export function renderCalendarTab(state) {
   const sub = state.subTabs.calendar;
-  const monthOrder = [8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7];
+  const calMeta = getLeagueScheduleMeta(state.club);
+  const monthOrder = calMeta.isCalendarYear
+    ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    : [8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7];
   const [, curM, curD] = state.date.split('-').map(Number);
   const viewM = state.selectedMonth || curM;
-  const viewY = viewM >= 8 ? state.seasonYear : state.seasonYear + 1;
+  const viewY = calMeta.isCalendarYear ? state.seasonYear : (viewM >= 8 ? state.seasonYear : state.seasonYear + 1);
 
   // 统计每个月赛程数量
   const monthCounts = {};
@@ -1451,7 +1459,7 @@ export function renderCalendarTab(state) {
         ` : ''}
       </div>
       <div class="card">
-        <div class="card-head"><span class="badge-navy">${state.seasonYear}/${state.seasonYear + 1} 全季赛程</span></div>
+        <div class="card-head"><span class="badge-navy">${calMeta.isCalendarYear ? `${state.seasonYear} 全季赛程（自然年制）` : `${state.seasonYear}/${state.seasonYear + 1} 全季赛程（跨年制）`}</span></div>
         <div class="stat-list">
           ${state.fixtures.map((f) => `
             <div class="flex-between" style="padding:7px 8px;border:1.5px solid rgba(23,26,28,.16);border-radius:7px;background:${f.played ? 'var(--bg-soft)' : 'var(--bg-card)'}">
@@ -2020,15 +2028,15 @@ export function renderMyClubTab(state) {
             <div class="kv-row"><span class="kv-label">转会净盈亏 / 奖杯</span><span class="kv-val tabular">${(oc.transferProfit || 0) >= 0 ? `+${formatMoney(oc.transferProfit || 0)}` : formatMoney(oc.transferProfit || 0)} · 🏆 ${(oc.trophies || []).length} 座</span></div>
             <div class="card dashed compact mt-8" style="background:rgba(24,52,82,0.06)">
               <div class="flex-between mb-6" style="flex-wrap:wrap;gap:4px">
-                <strong style="font-size:12px">📊 ${esc(ocLeagueName)}${inUcl ? ` + 🌍 ${esc(ocContName)}!` : ''}</strong>
+                <strong style="font-size:12px">📊 ${esc(ocLeagueName)} <span class="pill pill-soft" style="font-size:10px;padding:0 5px">${esc(getLeagueScheduleMeta(oc.country).shortLabel)}</span>${inUcl ? ` + 🌍 ${esc(ocContName)}!` : ''}</strong>
                 <span class="pill ${inUcl ? 'pill-diamond' : 'pill-soft'} tabular">第 ${oc.estRank || 10} 名 · ${oc.played || 0}/${ocRounds}轮</span>
               </div>
               <div class="small muted mb-4">晋升路线：${ocCp.chain.map((pk) => {
                 const m = LEAGUE_META_MAP[pk];
                 const active = pk === oc.leaguePool;
                 return active ? `<strong style="color:var(--orange)">[${esc(m?.short || pk)}]</strong>` : esc(m?.short || pk);
-              }).join(' → ')} → 🌍${esc(ocContName)}</div>
-              <div class="small muted">本季战绩：<strong>${oc.wins || 0}胜 ${oc.draws || 0}平 ${oc.losses || 0}负 · ${oc.pts || 0}分</strong>${inUcl ? ` · <strong style="color:var(--purple)">已获${esc(ocContName)}资格，同洲强强相遇可触发「老板德比」！</strong>` : `（升入顶级联赛并提升阵容即可征战${esc(ocContName)}！）`}</div>
+              }).join(' → ')} <span style="color:var(--purple)">（顶级达标可兼战 🌍${esc(ocContName)} · 并行杯赛，非升级；赛季末结算升降级）</span></div>
+              <div class="small muted">本季战绩：<strong>${oc.wins || 0}胜 ${oc.draws || 0}平 ${oc.losses || 0}负 · ${oc.pts || 0}分</strong>${inUcl ? ` · <strong style="color:var(--purple)">已获${esc(ocContName)}资格，与国内顶级联赛同步双线作战，同洲强强相遇可触发「老板德比」！</strong>` : `（赛季末排名前3升入上级联赛；达顶级联赛并提升阵容可同步兼战${esc(ocContName)}！）`}</div>
               ${(oc.recentMatches || []).length ? `
                 <div class="small mt-6" style="line-height:1.55">
                   ${oc.recentMatches.slice(0, 5).map((m) => `<div><span class="pill ${m.tag === '胜' ? 'pill-green' : m.tag === '平' ? 'pill-soft' : 'pill-red'}" style="font-size:10px;padding:0 5px">${esc(m.comp)}·${m.tag}</span> ${esc(m.score)} vs ${esc(m.opp)}${m.scorer ? ` <span class="muted">(${esc(m.scorer)}破门)</span>` : ''}</div>`).join('')}

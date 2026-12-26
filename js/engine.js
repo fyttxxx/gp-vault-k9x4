@@ -1800,11 +1800,93 @@ function injectOwnedClubIntoEuroPool(pool, clubName, ownedClub, clubRegion = '�
   return [...pool, { name: ownedClub.name, short: ownedClub.name.slice(0, 4), strength: ovr, isOwnedClub: true }];
 }
 
-// 生成 12/16/18/20 支联赛积分榜与完整赛季赛程（全部对手读取真实 FM 球队实力！）
+// 真实赛制区分：自然年制（3月-11月）vs 跨年制（8月-次年5月）
+export const CALENDAR_YEAR_COUNTRIES = new Set(['中国', '日本', '韩国', '巴西', '阿根廷', '美国']);
+
+export function getLeagueScheduleMeta(countryOrClub) {
+  const country = typeof countryOrClub === 'string'
+    ? countryOrClub
+    : inferClubCountry(countryOrClub || {});
+  const isCalendarYear = CALENDAR_YEAR_COUNTRIES.has(country);
+  return isCalendarYear
+    ? { country, isCalendarYear: true, startMonth: 3, endMonth: 11, label: '自然年制(3-11月)', shortLabel: '自然年 3-11月' }
+    : { country, isCalendarYear: false, startMonth: 8, endMonth: 5, label: '跨年制(8-次年5月)', shortLabel: '跨年 8-5月' };
+}
+
+// 根据当前日期计算目标联赛此刻所处赛季年份与赛程进度（支持 1月中国→西班牙、7月西班牙→中国等半途转会！）
+export function getActiveSeasonContext(dateStr, isCalendarYear = false) {
+  const [y, m] = String(dateStr || '2026-08-01').split('-').map(Number);
+  if (isCalendarYear) {
+    if (m >= 3 && m <= 11) {
+      const startDate = `${y}-03-01`;
+      const endDate = `${y}-11-22`;
+      const elapsed = Math.max(0, diffUtcDays(startDate, dateStr));
+      return { seasonYear: y, inSeason: true, startDate, endDate, progress: clamp(elapsed / 266, 0, 0.96) };
+    }
+    const seasonYear = m === 12 ? y + 1 : y;
+    return { seasonYear, inSeason: false, startDate: `${seasonYear}-03-01`, endDate: `${seasonYear}-11-22`, progress: 0 };
+  }
+  if (m >= 8) {
+    const startDate = `${y}-08-18`;
+    const endDate = `${y + 1}-05-19`;
+    const elapsed = Math.max(0, diffUtcDays(startDate, dateStr));
+    return { seasonYear: y, inSeason: true, startDate, endDate, progress: clamp(elapsed / 274, 0, 0.96) };
+  }
+  if (m <= 5) {
+    const startDate = `${y - 1}-08-18`;
+    const endDate = `${y}-05-19`;
+    const elapsed = Math.max(0, diffUtcDays(startDate, dateStr));
+    return { seasonYear: y - 1, inSeason: true, startDate, endDate, progress: clamp(elapsed / 274, 0, 0.96) };
+  }
+  return { seasonYear: y, inSeason: false, startDate: `${y}-08-18`, endDate: `${y + 1}-05-19`, progress: 0 };
+}
+
+// 半途加盟新联赛时，按球队真实实力预演已进行的轮次积分榜（杜绝踢一半从 0 轮重新开始！）
+function seedMidSeasonStandings(standings, roundsPlayed) {
+  const n = Math.max(0, Math.round(roundsPlayed || 0));
+  if (!n || !Array.isArray(standings) || !standings.length) return;
+  standings.forEach((row) => {
+    const str = row.strength || 70;
+    const winP = clamp(0.24 + (str - 60) * 0.015, 0.16, 0.72);
+    const drawP = 0.24;
+    let w = 0; let d = 0; let l = 0; let gf = 0; let ga = 0;
+    for (let i = 0; i < n; i++) {
+      const r = Math.random();
+      if (r < winP) {
+        w += 1;
+        const g1 = randInt(1, 3);
+        gf += g1;
+        ga += randInt(0, g1 - 1);
+      } else if (r < winP + drawP) {
+        d += 1;
+        const g = randInt(0, 2);
+        gf += g;
+        ga += g;
+      } else {
+        l += 1;
+        const g2 = randInt(1, 3);
+        ga += g2;
+        gf += randInt(0, g2 - 1);
+      }
+    }
+    row.p = n;
+    row.w = w;
+    row.d = d;
+    row.l = l;
+    row.gf = gf;
+    row.ga = ga;
+    row.pts = w * 3 + d;
+  });
+  standings.sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+}
+
+// 生成 12/16/18/20 支联赛积分榜与完整赛季赛程（全部对手读取真实 FM 球队实力，按国家区分自然年/跨年赛历！）
 function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null, ownedClub = null) {
   const realInfo = getRealLeagueInfo(club, nat);
   club.league = realInfo.league;
   club.country = realInfo.country || inferClubCountry(club, nat);
+  const schedMeta = getLeagueScheduleMeta(club);
+  const isCal = schedMeta.isCalendarYear;
   const youthList = realInfo.isYouthPool
     ? getYouthPoolForLevel(realInfo.youthCountry, realInfo.youthLevel || club.squadLevel)
     : null;
@@ -1850,18 +1932,18 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
 
   const fixtures = [];
   const nextYear = year + 1;
+  const tourYear = isCal ? year : nextYear;
   // 超级杯与国内杯赛对手每赛季随机抽取（优先本国强队，也可偶遇黑马）
   const domesticStrong = [...uniqueOpps].sort((a, b) => getRealClubStrength(b.name, 75) - getRealClubStrength(a.name, 75)).slice(0, Math.min(6, uniqueOpps.length));
   const domesticFinalOpp = pick(domesticStrong.length ? domesticStrong : uniqueOpps) || uniqueOpps[0];
   const domCupOpp = pick(uniqueOpps.filter((o) => o.name !== domesticFinalOpp?.name)) || uniqueOpps[1] || domesticFinalOpp;
 
-  // 1) 8 月上旬：社区盾 / 欧超杯（真实夏季揭幕战时间）
+  // 1) 超级杯揭幕战（自然年制如中超超级杯在 2 月底；跨年制西超杯在 1 月，其余在 8 月）
   if (club.tier >= 3) {
-    // 西超杯真实在 1 月沙特举行；其他超级杯/社区盾在 8 月举行
     fixtures.push({
       id: `fix_${year}_supercup`,
       round: 0,
-      date: cupNames.superCup === '西超杯' ? `${nextYear}-01-12` : `${year}-08-09`,
+      date: isCal ? `${year}-02-24` : (cupNames.superCup === '西超杯' ? `${nextYear}-01-12` : `${year}-08-09`),
       oppName: domesticFinalOpp.name,
       oppShort: domesticFinalOpp.short,
       oppStrength: getRealClubStrength(domesticFinalOpp.name, club.strength),
@@ -1896,10 +1978,10 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     }
   }
 
-  // 2) 真实跨年联赛赛历：上半程打乱顺序+随机主客场；下半程独立打乱顺序且严格主客反转！
+  // 2) 真实联赛赛历（自然年制 3月1日—11月22日 / 跨年制 8月18日—次年5月19日），下半程严格主客反转！
   const totalRounds = uniqueOpps.length * 2;
-  const roundGap = Math.max(6, Math.round(274 / Math.max(totalRounds, 1)));
-  let leagueDate = `${year}-08-18`;
+  const roundGap = Math.max(6, Math.round((isCal ? 266 : 274) / Math.max(totalRounds, 1)));
+  let leagueDate = isCal ? `${year}-03-01` : `${year}-08-18`;
   const flipHome = Math.random() < 0.5 ? 0 : 1;
   const firstHalfOrder = shuffleArr(uniqueOpps).map((opp, idx) => ({ opp, isHome: (idx + flipHome) % 2 === 0 }));
   const firstHalfHomeMap = new Map(firstHalfOrder.map((e) => [e.opp.name, e.isHome]));
@@ -1977,7 +2059,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
   fixtures.push({
     id: `fix_${year}_domcup_qf`,
     round: 101,
-    date: `${nextYear}-01-28`,
+    date: isCal ? `${year}-08-22` : `${nextYear}-01-28`,
     oppName: domCupOpp.name,
     oppShort: domCupOpp.short,
     oppStrength: isYouthLeague ? clamp(club.strength, 48, 70) : getRealClubStrength(domCupOpp.name, 78),
@@ -1986,7 +2068,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     isKey: true,
     cupGroup: 'domestic',
     cupStage: 'qf',
-    nextCupDate: `${nextYear}-04-26`,
+    nextCupDate: isCal ? `${year}-11-28` : `${nextYear}-04-26`,
     nextCupType: `${cupNames.domesticCup}决赛`,
     nextTrophy: `🏆 ${cupNames.domesticCup}冠军`,
     played: false,
@@ -2019,16 +2101,27 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     takeFrom(pot4, 2);
     takeFrom([...withStr].sort(() => Math.random() - 0.5), 8 - chosen.length);
     const euroOpps8 = chosen.sort(() => Math.random() - 0.5);
-    const swissDates = [
-      `${year}-09-18`,
-      `${year}-10-01`,
-      `${year}-10-22`,
-      `${year}-11-05`,
-      `${year}-11-26`,
-      `${year}-12-10`,
-      `${nextYear}-01-21`,
-      `${nextYear}-01-29`,
-    ];
+    const swissDates = isCal
+      ? [
+        `${year}-03-18`,
+        `${year}-04-08`,
+        `${year}-04-29`,
+        `${year}-05-20`,
+        `${year}-09-16`,
+        `${year}-10-01`,
+        `${year}-10-22`,
+        `${year}-11-05`,
+      ]
+      : [
+        `${year}-09-18`,
+        `${year}-10-01`,
+        `${year}-10-22`,
+        `${year}-11-05`,
+        `${year}-11-26`,
+        `${year}-12-10`,
+        `${nextYear}-01-21`,
+        `${nextYear}-01-29`,
+      ];
     euroOpps8.forEach((opp, idx) => {
       fixtures.push({
         id: `fix_${year}_euro_lp_${idx + 1}`,
@@ -2083,7 +2176,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
       fixtures.push({
         id: `fix_${year}_youth_intl_sf`,
         round: 98,
-        date: `${nextYear}-05-12`,
+        date: isCal ? `${year}-07-16` : `${nextYear}-05-12`,
         oppName: sName,
         oppShort: `${sOpp.short}${lv}`,
         oppStrength: clamp(sOpp.str + ageMod, 46, 72),
@@ -2095,7 +2188,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
         cupLabel: showcaseLabel,
         isYouthShowcase: true,
         showcaseLevel: lv,
-        nextCupDate: `${nextYear}-05-18`,
+        nextCupDate: isCal ? `${year}-07-22` : `${nextYear}-05-18`,
         nextCupType: `${showcaseLabel}决赛`,
         nextTrophy: `🏆 ${showcaseLabel}冠军`,
         played: false,
@@ -2126,7 +2219,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
         fixtures.push({
           id: `fix_${year}_euro_r16`,
           round: 102,
-          date: `${nextYear}-02-18`,
+          date: isCal ? `${year}-10-14` : `${nextYear}-02-18`,
           oppName: yName,
           oppShort: yRaw.short || yRaw.name.slice(0, 3),
           oppStrength: yStr,
@@ -2144,22 +2237,19 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     }
   }
 
-  // 5.5) 真实 FIFA 国家队比赛日（9月 / 10月 / 11月 / 3月）——大赛年自动升级为预选赛！
+  // 5.5) 真实 FIFA 国家队比赛日——大赛年自动升级为预选赛！
   if (playerAge >= 16 && nat) {
-    const isTourSeason = playerAge >= 17 && nextYear % 2 === 0;
-    const isWorldCup = nextYear % 4 === 2;
+    const isTourSeason = playerAge >= 17 && tourYear % 2 === 0;
+    const isWorldCup = tourYear % 4 === 2;
     const intlName = isTourSeason
       ? (isWorldCup ? '世界杯' : (nat.label === '欧洲' ? '欧洲杯' : nat.label === '亚洲' ? '亚洲杯' : '美洲杯'))
       : null;
     // 预选赛/欧国联/大洲杯预选/U17预选严格锁定本大洲对手池（彻底杜绝法国跑来踢亚洲18强赛！）
     const qualPoolName = nat.label === '亚洲' ? '亚洲杯' : nat.label === '欧洲' ? '欧洲杯' : '美洲杯';
     const intPool = [...getIntlPoolExcluding(qualPoolName, nat)].sort(() => Math.random() - 0.5);
-    const intlDates = [
-      `${year}-09-06`,
-      `${year}-10-12`,
-      `${year}-11-16`,
-      `${nextYear}-03-25`,
-    ];
+    const intlDates = isCal
+      ? [`${year}-03-25`, `${year}-06-08`, `${year}-09-06`, `${year}-10-12`]
+      : [`${year}-09-06`, `${year}-10-12`, `${year}-11-16`, `${nextYear}-03-25`];
     const isYouthInt = playerAge < 17;
     const qualPrefix = isYouthInt
       ? (nat.label === '亚洲' ? 'U17亚青赛预选' : 'U17欧青赛预选')
@@ -2185,7 +2275,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
         cupGroup: isTourSeason ? 'intl_qual' : undefined,
         cupStage: isTourSeason ? 'qual' : undefined,
         cupLabel: intlName || undefined,
-        tourYear: isTourSeason ? nextYear : undefined,
+        tourYear: isTourSeason ? tourYear : undefined,
         isYouthNatMatch: isYouthInt,
         youthTier: isYouthInt ? 'u17' : undefined,
         played: false,
@@ -2196,14 +2286,14 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
   }
 
   // 5.6) 奥运男足年（2028/2032/2036/2040）：18–23 岁适龄球员自动入选国奥队踢奥运小组赛！
-  if (playerAge >= 18 && playerAge <= 23 && nat && nextYear % 4 === 0) {
-    const olyHost = getOlympicHostCity(nextYear);
+  if (playerAge >= 18 && playerAge <= 23 && nat && tourYear % 4 === 0) {
+    const olyHost = getOlympicHostCity(tourYear);
     const olyPool = [...getYouthNatOppPool(nat, 'olympic')].sort(() => Math.random() - 0.5).slice(0, 3);
     olyPool.forEach((opp, idx) => {
       fixtures.push({
-        id: `fix_${nextYear}_oly_grp_${idx + 1}`,
+        id: `fix_${tourYear}_oly_grp_${idx + 1}`,
         round: 430 + idx,
-        date: addDays(`${nextYear}-07-24`, idx * 3),
+        date: addDays(`${tourYear}-07-24`, idx * 3),
         oppName: opp.name,
         oppShort: opp.short,
         oppStrength: opp.strength,
@@ -2213,7 +2303,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
         cupGroup: 'olympic_group',
         cupStage: 'group',
         cupLabel: `${olyHost}奥运男足`,
-        tourYear: nextYear,
+        tourYear,
         isNationalMatch: true,
         isYouthNatMatch: true,
         isOlympic: true,
@@ -2227,8 +2317,8 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
   }
 
   // 6) 夏季 6–7 月顶级四年大赛轮换（32队超级大世俱杯 2029/2033…：完整小组赛 3 场 → 16强 → 8强 → 半决赛 → 决赛！）
-  if (club.tier >= 4 && nextYear % 4 === 1) {
-    fixtures.push(...buildMegaCwcGroupFixtures(nextYear, club.name));
+  if (club.tier >= 4 && tourYear % 4 === 1) {
+    fixtures.push(...buildMegaCwcGroupFixtures(tourYear, club.name));
   }
 
   // 全局赛程防撞车：国家队/决赛/洲际杯锁定日期，冲突的常规赛顺延 +3 天，杜绝同日双赛！
@@ -2505,12 +2595,13 @@ export function createNewCareer({ name, natCode, secondNatCode = '', position, s
   club.roleStatus = built.roleStatus;
 
   const year = 2026;
+  const initSched = getLeagueScheduleMeta(club);
   const { standings, fixtures } = generateSeasonLeagueAndFixtures(club, year, player.age, nat);
 
   const state = {
     version: 1,
     screen: 'game',
-    date: `${year}-08-01`,
+    date: initSched.isCalendarYear ? `${year}-02-20` : `${year}-08-01`,
     seasonYear: year,
     seasonIndex: 1,
     activeTab: 'attr',
@@ -2522,7 +2613,7 @@ export function createNewCareer({ name, natCode, secondNatCode = '', position, s
       profile: 'overview',
     },
     selectedStatCat: 'passing',
-    selectedMonth: 8,
+    selectedMonth: initSched.isCalendarYear ? 2 : 8,
     player,
     club,
     standings,
@@ -5596,9 +5687,34 @@ function executeTransferNow(state, payload) {
     addLog(state, `🤝 【老友重逢】在【${payload.clubName}】遇到老熟人：${reunions.join('、')}，友情值完整保留！`);
   }
 
-  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, state.empire?.ownedClub);
-  state.standings = standings;
-  state.fixtures = fixtures;
+  // 按新东家真实赛制（自然年 3-11月 / 跨年 8-5月）接入当前正在进行的赛季，支持半途转会！
+  const destMeta = getLeagueScheduleMeta(state.club);
+  const destCtx = getActiveSeasonContext(state.date, destMeta.isCalendarYear);
+  state.seasonYear = destCtx.seasonYear;
+  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, destCtx.seasonYear, state.player.age, state.nat, state.empire?.ownedClub);
+  state.leagueTitleClinched = false;
+  state.euroCampaign = null;
+  state.selectedMonth = Number(String(state.date || '').split('-')[1]) || (destMeta.isCalendarYear ? 2 : 8);
+
+  if (destCtx.inSeason) {
+    const startCut = addDays(state.date, 2);
+    const totalLeagueRounds = fixtures.filter((f) => isLeagueMatchType(f)).length;
+    const remaining = fixtures.filter((f) => f.date >= startCut);
+    const remainingLeagueCount = remaining.filter((f) => isLeagueMatchType(f)).length;
+    const playedBefore = Math.max(0, totalLeagueRounds - remainingLeagueCount);
+    if (playedBefore > 0) seedMidSeasonStandings(standings, playedBefore);
+    state.standings = standings;
+    state.fixtures = remaining;
+    const newRank = standings.findIndex((r) => r.isMe) + 1;
+    if (playedBefore > 0) {
+      addHighlight(state, '半途加盟', `跨赛制转投【${payload.clubName}】（${destMeta.label}），联赛已踢 ${playedBefore}/${totalLeagueRounds} 轮，暂列第 ${newRank} 名！`);
+      addLog(state, `⏳ 【半途加盟】${state.club.league}为${destMeta.label}，当前已进行 ${playedBefore}/${totalLeagueRounds} 轮（球队暂排第 ${newRank} 名），将从剩余 ${remainingLeagueCount} 轮接力征战！`);
+    }
+  } else {
+    state.standings = standings;
+    state.fixtures = fixtures;
+    addLog(state, `📅 新东家【${state.club.league}】为${destMeta.label}，将在新赛季（${destCtx.startDate}）从第 1 轮开启征程！`);
+  }
 
   if (payload.isNostalgia) {
     state.personality.loyalty = clamp((state.personality.loyalty || 50) + 10, 10, 100);
@@ -6995,8 +7111,8 @@ export function runOwnedClubAiTransfers(state, oc, windowTag = '转会动态') {
       const rec = { date: state.date, dir: 'in', tag: 'AI自购', name: target.name, ovr: target.ovr, otherClub: target.club, fee };
       oc.transferLog.unshift(rec);
       logs.push(rec);
-      const promo = checkOwnedClubPromotion(state, oc);
-      addLog(state, `🤖 【${oc.name}·AI引援】体育总监花费公账 ${formatMoney(fee)} 签下 ${target.name}(${target.ovr})${promo}！`);
+      oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
+      addLog(state, `🤖 【${oc.name}·AI引援】体育总监花费公账 ${formatMoney(fee)} 签下 ${target.name}(${target.ovr})！`);
     }
   }
   oc.transferLog = oc.transferLog.slice(0, 12);
@@ -7231,16 +7347,22 @@ function checkOwnedClubPromotion(state, oc, fromSeasonEnd = false) {
   const teamOvr = calcOwnedClubTeamOvr(oc);
   const meta = LEAGUE_META_MAP[oc.leaguePool];
   if (!meta) return '';
-  const shouldPromote = fromSeasonEnd
-    ? ((oc.estRank || 10) <= 3 || teamOvr >= meta.baseStr + 7)
-    : ((oc.squadLv || 1) >= (meta.tierRank >= 4 ? 3 : meta.tierRank === 3 ? 5 : 7) || teamOvr >= meta.baseStr + 9);
+  // 严格禁止赛季中途跳级：买人、AI引援、升级设施只更新战力与商业估值，升降级一律在赛季末结算！
+  if (!fromSeasonEnd) {
+    oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(teamOvr, (oc.squadLv || 1) >= 9 ? 81 : 0));
+    return '';
+  }
+  const played = Math.max(0, oc.played || 0);
+  const shouldPromote = played >= 10
+    ? (oc.estRank || 10) <= 3
+    : ((oc.estRank || 10) <= 3 && played >= 4) || teamOvr >= meta.baseStr + 9;
   if (shouldPromote && meta.up) {
     const oldName = meta.name;
     oc.leaguePool = meta.up;
     const newMeta = LEAGUE_META_MAP[oc.leaguePool];
     oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(teamOvr, (oc.squadLv || 1) >= 9 ? 81 : 0));
     state.player.fame += 28 + (4 - (newMeta?.tierRank || 2)) * 16;
-    addHighlight(state, '集团升级', `【${oc.name}】历史性从【${oldName}】升入【${newMeta?.name || oc.leaguePool}】！`);
+    addHighlight(state, '集团升级', `【${oc.name}】赛季末历史性从【${oldName}】升入【${newMeta?.name || oc.leaguePool}】！`);
     return ` · 🚀 从${meta.short}升入【${newMeta?.name || oc.leaguePool}】！`;
   }
   oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(teamOvr, (oc.squadLv || 1) >= 9 ? 81 : 0));
@@ -7288,7 +7410,8 @@ export function buyOwnedClubPlayer(state, playerName) {
       }
     });
   }
-  const promo = checkOwnedClubPromotion(state, oc);
+  oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
+  const promo = '';
   state.player.fame += wp.ovr >= 84 ? 18 : wp.ovr >= 78 ? 8 : 3;
   const srcNote = pay.fromClub > 0 && pay.fromCash > 0
     ? `（公账 ${formatMoney(pay.fromClub)} + 个人 ${formatMoney(pay.fromCash)}）`
@@ -7585,8 +7708,9 @@ export function actOwnedClub(state, kind, opts = {}) {
     state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + 4;
   } else if (kind === 'squad') {
     oc.squadLv += 1;
+    oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
     label = `注资引援争冠至 Lv.${oc.squadLv}`;
-    promoMsg = checkOwnedClubPromotion(state, oc, false);
+    promoMsg = '（战力已提升，升降级将在赛季末按排名结算）';
   }
   state.player.fame += 12;
   addLog(state, `🏟️ 【${oc.name}】${label}（投入 ${formatMoney(cost)}）${promoMsg}`);
@@ -7925,8 +8049,9 @@ export function finalizeSeason(state) {
     p.isLoanReturn = false;
   });
   state.seasonStats = { apps: 0, goals: 0, assists: 0, mvps: 0, ratingSum: 0, yellow: 0, red: 0, cleanSheets: 0 };
-  state.date = `${state.seasonYear}-08-01`;
-  state.selectedMonth = 8;
+  const nextSched = getLeagueScheduleMeta(state.club);
+  state.date = nextSched.isCalendarYear ? `${state.seasonYear}-02-20` : `${state.seasonYear}-08-01`;
+  state.selectedMonth = nextSched.isCalendarYear ? 2 : 8;
   state.natCampaign = null;
   state.leagueTitleClinched = false;
   state.youthNatCampaign = null;
