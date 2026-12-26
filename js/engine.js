@@ -6879,6 +6879,248 @@ export function playKingsLeagueTournament(state, cardId = 'double_goal') {
   return { ok: true, summary };
 }
 
+// ==================== 皮克模式：自创并运营 7v7 国王联赛商业帝国 ====================
+export const KL_REGIONS = [
+  { id: '西班牙', name: '西班牙本部', flag: '西班牙', cost: 0, viewerAdd: 120, franchiseBonus: 0, annualAdd: 8000000 },
+  { id: '拉美', name: '拉美分赛区', flag: '墨西哥', cost: 28000000, viewerAdd: 260, franchiseBonus: 18000000, annualAdd: 22000000 },
+  { id: '亚洲', name: '亚洲分赛区', flag: '中国', cost: 45000000, viewerAdd: 420, franchiseBonus: 32000000, annualAdd: 36000000 },
+  { id: '巴西', name: '巴西桑巴赛区', flag: '巴西', cost: 52000000, viewerAdd: 350, franchiseBonus: 36000000, annualAdd: 34000000 },
+  { id: '意大利', name: '意大利分赛区', flag: '意大利', cost: 48000000, viewerAdd: 240, franchiseBonus: 28000000, annualAdd: 26000000 },
+  { id: '法国', name: '法国分赛区', flag: '法国', cost: 50000000, viewerAdd: 250, franchiseBonus: 30000000, annualAdd: 28000000 },
+  { id: '北美', name: '北美旗舰赛区', flag: '美国', cost: 85000000, viewerAdd: 380, franchiseBonus: 58000000, annualAdd: 52000000 },
+];
+
+export const KL_MEDIA_DEALS = [
+  { lv: 0, name: '自有直播间起跑', cost: 0, mult: 1.0 },
+  { lv: 1, name: 'Twitch/B站全网免费联播', cost: 12000000, mult: 1.45 },
+  { lv: 2, name: '国际流媒体独家合作', cost: 42000000, mult: 2.15 },
+  { lv: 3, name: '全球多语种版权打包', cost: 110000000, mult: 3.1 },
+  { lv: 4, name: '顶级平台亿级联合买断', cost: 240000000, mult: 4.4 },
+];
+
+export const KL_EXTRA_RULES = [
+  ...KINGS_LEAGUE_CARDS,
+  { id: 'pres_pen', icon: '🤵', name: '主席亲自罚点', desc: '球队老板必须亲自下场踢点球，喜剧效果与流量直接爆炸！' },
+  { id: 'sin_bin', icon: '🟨', name: '黄牌罚下2分钟', desc: '犯规即少打一人 2 分钟，攻防转换刺激度翻倍！' },
+];
+
+const KL_ICON_PRESIDENTS = [
+  { name: '阿圭罗', club: 'Kuni体育7人', bonus: 0.16 },
+  { name: '卡西利亚斯', club: '1K守护者', bonus: 0.14 },
+  { name: '罗纳尔迪尼奥', club: '桑巴魔术师', bonus: 0.22 },
+  { name: '大罗', club: '外星人竞技', bonus: 0.20 },
+  { name: '内马尔', club: '狂欢王牌队', bonus: 0.20 },
+  { name: '顶流主播老K', club: '流量狂飙FC', bonus: 0.12 },
+];
+
+export function calcKingsLeagueAnnualRevenue(kl) {
+  if (!kl) return 0;
+  const regionBase = (kl.expandedRegions || ['西班牙']).reduce((sum, rid) => {
+    const r = KL_REGIONS.find((x) => x.id === rid);
+    return sum + (r ? r.annualAdd : 6000000);
+  }, 0);
+  const presCount = (kl.presidents || []).length;
+  const presBonus = (kl.presidents || []).reduce((s, p) => s + (p.bonus || 0.08), 0);
+  const media = KL_MEDIA_DEALS[kl.mediaDealLv || 0] || KL_MEDIA_DEALS[0];
+  const hypeMult = 0.72 + ((kl.hype ?? 60) / 100) * 0.65;
+  const ruleBonus = 1 + Math.min(4, (kl.activeRuleIds || []).length) * 0.08;
+  return Math.round(((regionBase + presCount * 2800000) * (1 + presBonus * 0.45) * media.mult * hypeMult * ruleBonus) / 100000) * 100000;
+}
+
+export function getKingsLeagueMeta(state) {
+  const emp = ensureEmpireState(state);
+  const kl = emp.kingsLeagueEmpire || null;
+  if (!kl) {
+    return { founded: false, foundCost: 15000000, annualRev: 0, valuation: 0, nextMedia: KL_MEDIA_DEALS[1], presidentCands: [] };
+  }
+  const annualRev = calcKingsLeagueAnnualRevenue(kl);
+  const valuation = Math.round((annualRev * 5.8 + (kl.viewersWan || 100) * 250000) / 1000000) * 1000000;
+  const nextMedia = KL_MEDIA_DEALS[(kl.mediaDealLv || 0) + 1] || null;
+  const havePres = new Set((kl.presidents || []).map((p) => p.name));
+  const broCands = getBrotherPartners(state)
+    .filter((b) => !havePres.has(b.name))
+    .slice(0, 6)
+    .map((b) => ({ name: b.name, kind: 'brother', tag: `好友·友情${b.affinity}`, club: `${b.name.slice(0, 4)}联7人`, bonus: b.ovr >= 84 ? 0.16 : 0.11 }));
+  const iconCands = KL_ICON_PRESIDENTS
+    .filter((ic) => !havePres.has(ic.name))
+    .slice(0, 4)
+    .map((ic) => ({ name: ic.name, kind: 'legend', tag: '传奇/顶流', club: ic.club, bonus: ic.bonus }));
+  return {
+    founded: true,
+    kl,
+    annualRev,
+    valuation,
+    nextMedia,
+    presidentCands: [...broCands, ...iconCands],
+  };
+}
+
+export function foundKingsLeagueEmpire(state, customName = '', regionId = '西班牙') {
+  const emp = ensureEmpireState(state);
+  if (emp.kingsLeagueEmpire) return { ok: false, reason: '你已经创办过自己的国王联赛啦！' };
+  const cost = 15000000;
+  if (state.player.cash < cost) return { ok: false, reason: `创办 7v7 国王联赛需启动资金 ${formatMoney(cost)}` };
+  state.player.cash -= cost;
+  const cleanName = String(customName || '').trim().slice(0, 18);
+  const name = cleanName.length >= 2 ? cleanName : `${state.player.name}国王联赛`;
+  const initRegion = KL_REGIONS.some((r) => r.id === regionId) ? regionId : '西班牙';
+  emp.kingsLeagueEmpire = {
+    name,
+    foundedYear: state.seasonYear,
+    region: initRegion,
+    teams: 8,
+    viewersWan: 180,
+    presidents: [
+      { name: '伊拜(顶流主播)', kind: 'kol', club: '野猪竞技7', bonus: 0.14 },
+      { name: '卡斯蒂略(网红)', kind: 'kol', club: '闪电街球FC', bonus: 0.10 },
+    ],
+    mediaDealLv: 0,
+    activeRuleIds: ['double_goal', 'pen_duel', 'pres_pen'],
+    expandedRegions: [initRegion],
+    seasonHosted: null,
+    lastFinalSummary: null,
+    totalProfit: 0,
+    seasonsCount: 0,
+    hype: 68,
+  };
+  state.player.fame += 35;
+  state.player.followers += 300000;
+  addHighlight(state, '皮克时刻', `斥资 ${formatMoney(cost)} 仿效皮克创立【${name}】，打造属于自己的 7v7 流量足球帝国！`);
+  addLog(state, `👑 【皮克时刻】正式创立【${name}】！初始 8 支球队、峰值观众 180 万，快拉好兄弟和传奇来当俱乐部主席吧！`);
+  return { ok: true, kl: emp.kingsLeagueEmpire, cost };
+}
+
+export function renameKingsLeague(state, newName) {
+  const emp = ensureEmpireState(state);
+  const kl = emp.kingsLeagueEmpire;
+  if (!kl) return { ok: false, reason: '请先创立国王联赛' };
+  const clean = String(newName || '').trim().slice(0, 18);
+  if (clean.length < 2) return { ok: false, reason: '联赛名称需为 2~18 个字' };
+  const old = kl.name;
+  kl.name = clean;
+  addLog(state, `✏️ 国王联赛已由【${old}】更名为【${clean}】！`);
+  return { ok: true, name: clean };
+}
+
+export function inviteKingsLeaguePresident(state, presName, kind = 'brother') {
+  const emp = ensureEmpireState(state);
+  const kl = emp.kingsLeagueEmpire;
+  if (!kl) return { ok: false, reason: '请先创立国王联赛' };
+  if (kl.presidents.some((p) => p.name === presName)) return { ok: false, reason: `【${presName}】已经是联赛球队主席啦` };
+  if (kl.presidents.length >= 24) return { ok: false, reason: '主席团席位已满 24 支旗舰球队' };
+  const icon = KL_ICON_PRESIDENTS.find((x) => x.name === presName);
+  const bro = getBrotherPartners(state).find((b) => b.name === presName);
+  if (!icon && !bro) return { ok: false, reason: '未找到该主席人选' };
+  const franchiseFee = icon ? 6000000 : (bro.ovr >= 83 ? 8000000 : 4000000);
+  const clubName = icon ? icon.club : `${bro.name.slice(0, 4)}联7人`;
+  const bonus = icon ? icon.bonus : (bro.ovr >= 84 ? 0.16 : 0.11);
+  kl.presidents.push({ name: presName, kind: icon ? 'legend' : 'brother', club: clubName, bonus });
+  kl.teams = Math.max(kl.teams + 1, kl.presidents.length + 6);
+  kl.viewersWan = (kl.viewersWan || 180) + (icon ? 85 : 55);
+  kl.hype = clamp((kl.hype || 65) + 6, 30, 100);
+  state.player.cash += franchiseFee;
+  kl.totalProfit = (kl.totalProfit || 0) + franchiseFee;
+  state.player.fame += icon ? 14 : 9;
+  state.player.followers += icon ? 120000 : 75000;
+  addLog(state, `👑 【${kl.name}】新主席官宣！${presName} 携【${clubName}】加盟，缴纳特许费 +${formatMoney(franchiseFee)}，观众 +${icon ? 85 : 55}万！`);
+  return { ok: true, name: presName, clubName, franchiseFee };
+}
+
+export function upgradeKingsLeagueMedia(state) {
+  const emp = ensureEmpireState(state);
+  const kl = emp.kingsLeagueEmpire;
+  if (!kl) return { ok: false, reason: '请先创立国王联赛' };
+  const next = KL_MEDIA_DEALS[(kl.mediaDealLv || 0) + 1];
+  if (!next) return { ok: false, reason: '媒体版权已达顶级亿级买断' };
+  if (state.player.cash < next.cost) return { ok: false, reason: `升级制作与全球转播需 ${formatMoney(next.cost)}` };
+  state.player.cash -= next.cost;
+  kl.mediaDealLv = next.lv;
+  kl.viewersWan = Math.round((kl.viewersWan || 180) * 1.45);
+  kl.hype = clamp((kl.hype || 65) + 10, 30, 100);
+  state.player.fame += 18;
+  addLog(state, `📺 【${kl.name}】签下【${next.name}】！转播倍率跃升至 ×${next.mult}，峰值观众破 ${kl.viewersWan} 万！`);
+  return { ok: true, deal: next };
+}
+
+export function expandKingsLeagueRegion(state, regionId) {
+  const emp = ensureEmpireState(state);
+  const kl = emp.kingsLeagueEmpire;
+  if (!kl) return { ok: false, reason: '请先创立国王联赛' };
+  const reg = KL_REGIONS.find((r) => r.id === regionId);
+  if (!reg) return { ok: false, reason: '未知海外赛区' };
+  if ((kl.expandedRegions || []).includes(regionId)) return { ok: false, reason: `已落地【${reg.name}】` };
+  if (state.player.cash < reg.cost) return { ok: false, reason: `落地【${reg.name}】需投入 ${formatMoney(reg.cost)}` };
+  state.player.cash -= reg.cost;
+  kl.expandedRegions.push(regionId);
+  kl.teams += 6;
+  kl.viewersWan = (kl.viewersWan || 180) + reg.viewerAdd;
+  kl.hype = clamp((kl.hype || 65) + 12, 30, 100);
+  state.player.cash += reg.franchiseBonus;
+  kl.totalProfit = (kl.totalProfit || 0) + reg.franchiseBonus;
+  state.player.fame += 28;
+  state.player.followers += 220000;
+  addHighlight(state, '全球扩张', `【${kl.name}】成功落地【${reg.name}】，特许加盟回血 +${formatMoney(reg.franchiseBonus)}，全球观众破 ${kl.viewersWan} 万！`);
+  addLog(state, `🌍 【${kl.name}】开拓【${reg.name}】！投入 ${formatMoney(reg.cost)}，当期回笼特许费 +${formatMoney(reg.franchiseBonus)}，新增 6 支分赛区战队！`);
+  return { ok: true, region: reg, net: reg.franchiseBonus - reg.cost };
+}
+
+export function toggleKingsLeagueRule(state, ruleId) {
+  const emp = ensureEmpireState(state);
+  const kl = emp.kingsLeagueEmpire;
+  if (!kl) return { ok: false, reason: '请先创立国王联赛' };
+  if (!KL_EXTRA_RULES.some((r) => r.id === ruleId)) return { ok: false, reason: '未知规则卡' };
+  if (!Array.isArray(kl.activeRuleIds)) kl.activeRuleIds = [];
+  const idx = kl.activeRuleIds.indexOf(ruleId);
+  if (idx >= 0) {
+    if (kl.activeRuleIds.length <= 1) return { ok: false, reason: '至少保留 1 张核心秘密规则卡' };
+    kl.activeRuleIds.splice(idx, 1);
+  } else {
+    kl.activeRuleIds.push(ruleId);
+    kl.hype = clamp((kl.hype || 65) + 4, 30, 100);
+  }
+  return { ok: true, activeRuleIds: kl.activeRuleIds };
+}
+
+export function hostKingsLeagueFinals(state) {
+  const emp = ensureEmpireState(state);
+  const kl = emp.kingsLeagueEmpire;
+  if (!kl) return { ok: false, reason: '请先创立国王联赛' };
+  if (kl.seasonHosted === state.seasonYear) return { ok: false, reason: '本赛季国王联赛总决赛已圆满举办，下季再开狂欢夜！' };
+  const activePresidents = kl.presidents.length ? kl.presidents : [{ name: '伊拜(顶流主播)', club: '野猪竞技7' }];
+  const champ = pick(activePresidents);
+  const runner = pick(activePresidents.filter((p) => p.name !== champ.name).concat([champ]));
+  const regionsCount = (kl.expandedRegions || ['西班牙']).length;
+  const venue = regionsCount >= 4 ? '9.8万人诺坎普级巨型球场' : regionsCount >= 2 ? '5.6万人洲际足球圣殿' : '2.8万人旗舰竞技场';
+  const attendance = regionsCount >= 4 ? randInt(86000, 98000) : regionsCount >= 2 ? randInt(48000, 56000) : randInt(22000, 28000);
+  const media = KL_MEDIA_DEALS[kl.mediaDealLv || 0] || KL_MEDIA_DEALS[0];
+  const windfall = Math.round(((6000000 + regionsCount * 9000000 + kl.presidents.length * 1600000) * media.mult * (0.85 + Math.random() * 0.35)) / 100000) * 100000;
+  const peakWan = Math.round((kl.viewersWan || 180) * (1.2 + Math.random() * 0.3));
+  const folGain = Math.round(160000 + peakWan * 240);
+  kl.seasonHosted = state.seasonYear;
+  kl.seasonsCount = (kl.seasonsCount || 0) + 1;
+  kl.totalProfit = (kl.totalProfit || 0) + windfall;
+  kl.viewersWan = Math.round((kl.viewersWan || 180) * 1.12);
+  kl.hype = clamp((kl.hype || 65) + 8, 30, 100);
+  state.player.cash += windfall;
+  state.player.fame += 22 + regionsCount * 6;
+  state.player.followers += folGain;
+  kl.lastFinalSummary = {
+    year: state.seasonYear,
+    venue,
+    attendance,
+    peakWan,
+    champClub: champ.club,
+    champPres: champ.name,
+    runnerClub: runner.club,
+    windfall,
+    folGain,
+    score: `${randInt(4, 7)}-${randInt(2, 5)}`,
+  };
+  addHighlight(state, '国王总决赛', `【${kl.name}】于${venue}圆满收官！观众 ${attendance.toLocaleString('zh-CN')} 人、直播峰值 ${peakWan} 万，狂揽 +${formatMoney(windfall)}！`);
+  addLog(state, `🏟️ 【${kl.name}·总决赛之夜】${champ.club}（主席 ${champ.name}）${kl.lastFinalSummary.score} 夺冠！门票+PPV+赞助进账 +${formatMoney(windfall)}！`);
+  return { ok: true, summary: kl.lastFinalSummary };
+}
+
 export function challengeSetPieceDuty(state, duty = 'penalty', style = 'form') {
   ensureClubLeadership(state);
   if (!isSeniorSquad(state) && !state.godMode) {
@@ -8181,6 +8423,14 @@ export function finalizeSeason(state) {
   (state.empire?.brotherBusinesses || []).forEach((biz) => {
     passiveIncome += biz.annualIncome || 0;
   });
+  // 皮克式自创国王联赛年度转播/赞助/特许分红结算
+  if (state.empire?.kingsLeagueEmpire) {
+    const klRev = calcKingsLeagueAnnualRevenue(state.empire.kingsLeagueEmpire);
+    state.empire.kingsLeagueEmpire.totalProfit = (state.empire.kingsLeagueEmpire.totalProfit || 0) + klRev;
+    state.empire.kingsLeagueEmpire.hype = clamp((state.empire.kingsLeagueEmpire.hype || 65) - 3, 40, 100);
+    passiveIncome += klRev;
+    addLog(state, `👑 【${state.empire.kingsLeagueEmpire.name}】年度媒体/赞助分红入账 +${formatMoney(klRev)}！`);
+  }
   const ownedClub = state.empire?.ownedClub;
   if (ownedClub) {
     ensureEmpireState(state);

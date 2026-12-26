@@ -28,6 +28,8 @@ import {
   createNationalMatchFixture, switchNationality, interactTeammate, advanceNatCampaign,
   acceptTempCallUp, declineTempCallUp, requestTempCallUp,
   announceFarewellTour, playKingsLeagueTournament, challengeSetPieceDuty,
+  foundKingsLeagueEmpire, renameKingsLeague, inviteKingsLeaguePresident,
+  upgradeKingsLeagueMedia, expandKingsLeagueRegion, toggleKingsLeagueRule, hostKingsLeagueFinals,
   startYouthNatCampaign, advanceYouthOrOlympicCampaign,
   enterNatCamp, skipClubMatchesForNatCamp,
   trainChild,
@@ -2613,6 +2615,71 @@ function handleAction(action, target) {
     } else {
       SFX.miss();
       toast(res.reason || '暂不可参赛', 'bad');
+    }
+    persist();
+    render();
+    return;
+  }
+  if (action === 'kl-found') {
+    const nm = document.getElementById('kl-found-name')?.value || '';
+    const rg = document.getElementById('kl-found-region')?.value || '西班牙';
+    const res = foundKingsLeagueEmpire(state, nm, rg);
+    if (res.ok) { SFX.champion(); triggerFxBanner('👑 皮克时刻!', 'gold', true, true); toast(`👑 成功创立【${res.kl.name}】！快去招主播/好兄弟当主席吧！`, 'gold'); }
+    else { SFX.miss(); toast(res.reason, 'bad'); }
+    persist();
+    render();
+    return;
+  }
+  if (action === 'kl-rename') {
+    const nm = document.getElementById('kl-rename-input')?.value || '';
+    const res = renameKingsLeague(state, nm);
+    if (res.ok) { SFX.click(); toast(`✏️ 已更名为【${res.name}】！`, 'good'); }
+    else { toast(res.reason, 'bad'); }
+    persist();
+    render();
+    return;
+  }
+  if (action === 'kl-invite-pres') {
+    const res = inviteKingsLeaguePresident(state, target.dataset.name, target.dataset.kind || 'brother');
+    if (res.ok) { SFX.ssr(); toast(`🤝 ${res.name} 携【${res.clubName}】加盟！特许费 +${formatMoney(res.franchiseFee)}`, 'gold'); }
+    else { toast(res.reason, 'bad'); }
+    persist();
+    render();
+    return;
+  }
+  if (action === 'kl-upgrade-media') {
+    const res = upgradeKingsLeagueMedia(state);
+    if (res.ok) { SFX.ssr(); toast(`📺 签下【${res.deal.name}】！全联赛收益倍率 ×${res.deal.mult}！`, 'gold'); }
+    else { toast(res.reason, 'bad'); }
+    persist();
+    render();
+    return;
+  }
+  if (action === 'kl-expand-region') {
+    const res = expandKingsLeagueRegion(state, target.dataset.region);
+    if (res.ok) { SFX.champion(); toast(`🌍 成功开拓【${res.region.name}】！特许回血 +${formatMoney(res.region.franchiseBonus)}！`, 'gold'); }
+    else { toast(res.reason, 'bad'); }
+    persist();
+    render();
+    return;
+  }
+  if (action === 'kl-toggle-rule') {
+    const res = toggleKingsLeagueRule(state, target.dataset.rule);
+    if (res.ok) { SFX.click(); }
+    else { toast(res.reason, 'bad'); }
+    persist();
+    render();
+    return;
+  }
+  if (action === 'kl-host-finals') {
+    const res = hostKingsLeagueFinals(state);
+    if (res.ok) {
+      const s = res.summary;
+      SFX.champion();
+      triggerFxBanner('👑 国王总决赛之夜!', 'gold', true, true);
+      toast(`🏟️ ${s.champClub} 夺冠！门票+PPV狂揽 +${formatMoney(s.windfall)}，峰值 ${s.peakWan} 万！`, 'gold');
+    } else {
+      toast(res.reason, 'bad');
     }
     persist();
     render();

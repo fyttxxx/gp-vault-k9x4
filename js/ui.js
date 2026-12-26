@@ -25,7 +25,8 @@ import {
   calcGoatLeaderboard, getRecordTrackers,
   ensureFamilyState, getSpouse, calcDivorceCost,
   getWagTargets, getActiveAgent, getHomeAcademyCost, ensureEraRival, getClubPyramidMeta,
-  KINGS_LEAGUE_CARDS,
+  KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
+  getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates,
   ensureChildTalentMeta,
   getPregnancyInfo,
@@ -1558,6 +1559,7 @@ export function renderCalendarTab(state) {
             <strong>上届战果（${esc(lastKl.card?.name || '')}）：</strong>${esc(lastKl.trio)} · ${lastKl.wonAll ? '👑 夺得总冠军！' : `止步${lastKl.roundsWon === 2 ? '决赛' : lastKl.roundsWon === 1 ? '半决赛' : '8强'}`} · 奖金 +${formatMoney(lastKl.cashGain)} · 粉丝 +${formatMoney(lastKl.folGain)}
           </div>
         ` : ''}
+        <div class="small muted mt-6">💡 想和皮克一样<strong>自己创办并经营整个国王联赛</strong>？前往底部 <strong>「私队 → 👑 国王联赛」</strong> 招主播/好友当主席、签全球转播权、开海外分赛区！</div>
       </div>
       <div class="card">
         <div class="card-head"><span class="badge-navy">${calMeta.isCalendarYear ? `${state.seasonYear} 全季赛程（自然年制）` : `${state.seasonYear}/${state.seasonYear + 1} 全季赛程（跨年制）`}</span></div>
@@ -1890,6 +1892,7 @@ export function renderMyClubTab(state) {
   const ocAcadCost = oc ? getOwnedClubUpgradeCost(oc, 'academy') : null;
   const ocSquadCost = oc ? getOwnedClubUpgradeCost(oc, 'squad') : null;
   const sub = state.subTabs?.myclub || 'overview';
+  const klMeta = getKingsLeagueMeta(state);
   const tabs = oc ? `
     <div class="subtabs">
       ${[
@@ -1897,11 +1900,133 @@ export function renderMyClubTab(state) {
         ['market', `阵容市场(${(oc.roster || []).length})`],
         ['partners', '股东兄弟'],
         ['facility', '赞助设施'],
+        ['kings', '👑 国王联赛'],
       ].map(([id, label]) => `
         <button type="button" class="subtab ${sub === id ? 'active' : ''}" data-action="subtab" data-main="myclub" data-sub="${id}">${label}</button>
       `).join('')}
     </div>
-  ` : '';
+  ` : `
+    <div class="subtabs">
+      <button type="button" class="subtab ${sub !== 'kings' ? 'active' : ''}" data-action="subtab" data-main="myclub" data-sub="overview">🏟️ 11人制俱乐部</button>
+      <button type="button" class="subtab ${sub === 'kings' ? 'active' : ''}" data-action="subtab" data-main="myclub" data-sub="kings">👑 自创国王联赛</button>
+    </div>
+  `;
+  if (sub === 'kings') {
+    if (!klMeta.founded) {
+      return `
+        ${tabs}
+        <div class="card">
+          <div class="card-head">
+            <span class="badge-navy">👑 皮克模式 · 自创 7v7 国王联赛</span>
+            <span class="pill pill-gold tabular">启动资金 ${formatMoney(klMeta.foundCost)}</span>
+          </div>
+          <p class="small muted" style="line-height:1.55">
+            像杰拉德·皮克创办 <strong>Kings League</strong> 一样，建立属于你的 7v7 娱乐足球商业帝国！<br/>
+            • 邀请<strong>好兄弟、足坛传奇与顶流网红</strong>当球队主席，收特许加盟费！<br/>
+            • 启用<strong>主席亲自罚点 / 双倍进球 / 1v1 单挑</strong>等爆点秘密规则！<br/>
+            • 签下全球转播版权、向<strong>拉美/亚洲/北美/巴西/意/法</strong>扩张分赛区，每年在诺坎普级巨型球场举办总决赛狂揽数千万！
+          </p>
+          <div class="btn-row mt-8" style="gap:6px;flex-wrap:wrap">
+            <input id="kl-found-name" class="text-input" style="flex:1;min-width:140px;font-size:12px;padding:6px 8px" maxlength="18" value="${esc(`${p.name}国王联赛`)}" placeholder="联赛名称（2~18字）" />
+            <select id="kl-found-region" class="input-select" style="width:auto;padding:5px 8px;font-size:12px">
+              ${KL_REGIONS.slice(0, 4).map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}
+            </select>
+          </div>
+          <button class="btn-orange btn-full mt-8" data-action="kl-found" type="button" ${p.cash < klMeta.foundCost ? 'disabled' : ''}>
+            ${p.cash < klMeta.foundCost ? `现金不足（需 ${formatMoney(klMeta.foundCost)}）` : `👑 斥资 ${formatMoney(klMeta.foundCost)} 创办国王联赛！`}
+          </button>
+        </div>
+      `;
+    }
+    const kl = klMeta.kl;
+    const hosted = kl.seasonHosted === state.seasonYear;
+    const mediaNow = KL_MEDIA_DEALS[kl.mediaDealLv || 0] || KL_MEDIA_DEALS[0];
+    return `
+      ${tabs}
+      <div class="card">
+        <div class="card-head">
+          <span class="badge-navy">👑 ${esc(kl.name)}</span>
+          <span class="pill pill-diamond tabular">估值 ${formatMoney(klMeta.valuation)}</span>
+        </div>
+        <div class="kv-row"><span class="kv-label">联赛规模 / 热度</span><span class="kv-val tabular">${kl.teams} 队 · ${kl.presidents.length} 位主席 · 热度 <strong>${kl.hype}</strong>/100</span></div>
+        <div class="kv-row"><span class="kv-label">峰值直播观众 / 分赛区</span><span class="kv-val gold tabular">${kl.viewersWan} 万 · ${(kl.expandedRegions || []).length}/${KL_REGIONS.length} 洲区</span></div>
+        <div class="kv-row"><span class="kv-label">预计年化转播/赞助收益</span><span class="kv-val tabular"><strong>+${formatMoney(klMeta.annualRev)}</strong> / 年</span></div>
+        <div class="kv-row"><span class="kv-label">累计总创收 / 已办届数</span><span class="kv-val tabular">${formatMoney(kl.totalProfit || 0)} · 第 ${kl.seasonsCount || 0} 届</span></div>
+        <div class="btn-row mt-8" style="gap:6px">
+          <input id="kl-rename-input" class="text-input" style="flex:1;font-size:12px;padding:5px 8px" maxlength="18" value="${esc(kl.name)}" placeholder="新联赛名" />
+          <button class="btn btn-sm btn-navy" data-action="kl-rename" type="button">✏️ 更名</button>
+        </div>
+        <div class="mt-8">
+          <button class="btn-orange btn-full" data-action="kl-host-finals" type="button" ${hosted ? 'disabled' : ''}>
+            ${hosted ? `✅ ${state.seasonYear} 季总决赛之夜已圆满落幕` : '🏟️ 举办本季国王联赛总决赛之夜（门票+PPV狂揽）'}
+          </button>
+          ${kl.lastFinalSummary ? `
+            <div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(24,52,82,.06);line-height:1.5">
+              <strong>上届总决赛（${kl.lastFinalSummary.year}）：</strong>${esc(kl.lastFinalSummary.venue)}（到场 ${kl.lastFinalSummary.attendance.toLocaleString('zh-CN')} 人 · 峰值 ${kl.lastFinalSummary.peakWan} 万）<br/>
+              冠军：<strong>${esc(kl.lastFinalSummary.champClub)}</strong>（主席 ${esc(kl.lastFinalSummary.champPres)}）${esc(kl.lastFinalSummary.score)} · 进账 <strong class="gold">+${formatMoney(kl.lastFinalSummary.windfall)}</strong>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="card compact">
+        <div class="card-head">
+          <span class="badge-navy">🃏 秘密规则卡（${(kl.activeRuleIds || []).length}/${KL_EXTRA_RULES.length}）</span>
+          <span class="pill pill-soft">每张启用加成收益+8%</span>
+        </div>
+        <div class="btn-row" style="flex-wrap:wrap;gap:6px">
+          ${KL_EXTRA_RULES.map((r) => {
+            const on = (kl.activeRuleIds || []).includes(r.id);
+            return `<button type="button" class="btn btn-sm ${on ? 'btn-orange' : 'btn-ghost'}" data-action="kl-toggle-rule" data-rule="${esc(r.id)}" title="${esc(r.desc)}">${on ? '✓ ' : ''}${r.icon} ${esc(r.name)}</button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="card compact">
+        <div class="card-head">
+          <span class="badge-navy">📺 媒体转播权（${esc(mediaNow.name)} · ×${mediaNow.mult}）</span>
+          ${klMeta.nextMedia ? `<button class="btn btn-sm btn-orange" data-action="kl-upgrade-media" type="button" ${p.cash < klMeta.nextMedia.cost ? 'disabled' : ''}>升级(${formatMoney(klMeta.nextMedia.cost)})</button>` : `<span class="pill pill-green">已达顶配</span>`}
+        </div>
+        ${klMeta.nextMedia ? `<div class="small muted">下一阶：<strong>${esc(klMeta.nextMedia.name)}</strong>（全联赛收益倍率 ×${klMeta.nextMedia.mult}，观众暴涨 45%）</div>` : `<div class="small muted">你的国王联赛已覆盖全球主流体育转播平台！</div>`}
+      </div>
+
+      <div class="card compact">
+        <div class="card-head"><span class="badge-navy">🤝 邀请好友/传奇当球队主席（收特许费！）</span><span class="pill pill-soft tabular">共 ${kl.presidents.length} 位</span></div>
+        <div class="small muted mb-6">现任主席：${kl.presidents.map((x) => `<strong>${esc(x.name)}</strong>(${esc(x.club)})`).join('、')}</div>
+        ${klMeta.presidentCands.length ? `
+          <div class="stat-list">
+            ${klMeta.presidentCands.map((c) => `
+              <div class="flex-between" style="padding:5px 8px;border:1px solid rgba(23,26,28,.12);border-radius:7px;background:var(--bg-soft);gap:6px">
+                <div style="font-size:12px;min-width:0">
+                  <strong>${esc(c.name)}</strong> <span class="pill ${c.kind === 'brother' ? 'pill-green' : 'pill-diamond'}" style="font-size:10px">${esc(c.tag)}</span>
+                  <div class="small muted">拟建战队：${esc(c.club)} · 流量+${Math.round(c.bonus * 100)}%</div>
+                </div>
+                <button class="btn btn-sm btn-orange" data-action="kl-invite-pres" data-name="${esc(c.name)}" data-kind="${esc(c.kind)}" type="button">官宣入盟</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<div class="small muted">已邀请全部现有候选人，去「股东兄弟」扩充更多好友吧！</div>`}
+      </div>
+
+      <div class="card compact">
+        <div class="card-head"><span class="badge-navy">🌍 全球分赛区扩张</span><span class="pill pill-gold tabular">${(kl.expandedRegions || []).length}/${KL_REGIONS.length}</span></div>
+        <div class="stat-list">
+          ${KL_REGIONS.map((r) => {
+            const opened = (kl.expandedRegions || []).includes(r.id);
+            return `
+              <div class="flex-between" style="padding:5px 8px;border:1px solid rgba(23,26,28,.12);border-radius:7px;gap:6px">
+                <div style="font-size:12px;min-width:0">
+                  ${renderFlagSvg(r.flag, 16)} <strong>${esc(r.name)}</strong>
+                  <div class="small muted">${opened ? `✅ 已运营 · 年收 +${formatMoney(r.annualAdd)}` : `投入 ${formatMoney(r.cost)} · 立返特许费 ${formatMoney(r.franchiseBonus)} · 年收+${formatMoney(r.annualAdd)}`}</div>
+                </div>
+                ${opened ? `<span class="pill pill-green">已落地</span>` : `<button class="btn btn-sm btn-orange" data-action="kl-expand-region" data-region="${esc(r.id)}" type="button" ${p.cash < r.cost ? 'disabled' : ''}>开拓赛区</button>`}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
   return `
     ${tabs}
       <div class="card">
