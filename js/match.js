@@ -484,7 +484,10 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
   const allOutRival = allowRivalry && (Boolean(pressCtx?.allOutRival) || rivalHeat >= 65 || nemesisHere);
   const isCallUp = Boolean(fixture.isCallUp);
   const isStarterNow = (isCallUp ? (fixture.callUpRole === 'starter' || state.godMode) : isStarter) && state.player.injuryDays === 0;
+  const isGkPos = state.player.position === 'GK';
   const startsOnBench = !state.godMode && !isStarterNow;
+  // 门将极少常规换人：若开局坐替补席，按真实足坛设为「一门伤退 / 一门直红罚下」突发救急！
+  const gkEmergencyReason = (isGkPos && startsOnBench) ? (Math.random() < 0.65 ? 'injury' : 'red_card') : null;
   // 德比战与宿命对决显著增加比赛事件密度（首发 7 次 / 替补 5 次 / 无敌模式德比 6 次）！
   const eventMinutes = state.godMode
     ? (isRivalMatch ? [10, 24, 39, 54, 70, 84] : [12, 28, 46, 65, 84])
@@ -532,6 +535,7 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
     combosUsed: 0,
     startsOnBench,
     subbedOn: !startsOnBench,
+    gkEmergencyReason,
     minute: 0,
     myGoals: 0,
     oppGoals: 0,
@@ -552,10 +556,14 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
         min: 0,
         text: isCallUp
           ? startsOnBench
-            ? `🌟 跨级临时抽调！你代表【${myTeamName}】先坐替补席，静待主帅召唤登场！`
+            ? isGkPos
+              ? `🌟 跨级临时抽调！门将不会常规轮换出场，本场你作为【${myTeamName}】替补二门待命，防范一门突发伤退/吃牌！`
+              : `🌟 跨级临时抽调！你代表【${myTeamName}】先坐替补席，静待主帅召唤登场！`
             : `🌟 跨级临时抽调！【${myTeamName}】直接委以首发重任，证明自己的机会来了！`
           : startsOnBench
-            ? `开球！本场你先坐在替补席待命，紧盯场上局势随时准备替补登场！`
+            ? isGkPos
+              ? `开球！本场你担任二门在替补席待命——除非首发门将伤退或直红，否则门将极少常规替补登场。`
+              : `开球！本场你先坐在替补席待命，紧盯场上局势随时准备替补登场！`
           : `主裁判吹响开场哨！${myTeamName} vs ${fixture.oppName}（${fixture.type}）正式打响！`,
         type: 'info',
       },
@@ -623,19 +631,45 @@ export function stepMatchToNextEvent(state, session) {
   session.stamina = clamp(session.stamina - Math.round(gap * 0.42), 20, 100);
 
   if (nextMin !== undefined && session.red === 0) {
-    // 替补登场专属剧情！首次到达替补时间时弹出「主帅招手换人」交互
+    // 替补登场专属剧情！门将绝不走“常规58分钟替补奇兵换人”，而是真实的一门伤退/直红救急！
     if (session.startsOnBench && !session.subbedOn) {
       session.subbedOn = true;
-      session.activeEvent = {
-        minute: targetMin,
-        tag: '📣 替补登场 · 超级奇兵',
-        title: `主帅回头大喊：“快脱外套，换你上去改变比赛！”`,
-        desc: `你在替补席热身多时，场上比分 ${session.myGoals}-${session.oppGoals}。全场目光投向第四官员举起的换人牌——属于你的登场时刻来了！`,
-        choices: [
-          { id: 'sub_fire', label: '🔥 亢奋冲入球场，疯狂压迫抢节奏！', sub: '替补奇兵气势拉满！评分起点 +0.25', stat: 'acceleration', chance: 96, kind: 'team', highlightText: '替补登场瞬间点燃全队斗志' },
-          { id: 'sub_calm', label: '🧠 冷静听完战术布置，寻找防线漏洞', sub: '稳健阅读比赛，决断加成', stat: 'decisions', chance: 96, kind: 'safe', highlightText: '牢记主帅布置冷静切入比赛' },
-        ],
-      };
+      const isGkSub = state.player.position === 'GK';
+      if (isGkSub) {
+        const isRed = session.gkEmergencyReason === 'red_card';
+        session.log.unshift({
+          min: targetMin,
+          text: isRed
+            ? `🚨 场上突发大事！首发门将冲出禁区破坏单刀被直红罚下！主帅无奈牺牲一名外场球员，紧急派你戴手套顶上！`
+            : `🚑 突发伤情！首发门将飞身扑救落地拉伤无法坚持，医疗组比出换人手势——你必须立刻临危受命！`,
+          type: 'opp-goal',
+        });
+        session.activeEvent = {
+          minute: targetMin,
+          tag: isRed ? '🚨 一门直红 · 二门临危受命' : '🚑 一门伤退 · 紧急替补顶上',
+          title: isRed
+            ? '首发门将染红离场！主帅紧急牺牲前锋换上你！'
+            : '主力门将扑救拉伤无法坚持，替补二门火线接管球门！',
+          desc: isRed
+            ? `常规赛门将几乎从不替补登场——但此刻一门吃到红牌少打一人，场上比分 ${session.myGoals}-${session.oppGoals}。主帅拍着你肩膀：“手套戴紧，上去守住球门！”`
+            : `足球世界里门将极少常规换人——但一门痛苦倒地无法起身，场上比分 ${session.myGoals}-${session.oppGoals}。你抓起手套飞奔上场紧急救急！`,
+          choices: [
+            { id: 'sub_fire', label: '🧤 戴紧手套飞奔入场，大吼指挥防线稳军心！', sub: '临危受命气势拉满！评分起点 +0.25', stat: 'gkPositioning', chance: 96, kind: 'team', highlightText: '二门临危受命戴手套登场，一声怒吼稳住后防军心' },
+            { id: 'sub_calm', label: '🧠 安抚受伤/沮丧的一门，冷静观察对手射手站位', sub: '稳健进入门线状态，决断加成', stat: 'decisions', chance: 96, kind: 'safe', highlightText: '临危不乱迅速进入守门比赛节奏' },
+          ],
+        };
+      } else {
+        session.activeEvent = {
+          minute: targetMin,
+          tag: '📣 替补登场 · 超级奇兵',
+          title: `主帅回头大喊：“快脱外套，换你上去改变比赛！”`,
+          desc: `你在替补席热身多时，场上比分 ${session.myGoals}-${session.oppGoals}。全场目光投向第四官员举起的换人牌——属于你的登场时刻来了！`,
+          choices: [
+            { id: 'sub_fire', label: '🔥 亢奋冲入球场，疯狂压迫抢节奏！', sub: '替补奇兵气势拉满！评分起点 +0.25', stat: 'acceleration', chance: 96, kind: 'team', highlightText: '替补登场瞬间点燃全队斗志' },
+            { id: 'sub_calm', label: '🧠 冷静听完战术布置，寻找防线漏洞', sub: '稳健阅读比赛，决断加成', stat: 'decisions', chance: 96, kind: 'safe', highlightText: '牢记主帅布置冷静切入比赛' },
+          ],
+        };
+      }
       return session;
     }
     // 🤫 隐藏彩蛋：大比分领先 ≥ 3 球时触发「战车不松油门」（门将不强行触发前锋射门彩蛋）

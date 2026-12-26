@@ -4716,7 +4716,14 @@ export function buildTempCallUp(state, opts = {}) {
   const trustNow = cus.upperTrust[chosen.id] || 0;
   const tempStrength = getTargetSquadStrength(baseName, state.club.strength, chosen.id);
   const spellMatches = opts.spellMatches || (reasonObj.tag === 'injury' ? randInt(2, 3) : reasonObj.spellHint || 1);
-  const roleType = (state.godMode || trustNow >= 40 || (reasonObj.tag === 'injury' && ovr >= chosen.minOvr - 4))
+  // 门将抽调遇杯赛轮换/一门伤缺时更符合现实直接担任首发，避免动辄“替补门将58分钟登场”
+  const isGkCall = state.player.position === 'GK';
+  const roleType = (
+    state.godMode
+    || trustNow >= 40
+    || (reasonObj.tag === 'injury' && (isGkCall || ovr >= chosen.minOvr - 4))
+    || (isGkCall && reasonObj.tag === 'cup' && Math.random() < 0.8)
+  )
     ? 'starter'
     : 'sub';
   const tempWageBonus = Math.round((chosen.id === '一线队' ? 18000 : chosen.id === '二队/B队' ? 6500 : 2500) * (1 + (chosen.tiersSkipped - 1) * 0.45));

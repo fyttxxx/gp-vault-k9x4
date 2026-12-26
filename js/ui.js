@@ -936,7 +936,10 @@ export function renderClubTab(state) {
   const callUpBanner = state.pendingFirstTeamCall ? (() => {
     const call = state.pendingFirstTeamCall;
     const trustNow = cus.upperTrust[call.targetLevel] || 0;
-    const roleLabel = call.roleType === 'starter' ? '临危首发' : '替补奇兵（约58\'登场）';
+    const isGkPos = state.player.position === 'GK';
+    const roleLabel = call.roleType === 'starter'
+      ? (isGkPos ? '临危首发（守门）' : '临危首发')
+      : (isGkPos ? '替补二门（一门伤退/直红救急）' : '替补奇兵（约58\'登场）');
     const bonus = call.tempWageBonus || call.fixture?.tempBonus || 0;
     return `
       <div class="card" style="background:linear-gradient(135deg,#efeafd,#fdf2d4);border-color:#4c27a3">
@@ -3455,15 +3458,25 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
           </div>
         </div>
         <div class="small muted">
-          你的身份：<strong>${isCallUp
-            ? (state.godMode || fixture.callUpRole === 'starter' ? '临时抽调 · 临危首发（预计5次关键突发事件）' : '临时抽调 · 替补奇兵（先坐替补席，约58\'替补登场！）')
-            : state.godMode && state.club.roleStatus !== 'starter'
-              ? '⚡ 炸鱼特权强制首发（原为替补）'
-              : state.club.roleStatus === 'starter'
-                ? '首发主力（预计5次关键突发事件）'
-                : state.club.roleStatus === 'sub'
-                  ? '替补奇兵（先坐替补席，约60\'替补登场！）'
-                  : '梯队候补（约68\'替补登场）'}</strong> · 当前体能 <strong class="tabular">${state.player.stamina}</strong>
+          你的身份：<strong>${(() => {
+            const isGkPos = state.player.position === 'GK';
+            if (isCallUp) {
+              if (state.godMode || fixture.callUpRole === 'starter') return '临时抽调 · 临危首发（预计5次关键突发事件）';
+              return isGkPos
+                ? '临时抽调 · 替补二门（常规不换门将，遇一门伤退/直红紧急登场）'
+                : '临时抽调 · 替补奇兵（先坐替补席，约58\'替补登场！）';
+            }
+            if (state.godMode && state.club.roleStatus !== 'starter') return '⚡ 炸鱼特权强制首发（原为替补）';
+            if (state.club.roleStatus === 'starter') return '首发主力（预计5次关键突发事件）';
+            if (state.club.roleStatus === 'sub') {
+              return isGkPos
+                ? '替补二门（常规不换门将，遇一门伤退/直红紧急登场）'
+                : '替补奇兵（先坐替补席，约60\'替补登场！）';
+            }
+            return isGkPos
+              ? '三门候补（仅一门突发伤退/直红时临危替补登场）'
+              : '梯队候补（约68\'替补登场）';
+          })()}</strong> · 当前体能 <strong class="tabular">${state.player.stamina}</strong>
         </div>
         ${senior ? `
         <div class="badge-navy" style="font-size:11.5px;align-self:flex-start">🎤 赛前发布会发言（可触发仇敌）</div>
@@ -3855,7 +3868,10 @@ export function renderCallUpModal(state, call) {
   const cus = ensureCallUpState(state);
   const trustNow = cus.upperTrust[call.targetLevel] || 0;
   const skipLabel = (call.tiersSkipped || 1) >= 2 ? `跨 ${call.tiersSkipped} 级破格抽调！` : '上级临时抽调';
-  const roleLabel = call.roleType === 'starter' ? '临危首发' : '替补奇兵（约58\'登场）';
+  const isGkPos = state.player.position === 'GK';
+  const roleLabel = call.roleType === 'starter'
+    ? (isGkPos ? '临危首发（守门）' : '临危首发')
+    : (isGkPos ? '替补二门（一门伤退/直红救急）' : '替补奇兵（约58\'登场）');
   const bonus = call.tempWageBonus || call.fixture?.tempBonus || 0;
   return `
     <div class="modal-card">
