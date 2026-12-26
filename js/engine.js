@@ -7287,8 +7287,125 @@ const BROTHER_BIZ_IDEAS = [
   { label: '全球电竞足球战队', mult: 1.3 },
 ];
 
+// 结识与动态扩展全足坛好友圈（不再局限在当前更衣室！）
+export function ensureFriendMeta(state) {
+  if (!state.friendships || typeof state.friendships !== 'object') state.friendships = {};
+  if (!state.friendProfiles || typeof state.friendProfiles !== 'object') state.friendProfiles = {};
+  if (typeof state.friendPoolSeed !== 'number') state.friendPoolSeed = 1;
+  return state.friendships;
+}
+
+export function getSuggestedWorldFriends(state, limit = 6) {
+  ensureFriendMeta(state);
+  const have = new Set(Object.keys(state.friendships || {}));
+  [...(state.club?.squad || []), ...(state.club?.bench || [])].forEach((tm) => {
+    if (tm?.name) have.add(tm.origName || tm.name);
+  });
+  have.add(state.player.name);
+  const natName = state.nat?.name || '中国';
+  const myOvr = calcOvr(state.player);
+  const db = getWorldPlayerDb();
+  const cands = db.filter((wp) => wp && wp.name && !have.has(wp.name));
+  // 优先同国籍国脚与同档位球星，配合 seed 可刷新切换
+  const scored = cands.map((wp, idx) => {
+    const sameNat = wp.nat && (wp.nat === natName || wp.nat.includes(natName) || natName.includes(wp.nat)) ? 45 : 0;
+    const ovrDiff = Math.abs((wp.ovr || 72) - myOvr);
+    const peerBonus = Math.max(0, 22 - ovrDiff * 1.4);
+    const realBonus = wp.real ? 14 : 0;
+    const wave = ((idx * 37 + (state.friendPoolSeed || 1) * 97) % 53);
+    return { wp, score: sameNat + peerBonus + realBonus + wave };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  const sliceStart = ((state.friendPoolSeed || 1) - 1) * limit;
+  const pickPool = scored.slice(sliceStart % Math.max(1, Math.min(60, scored.length)), sliceStart % Math.max(1, Math.min(60, scored.length)) + limit);
+  const finalRaw = pickPool.length >= limit ? pickPool : scored.slice(0, limit);
+  return finalRaw.map(({ wp }) => {
+    const ovr = wp.ovr || 72;
+    const meetCost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
+    const sameNat = wp.nat && (wp.nat === natName || wp.nat.includes(natName) || natName.includes(wp.nat));
+    return {
+      name: wp.name,
+      pos: wp.pos || 'CM',
+      ovr,
+      age: wp.age || 25,
+      club: wp.club || '海外联赛',
+      nat: wp.nat || '国际',
+      meetCost,
+      relationHint: sameNat ? '国家队同袍' : wp.real ? '足坛同行' : '新生代球友',
+    };
+  });
+}
+
+export function meetWorldFriend(state, playerName) {
+  ensureFriendMeta(state);
+  if (!playerName || playerName === state.player.name) return { ok: false, reason: '无效好友对象' };
+  if ((state.friendships[playerName] || 0) >= 65) return { ok: false, reason: `【${playerName}】已经是你的好友啦！` };
+  const wp = getWorldPlayerDb().find((x) => x.name === playerName);
+  if (!wp) return { ok: false, reason: '球员库中未找到该球员' };
+  const ovr = wp.ovr || 72;
+  const cost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
+  if (state.player.cash < cost) return { ok: false, reason: `社交招待需 ${formatMoney(cost)}（现金不足）` };
+  state.player.cash -= cost;
+  const initAff = randInt(70, 82);
+  state.friendships[playerName] = Math.max(state.friendships[playerName] || 0, initAff);
+  state.friendProfiles[playerName] = { pos: wp.pos || 'CM', ovr, age: wp.age || 25, club: wp.club || '海外联赛', nat: wp.nat || '国际', metDate: state.date };
+  state.player.followers += 15000;
+  state.player.fame += ovr >= 85 ? 5 : 2;
+  addLog(state, `🤝 【扩圈社交】与【${playerName}】（${wp.club || '海外联赛'} · ${ovr}）一见如故，成为好友（友情 ${state.friendships[playerName]}）！`);
+  return { ok: true, name: playerName, affinity: state.friendships[playerName], club: wp.club || '海外联赛', cost };
+}
+
+export function hostStarFriendMixer(state) {
+  ensureFriendMeta(state);
+  if (state.friendMixerCd && state.date < state.friendMixerCd && !state.godMode) {
+    return { ok: false, reason: `球星饭局冷却中，下次可举办日期：${state.friendMixerCd}` };
+  }
+  const cost = Math.max(80000, Math.min(300000, Math.round((60000 + (state.player.fame || 0) * 300) / 10000) * 10000));
+  if (state.player.cash < cost) return { ok: false, reason: `举办球星晚宴需 ${formatMoney(cost)}` };
+  state.player.cash -= cost;
+  state.friendPoolSeed = (state.friendPoolSeed || 1) + 1;
+  const news = getSuggestedWorldFriends(state, 3);
+  const added = [];
+  news.forEach((wp) => {
+    const aff = randInt(70, 80);
+    state.friendships[wp.name] = Math.max(state.friendships[wp.name] || 0, aff);
+    state.friendProfiles[wp.name] = { pos: wp.pos, ovr: wp.ovr, age: wp.age, club: wp.club, nat: wp.nat, metDate: state.date };
+    added.push(`${wp.name}(${aff})`);
+  });
+  // 同时拉近 3 位已有好友关系
+  const existingNames = Object.keys(state.friendships).filter((n) => !news.some((x) => x.name === n));
+  const boosted = [];
+  shuffleArr(existingNames).slice(0, 3).forEach((nm) => {
+    state.friendships[nm] = clamp((state.friendships[nm] || 65) + randInt(6, 12), 0, 100);
+    boosted.push(nm);
+  });
+  state.friendMixerCd = addDays(state.date, 14);
+  state.player.followers += 38000;
+  state.player.fame += 6;
+  addLog(state, `🥂 【巨星私宴】结识新好友 ${added.join('、')}${boosted.length ? `，并与 ${boosted.join('、')} 关系升温！` : '！'}`);
+  return { ok: true, cost, added, boosted };
+}
+
+export function interactDynamicFriend(state, friendName, kind = 'coffee') {
+  ensureFriendMeta(state);
+  if (!friendName || state.friendships[friendName] === undefined) return { ok: false, reason: '未在好友圈找到该球员' };
+  const isGift = kind === 'gift';
+  const cost = isGift ? 15000 : 0;
+  if (state.player.cash < cost) return { ok: false, reason: `请客送礼需 ${formatMoney(cost)}` };
+  state.player.cash -= cost;
+  const gain = isGift ? 18 : 10;
+  state.friendships[friendName] = clamp((state.friendships[friendName] || 65) + gain, 0, 100);
+  // 若该好友也在当前阵容中，同步刷新好感度
+  [...(state.club?.squad || []), ...(state.club?.bench || [])].forEach((tm) => {
+    if (tm && !tm.isMe && (tm.origName || tm.name) === friendName) tm.affinity = state.friendships[friendName];
+  });
+  addLog(state, `${isGift ? '🎁' : '☕'} 与好友【${friendName}】${isGift ? '私下聚餐送礼' : '叙旧喝咖啡'}，友情 +${gain} → ${state.friendships[friendName]}！`);
+  return { ok: true, name: friendName, affinity: state.friendships[friendName], gain };
+}
+
 export function getBrotherPartners(state) {
   const emp = ensureEmpireState(state);
+  ensureFriendMeta(state);
   const oc = emp.ownedClub;
   const fMap = { ...(state.friendships || {}) };
   const rosterInfo = {};
@@ -7299,44 +7416,106 @@ export function getBrotherPartners(state) {
     rosterInfo[baseN] = { currentClub: state.club.name, ovr: tm.origOvr ?? tm.ovr, age: tm.age || 25, isFormer: false };
   });
   const worldDb = getWorldPlayerDb();
+  const clubVal = Math.max(20000000, (oc?.totalInvested || 0) + (oc?.clubBudget || 0));
   const list = Object.entries(fMap)
-    .filter(([nm, aff]) => nm && nm !== state.player.name && aff >= 70)
+    .filter(([nm, aff]) => nm && nm !== state.player.name && aff >= 65)
     .map(([name, affinity]) => {
       const local = rosterInfo[name];
       const mv = state.worldRosterMoves?.[name];
-      const dbP = worldDb.find((x) => x.name === name);
-      const ovr = local?.ovr ?? mv?.ovr ?? dbP?.ovr ?? 76;
-      const age = local?.age ?? mv?.age ?? dbP?.age ?? 26;
-      const currentClub = local?.currentClub ?? mv?.club ?? dbP?.club ?? '海外联赛';
-      const isFormer = !local;
-      const isCoOwner = Boolean(oc && oc.partners.some((p) => p.isBrother && p.name === name));
+      const prof = state.friendProfiles?.[name];
+      const dbP = local || prof ? null : worldDb.find((x) => x.name === name);
+      const ovr = local?.ovr ?? mv?.ovr ?? prof?.ovr ?? dbP?.ovr ?? 76;
+      const age = local?.age ?? mv?.age ?? prof?.age ?? dbP?.age ?? 26;
+      const currentClub = local?.currentClub ?? mv?.club ?? prof?.club ?? dbP?.club ?? '海外联赛';
+      const isFormer = !local && !prof;
+      const isWorldFriend = !local && Boolean(prof);
+      const existingCo = oc ? oc.partners.find((p) => p.isBrother && p.name === name) : null;
+      const isCoOwner = Boolean(existingCo);
+      const coOwnedPct = existingCo?.share || 0;
       const hasBusiness = emp.brotherBusinesses.some((b) => b.partnerName === name);
       const sharePct = ovr >= 83 ? 10 : 8;
-      const investAmt = Math.round(((ovr >= 85 ? 80000000 : ovr >= 80 ? 48000000 : 22000000) + (affinity - 70) * 600000) / 500000) * 500000;
+      const baseInvest = Math.round(((ovr >= 85 ? 80000000 : ovr >= 80 ? 48000000 : 22000000) + Math.max(0, affinity - 70) * 600000) / 500000) * 500000;
+      const investPerPct = Math.max(500000, Math.round(Math.max(baseInvest / sharePct, clubVal * 0.0085) / 100000) * 100000);
+      const investAmt = Math.round((investPerPct * sharePct) / 100000) * 100000;
       const bizCostEach = Math.round(((ovr >= 84 ? 18000000 : ovr >= 78 ? 10000000 : 5000000)) / 500000) * 500000;
-      return { name, affinity, ovr, age, currentClub, isFormer, isCoOwner, hasBusiness, sharePct, investAmt, bizCostEach };
+      return {
+        name, affinity, ovr, age, currentClub,
+        isFormer, isWorldFriend, isCoOwner, coOwnedPct, hasBusiness,
+        sharePct, investPerPct, investAmt, bizCostEach,
+      };
     })
-    .sort((a, b) => b.affinity - a.affinity || b.ovr - a.ovr)
-    .slice(0, 8);
+    .sort((a, b) => Number(b.isCoOwner) - Number(a.isCoOwner) || b.affinity - a.affinity || b.ovr - a.ovr);
   return list;
 }
 
-export function inviteBrotherToClub(state, brotherName) {
+export function inviteBrotherToClub(state, brotherName, customPct = null) {
   const emp = ensureEmpireState(state);
   const oc = emp.ownedClub;
   if (!oc) return { ok: false, reason: '请先创立/收购私人足球俱乐部' };
   const bro = getBrotherPartners(state).find((b) => b.name === brotherName);
-  if (!bro) return { ok: false, reason: '需与该队友或老友的友情 ≥ 70（去俱乐部→队友多互动！）' };
-  if (bro.isCoOwner) return { ok: false, reason: `【${bro.name}】已经是联合老板啦` };
-  if (oc.myShare - bro.sharePct < 35) return { ok: false, reason: '为保住控股权，本人持股不得低于 35%（可先回购股权）' };
-  oc.myShare -= bro.sharePct;
-  oc.clubBudget += bro.investAmt;
-  oc.partners.push({ id: `bro_${bro.name}`, name: bro.name, share: bro.sharePct, invested: bro.investAmt, isBrother: true });
-  state.player.fame += 18;
-  state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + 8;
-  addHighlight(state, '兄弟联合', `与好兄弟【${bro.name}】联手执掌【${oc.name}】，就像梅西和苏亚雷斯一样并肩当老板！`);
-  addLog(state, `🤝 【好兄弟联合执掌】${bro.name}（${bro.isFormer ? '转会老友' : '现役队友'} · 友情${bro.affinity}）出资 ${formatMoney(bro.investAmt)} 入股 ${bro.sharePct}%，俱乐部默契+2！`);
-  return { ok: true, bro, myShare: oc.myShare };
+  if (!bro || bro.affinity < 70) return { ok: false, reason: '需与该好友的友情 ≥ 70（可在队友/好友圈喝咖啡或送礼升温！）' };
+  const pct = customPct !== null && customPct !== undefined && customPct !== ''
+    ? clamp(Math.round(Number(customPct) || bro.sharePct), 1, 40)
+    : bro.sharePct;
+  if (oc.myShare - pct < 10) {
+    return { ok: false, reason: `出让比例过大！本人最低需保留 10% 发起人股份（当前最多还可出让 ${Math.max(0, oc.myShare - 10)}%）` };
+  }
+  const investAmt = Math.round((bro.investPerPct * pct) / 100000) * 100000;
+  oc.myShare -= pct;
+  oc.clubBudget += investAmt;
+  const existing = oc.partners.find((p) => p.isBrother && p.name === bro.name);
+  const isTopUp = Boolean(existing);
+  if (existing) {
+    existing.share += pct;
+    existing.invested = (existing.invested || 0) + investAmt;
+  } else {
+    oc.partners.push({ id: `bro_${bro.name}`, name: bro.name, share: pct, invested: investAmt, isBrother: true });
+    state.player.fame += 18;
+    state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + 8;
+    addHighlight(state, '兄弟联合', `与好兄弟【${bro.name}】联手执掌【${oc.name}】（出让 ${pct}%），并肩当老板！`);
+  }
+  addLog(state, `🤝 【好兄弟${isTopUp ? '增持' : '联合执掌'}】${bro.name}（友情${bro.affinity}）按自定义比例出资 ${formatMoney(investAmt)} ${isTopUp ? '增持' : '入股'} ${pct}%（本人剩余 ${oc.myShare}%），俱乐部默契+2！`);
+  return { ok: true, bro: { ...bro, sharePct: pct, investAmt }, pct, investAmt, isTopUp, myShare: oc.myShare };
+}
+
+export function inviteMultipleBrothersToClub(state, entries = []) {
+  const emp = ensureEmpireState(state);
+  const oc = emp.ownedClub;
+  if (!oc) return { ok: false, reason: '请先创立/收购私人足球俱乐部' };
+  if (!Array.isArray(entries) || !entries.length) return { ok: false, reason: '请先勾选至少 1 位要拉入股的好兄弟' };
+  const allBros = getBrotherPartners(state);
+  const resolved = [];
+  let totalPct = 0;
+  for (const ent of entries) {
+    const bro = allBros.find((b) => b.name === ent?.name);
+    if (!bro || bro.affinity < 70) return { ok: false, reason: `【${ent?.name || '未知'}】友情不足 70，请先互动升温` };
+    const pct = clamp(Math.round(Number(ent.pct) || bro.sharePct), 1, 40);
+    totalPct += pct;
+    const investAmt = Math.round((bro.investPerPct * pct) / 100000) * 100000;
+    resolved.push({ bro, pct, investAmt });
+  }
+  if (oc.myShare - totalPct < 10) {
+    return { ok: false, reason: `合计出让 ${totalPct}% 超出上限！本人至少保留 10% 股份（当前最多可出让 ${Math.max(0, oc.myShare - 10)}%）` };
+  }
+  let totalInject = 0;
+  resolved.forEach(({ bro, pct, investAmt }) => {
+    oc.myShare -= pct;
+    oc.clubBudget += investAmt;
+    totalInject += investAmt;
+    const existing = oc.partners.find((p) => p.isBrother && p.name === bro.name);
+    if (existing) {
+      existing.share += pct;
+      existing.invested = (existing.invested || 0) + investAmt;
+    } else {
+      oc.partners.push({ id: `bro_${bro.name}`, name: bro.name, share: pct, invested: investAmt, isBrother: true });
+    }
+  });
+  state.player.fame += 14 + resolved.length * 6;
+  state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + resolved.length * 5;
+  const desc = resolved.map((x) => `${x.bro.name}(${x.pct}%)`).join('、');
+  addHighlight(state, '兄弟财团', `携 ${resolved.length} 位好兄弟【${desc}】组团联合收购/增持【${oc.name}】，公账暴增 +${formatMoney(totalInject)}！`);
+  addLog(state, `👑 【黄金兄弟团联合入股】${desc} 合计出资 ${formatMoney(totalInject)} 持股 ${totalPct}%（本人当前持股 ${oc.myShare}%）！`);
+  return { ok: true, count: resolved.length, totalPct, totalInject, myShare: oc.myShare, items: resolved };
 }
 
 export function startBrotherBusiness(state, brotherName) {

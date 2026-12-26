@@ -12,7 +12,8 @@ import {
   doCommercialGig, buyOwnedClubPlayer, sellOwnedClubPlayer, ensureEmpireState,
   recruitOwnedClubPartner, buyBackOwnedClubShare,
   toggleOwnedClubPlayerLock, toggleOwnedClubAutoTransfers,
-  inviteBrotherToClub, startBrotherBusiness,
+  inviteBrotherToClub, inviteMultipleBrothersToClub, startBrotherBusiness,
+  meetWorldFriend, hostStarFriendMixer, interactDynamicFriend,
   signOwnedClubSponsor, signChildToOwnedClub, returnToOwnedClubAsPlayer,
   updateOwnedClubCrest, renameOwnedClub, resolveInjuryChoice,
   captainTeamTalk, challengeShirtNumber, recommendClubSigning,
@@ -1771,11 +1772,87 @@ function handleAction(action, target) {
     }
     return;
   }
+  if (action === 'bro-set-pct') {
+    const inp = [...document.querySelectorAll('.bro-pct-input')].find((el) => el.dataset.broPctFor === target.dataset.name);
+    if (inp) inp.value = String(target.dataset.pct || 5);
+    SFX.click();
+    return;
+  }
+  if (action === 'bro-fill-uniform') {
+    const val = String(target.dataset.pct || 5);
+    document.querySelectorAll('.bro-pct-input').forEach((el) => { el.value = val; });
+    SFX.click();
+    toast(`已将所有好友入股比例统一设为 ${val}%，勾选后即可一键组团！`, 'good');
+    return;
+  }
   if (action === 'oc-invite-brother') {
-    const res = inviteBrotherToClub(state, target.dataset.name);
+    const name = target.dataset.name;
+    const inp = [...document.querySelectorAll('.bro-pct-input')].find((el) => el.dataset.broPctFor === name);
+    const customPct = inp ? Number(inp.value) : null;
+    const res = inviteBrotherToClub(state, name, customPct);
     if (res.ok) {
       SFX.ssr();
-      toast(`🫂 与好兄弟【${res.bro.name}】联手当老板！公账 +${formatMoney(res.bro.investAmt)}（你持股 ${res.myShare}%，默契+2）`, 'gold');
+      toast(`🫂 与好兄弟【${res.bro.name}】${res.isTopUp ? '增持' : '联合入股'} ${res.pct}%！公账 +${formatMoney(res.investAmt)}（你持股 ${res.myShare}%）`, 'gold');
+      persist();
+      render();
+    } else {
+      toast(res.reason, 'bad');
+    }
+    return;
+  }
+  if (action === 'oc-invite-bro-group') {
+    const checks = [...document.querySelectorAll('.bro-group-check:checked')];
+    const entries = checks.map((ck) => {
+      const nm = ck.dataset.broName;
+      const inp = [...document.querySelectorAll('.bro-pct-input')].find((el) => el.dataset.broPctFor === nm);
+      return { name: nm, pct: inp ? Number(inp.value) : 5 };
+    });
+    const res = inviteMultipleBrothersToClub(state, entries);
+    if (res.ok) {
+      SFX.champion();
+      toast(`👑 ${res.count} 位好兄弟组团入股 ${res.totalPct}%！公账暴增 +${formatMoney(res.totalInject)}（你持股 ${res.myShare}%）`, 'gold');
+      persist();
+      render();
+    } else {
+      toast(res.reason, 'bad');
+    }
+    return;
+  }
+  if (action === 'meet-world-friend') {
+    const res = meetWorldFriend(state, target.dataset.name);
+    if (res.ok) {
+      SFX.upgrade();
+      toast(`🤝 成功结识【${res.name}】（友情 ${res.affinity}），现可一起做生意或入股俱乐部！`, 'gold');
+      persist();
+      render();
+    } else {
+      toast(res.reason, 'bad');
+    }
+    return;
+  }
+  if (action === 'host-star-mixer') {
+    const res = hostStarFriendMixer(state);
+    if (res.ok) {
+      SFX.ssr();
+      toast(`🥂 球星饭局圆满成功！新结识：${res.added.join('、')}`, 'gold');
+      persist();
+      render();
+    } else {
+      toast(res.reason, 'bad');
+    }
+    return;
+  }
+  if (action === 'refresh-friend-pool') {
+    state.friendPoolSeed = (state.friendPoolSeed || 1) + 1;
+    SFX.click();
+    render();
+    return;
+  }
+  if (action === 'dyn-friend-interact') {
+    const res = interactDynamicFriend(state, target.dataset.name, target.dataset.kind);
+    if (res.ok) {
+      SFX.click();
+      toast(`与【${res.name}】友情 +${res.gain} → ${res.affinity}！`, 'good');
       persist();
       render();
     } else {

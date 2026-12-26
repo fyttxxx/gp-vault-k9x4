@@ -20,7 +20,7 @@ import {
   getOwnedClubRoundsCount, listAcquirableClubs,
   calcCommercialGigPayout, calcWorldPlayerMarketPrice, calcOwnedClubTeamOvr,
   CO_INVESTOR_TIERS, getCommercialScheduleMeta, getGigScheduleStatus,
-  getBrotherPartners, calcOwnedClubBuybackCost,
+  getBrotherPartners, calcOwnedClubBuybackCost, getSuggestedWorldFriends,
   OWNED_CLUB_SPONSORS, buildOwnedClubLeagueTable, ensureClubLeadership,
   calcGoatLeaderboard, getRecordTrackers,
   ensureFamilyState, getSpouse, calcDivorceCost,
@@ -1019,6 +1019,53 @@ export function renderClubTab(state) {
           }).join('')}
         </div>
       </div>
+      ${(() => {
+        const curNames = new Set(mates.map((m) => m.origName || m.name));
+        const extFriends = getBrotherPartners(state).filter((b) => !curNames.has(b.name));
+        const sugFriends = getSuggestedWorldFriends(state, 6);
+        const mixerCd = state.friendMixerCd && state.date < state.friendMixerCd && !state.godMode;
+        return `
+          <div class="card">
+            <div class="card-head">
+              <span class="badge-navy">🌍 跨队好友与兄弟圈（${extFriends.length} 人）</span>
+              <button class="btn btn-sm btn-orange" data-action="host-star-mixer" type="button" ${mixerCd ? 'disabled' : ''}>${mixerCd ? `饭局冷却至${state.friendMixerCd}` : '🥂 球星饭局(+3人)'}</button>
+            </div>
+            ${extFriends.length ? `
+              <div class="stat-list mb-8">
+                ${extFriends.map((f) => `
+                  <div class="flex-between" style="padding:6px 8px;border:1.5px solid rgba(23,26,28,.12);border-radius:7px;background:var(--bg-soft);gap:6px">
+                    <div style="font-size:12px;min-width:0">
+                      <strong>${esc(f.name)}</strong>
+                      <span class="pill ${f.isWorldFriend ? 'pill-diamond' : 'pill-soft'}" style="font-size:10px;margin-left:3px">${f.isWorldFriend ? '足坛好友' : '转会老友'}</span>
+                      <span class="pill ${f.affinity >= 75 ? 'pill-green' : 'pill-gold'} tabular" style="font-size:10px;margin-left:3px">友情 ${f.affinity}</span>
+                      <div class="small muted">${esc(f.currentClub)} · ${f.ovr} OVR${f.isCoOwner ? ` · <strong>联合老板 ${f.coOwnedPct}%</strong>` : ''}</div>
+                    </div>
+                    <div class="btn-row" style="gap:4px">
+                      <button class="btn btn-sm" data-action="dyn-friend-interact" data-name="${esc(f.name)}" data-kind="coffee" type="button">☕+10</button>
+                      <button class="btn btn-sm btn-orange" data-action="dyn-friend-interact" data-name="${esc(f.name)}" data-kind="gift" type="button" ${state.player.cash < 15000 ? 'disabled' : ''}>🎁1.5w</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<div class="small muted mb-6">暂未结识跨队好友。去下方结交同国籍国脚或海外巨星，日后可拉他们一起买俱乐部/做生意！</div>`}
+            <div class="flex-between mb-6">
+              <strong style="font-size:12px">🌐 动态结交新球星好友</strong>
+              <button class="btn btn-sm btn-ghost" data-action="refresh-friend-pool" type="button">🔄 换一批</button>
+            </div>
+            <div class="stat-list">
+              ${sugFriends.map((sf) => `
+                <div class="flex-between" style="padding:5px 8px;border:1px dashed rgba(23,26,28,.2);border-radius:7px;gap:6px">
+                  <div style="font-size:12px;min-width:0">
+                    <strong>${esc(sf.name)}</strong> <span class="muted">(${esc(sf.pos)}·${sf.ovr} · ${esc(sf.relationHint)})</span>
+                    <div class="small muted">${esc(sf.club)} · ${esc(sf.nat)}</div>
+                  </div>
+                  <button class="btn btn-sm btn-orange" data-action="meet-world-friend" data-name="${esc(sf.name)}" type="button" ${state.player.cash < sf.meetCost ? 'disabled' : ''}>结交(${formatMoney(sf.meetCost)})</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      })()}
     `;
   }
 
@@ -1974,28 +2021,65 @@ export function renderMyClubTab(state) {
                 ` : ''}
                 ${(() => {
                   const brothers = getBrotherPartners(state);
-                  return brothers.length ? `
+                  const sugFriends = getSuggestedWorldFriends(state, 4);
+                  const mixerCd = state.friendMixerCd && state.date < state.friendMixerCd && !state.godMode;
+                  const roleLabel = myShare >= 51 ? '👑 绝对控股' : myShare >= 30 ? '⚖️ 相对控股' : '🤝 联席共管';
+                  return `
                     <div class="mb-8">
-                      <div class="small mb-6"><strong>🫂 邀请好兄弟一起当联合老板（梅西×苏亚雷斯模式 · 额外默契+2）</strong></div>
-                      <div class="stat-list">
-                        ${brothers.slice(0, 4).map((b) => `
-                          <div class="skill-card ${!b.isCoOwner ? 'unlocked' : ''}" style="padding:8px 10px">
-                            <div class="flex-between" style="gap:8px">
-                              <div style="min-width:0">
-                                <strong style="font-size:12px">${esc(b.name)}</strong>
-                                <span class="small muted"> · ${b.isFormer ? '转会老友' : '现役队友'} · 友情${b.affinity}</span>
-                                <div class="small muted">${esc(b.currentClub)} · 出让 ${b.sharePct}% → 公账 <strong>+${formatMoney(b.investAmt)}</strong></div>
+                      <div class="flex-between mb-6" style="flex-wrap:wrap;gap:4px">
+                        <strong style="font-size:12px">🫂 好兄弟动态联合入股（可自定义 1%~40% & 多人组团！）</strong>
+                        <span class="pill ${myShare >= 51 ? 'pill-green' : myShare >= 30 ? 'pill-gold' : 'pill-diamond'} tabular">${roleLabel} ${myShare}%</span>
+                      </div>
+                      ${brothers.length ? `
+                        <div class="small muted mb-6">勾选多名好友并填各自比例（本人最低保留 10%），支持已入股兄弟继续增持！</div>
+                        <div class="stat-list" style="max-height:360px;overflow-y:auto;padding-right:2px">
+                          ${brothers.map((b) => {
+                            const canCo = b.affinity >= 70;
+                            const tagTxt = b.isWorldFriend ? '足坛好友' : b.isFormer ? '转会老友' : '现役队友';
+                            return `
+                              <div class="skill-card ${canCo ? 'unlocked' : ''}" style="padding:8px 10px">
+                                <div class="flex-between" style="gap:6px;flex-wrap:wrap">
+                                  <label style="display:flex;align-items:center;gap:5px;min-width:0;cursor:pointer">
+                                    <input type="checkbox" class="bro-group-check" data-bro-name="${esc(b.name)}" ${!canCo || myShare <= 10 ? 'disabled' : ''} />
+                                    <strong style="font-size:12px">${esc(b.name)}</strong>
+                                    <span class="small muted">· ${tagTxt} · 友情${b.affinity}${b.isCoOwner ? ` · <strong>已持${b.coOwnedPct}%</strong>` : ''}</span>
+                                  </label>
+                                  <span class="small tabular muted">约 ${formatMoney(b.investPerPct)}/1%</span>
+                                </div>
+                                <div class="small muted mt-2">${esc(b.currentClub)} · ${b.ovr} OVR</div>
+                                <div class="btn-row mt-6" style="gap:4px;flex-wrap:wrap;align-items:center">
+                                  <span class="small">比例</span>
+                                  <input type="number" class="input-text bro-pct-input" data-bro-pct-for="${esc(b.name)}" min="1" max="40" value="${b.sharePct}" style="width:52px;padding:3px 5px;font-size:12px" />
+                                  <span class="small">%</span>
+                                  ${[3, 5, 10, 15].map((qp) => `<button class="btn btn-sm btn-ghost" data-action="bro-set-pct" data-name="${esc(b.name)}" data-pct="${qp}" type="button" style="padding:2px 6px;font-size:10px">${qp}%</button>`).join('')}
+                                  <button class="btn btn-sm btn-orange" data-action="oc-invite-brother" data-name="${esc(b.name)}" type="button" ${!canCo || myShare <= 10 ? 'disabled' : ''}>${b.isCoOwner ? '增持' : '入股'}</button>
+                                  <button class="btn btn-sm btn-ghost" data-action="bro-start-biz" data-name="${esc(b.name)}" type="button" ${!canCo || b.hasBusiness || p.cash < b.bizCostEach ? 'disabled' : ''}>${b.hasBusiness ? '已合伙' : '做生意'}</button>
+                                </div>
                               </div>
-                              <div class="btn-row" style="gap:4px">
-                                <button class="btn btn-sm btn-orange" data-action="oc-invite-brother" data-name="${esc(b.name)}" type="button" ${b.isCoOwner || myShare - b.sharePct < 35 ? 'disabled' : ''}>${b.isCoOwner ? '联合老板' : '拉他入股'}</button>
-                                <button class="btn btn-sm btn-ghost" data-action="bro-start-biz" data-name="${esc(b.name)}" type="button" ${b.hasBusiness || p.cash < b.bizCostEach ? 'disabled' : ''}>${b.hasBusiness ? '已合伙' : '做生意'}</button>
-                              </div>
-                            </div>
+                            `;
+                          }).join('')}
+                        </div>
+                        <div class="btn-row mt-6" style="gap:6px">
+                          <button class="btn btn-sm btn-orange" style="flex:1" data-action="oc-invite-bro-group" type="button" ${myShare <= 10 ? 'disabled' : ''}>🤝 勾选好友一键组团联合入股</button>
+                          <button class="btn btn-sm btn-ghost" data-action="bro-fill-uniform" data-pct="5" type="button">均填5%</button>
+                        </div>
+                      ` : `<div class="small muted mb-6">💡 和队友/足坛好友友情达到 <strong>70+</strong>，就能拉任意多名好兄弟按自定义比例一起当老板！</div>`}
+                      <div class="mt-8" style="padding:7px 8px;border:1px dashed rgba(23,26,28,.2);border-radius:8px;background:rgba(24,52,82,.04)">
+                        <div class="flex-between mb-6" style="flex-wrap:wrap;gap:4px">
+                          <strong style="font-size:11.5px">🌐 动态扩充好友圈（随时拉新兄弟）</strong>
+                          <div class="btn-row" style="gap:4px">
+                            <button class="btn btn-sm btn-orange" data-action="host-star-mixer" type="button" ${mixerCd ? 'disabled' : ''}>${mixerCd ? '饭局冷却中' : '🥂 球星饭局(+3)'}</button>
+                            <button class="btn btn-sm btn-ghost" data-action="refresh-friend-pool" type="button">🔄 换一批</button>
                           </div>
-                        `).join('')}
+                        </div>
+                        <div class="btn-row" style="flex-wrap:wrap;gap:4px">
+                          ${sugFriends.map((sf) => `
+                            <button class="btn btn-sm btn-ghost" data-action="meet-world-friend" data-name="${esc(sf.name)}" type="button" ${p.cash < sf.meetCost ? 'disabled' : ''}>+ ${esc(sf.name)}(${sf.ovr}·${formatMoney(sf.meetCost)})</button>
+                          `).join('')}
+                        </div>
                       </div>
                     </div>
-                  ` : `<div class="small muted mb-6">💡 和队友（含转会离开的老友）友情达到 <strong>70+</strong>，就能像梅西和苏亚雷斯一样拉好兄弟一起入股当老板或合伙做生意！</div>`;
+                  `;
                 })()}
                 <div class="stat-list">
                   ${CO_INVESTOR_TIERS.map((ci) => {
