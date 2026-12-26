@@ -42,6 +42,7 @@ import { downloadTotyCardPng } from './cardExporter.js';
 import {
   saveGame, loadGame, clearGame, saveCoachArchive, loadCoachArchives,
   getActiveSlot, setActiveSlot, listSaveSlots, exportCareerJson, importCareerJson, getLastSaveError,
+  findFirstEmptySlot, slotHasData, backupSlotBeforeOverwrite, getAutoBackup, restoreAutoBackup,
 } from './storage.js';
 import {
   renderSetupScreen, renderAttrTab, renderClubTab, renderCalendarTab,
@@ -242,7 +243,7 @@ function renderModal() {
     elModal.innerHTML = pt ? renderProposeModal(state, pt) : '';
     if (!pt) modalMode = null;
   } else if (modalMode === 'menu') {
-    elModal.innerHTML = renderMenuModal(isSoundEnabled(), loadCoachArchives(), state, listSaveSlots(), getActiveSlot());
+    elModal.innerHTML = renderMenuModal(isSoundEnabled(), loadCoachArchives(), state, listSaveSlots(), getActiveSlot(), getAutoBackup());
   } else if (modalMode === 'fmPick') {
     elModal.innerHTML = renderFmClubPicker(loadCoachArchives(), state?.player || null, state?.empire?.ownedClub || null, fmPickFilter);
   } else if (modalMode === 'fm' && fmState) {
@@ -262,7 +263,7 @@ function render() {
     elHeader.classList.add('hidden');
     elBottomWrap.classList.add('hidden');
     elBottomNav.classList.add('hidden');
-    elContent.innerHTML = renderSetupScreen(setupState);
+    elContent.innerHTML = renderSetupScreen(setupState, listSaveSlots(), getActiveSlot());
     renderModal();
     return;
   }
@@ -469,14 +470,23 @@ function handleAction(action, target) {
   }
 
   // ===== 开局创建与抽卡 =====
-  if (action === 'continue-saved' && savedInitial) {
+  if (action === 'continue-saved') {
+    const curSlot = getActiveSlot();
+    const loaded = loadGame(curSlot);
+    if (!loaded) {
+      setupState.hasSaved = false;
+      setupState.savedHint = '';
+      toast(`槽位 ${curSlot} 暂无存档，请选择其他槽位或开新档`, 'bad');
+      render();
+      return;
+    }
     SFX.click();
-    state = savedInitial;
+    state = loaded;
     refreshSquadRole(state);
     persist();
     render();
     resetScrollTop();
-    toast('欢迎回到绿茵场！', 'good');
+    toast(`欢迎回到槽位 ${curSlot}：【${state.player.name}】！`, 'good');
     return;
   }
   if (action === 'setup-random-name') {
@@ -589,22 +599,49 @@ function handleAction(action, target) {
   }
   if (action === 'setup-start') {
     if (!setupState.academy || !setupState.family) return;
-    SFX.whistle();
-    state = createNewCareer({
-      name: setupState.name,
-      natCode: setupState.natCode,
-      secondNatCode: setupState.secondNatCode,
-      position: setupState.position,
-      secondaryPositions: setupState.secondaryPositions || [],
-      academy: setupState.academy,
-      family: setupState.family,
-      physical: setupState.physical,
-      startingSkills: setupState.startingSkills,
-    });
-    persist();
-    render();
-    resetScrollTop();
-    toast(`欢迎加盟 ${state.club.name}！点击下方「下一场比赛」开启征程`, 'good');
+    const launchNewCareer = (targetSlot, autoMovedFrom = null, overwriteExisting = false) => {
+      if (overwriteExisting) backupSlotBeforeOverwrite(targetSlot);
+      setActiveSlot(targetSlot);
+      SFX.whistle();
+      state = createNewCareer({
+        name: setupState.name,
+        natCode: setupState.natCode,
+        secondNatCode: setupState.secondNatCode,
+        position: setupState.position,
+        secondaryPositions: setupState.secondaryPositions || [],
+        academy: setupState.academy,
+        family: setupState.family,
+        physical: setupState.physical,
+        startingSkills: setupState.startingSkills,
+      });
+      persist();
+      render();
+      resetScrollTop();
+      if (autoMovedFrom) {
+        toast(`🛡️ 槽位 ${autoMovedFrom} 已有老档，已自动将新档存入空【槽位 ${targetSlot}】，老档完好无损！`, 'gold');
+      } else {
+        toast(`欢迎加盟 ${state.club.name}（槽位 ${targetSlot}）！点击下方「下一场比赛」开启征程`, 'good');
+      }
+    };
+    const curSlot = getActiveSlot();
+    if (slotHasData(curSlot)) {
+      const existing = loadGame(curSlot);
+      const emptySlot = findFirstEmptySlot();
+      if (emptySlot) {
+        // 保护老档铁律：只要还有空槽位，开新档绝对不覆盖老档，自动落入空槽位！
+        launchNewCareer(emptySlot, curSlot, false);
+        return;
+      }
+      openConfirmModal({
+        title: `⚠️ 三个槽位均已占满`,
+        desc: `槽位 ${curSlot} 已有存档【${existing?.player?.name || '旧球员'} · ${existing?.player?.age || 15}岁】。确认覆盖吗？（系统会自动留一份安全备份，也可先取消去菜单导 JSON）`,
+        confirmLabel: `覆盖槽位 ${curSlot} 开新档`,
+        danger: true,
+        onConfirm: () => launchNewCareer(curSlot, null, true),
+      });
+      return;
+    }
+    launchNewCareer(curSlot, null, false);
     return;
   }
 
@@ -671,8 +708,64 @@ function handleAction(action, target) {
     });
     return;
   }
+  if (action === 'new-career-empty-slot') {
+    const emptySlot = findFirstEmptySlot();
+    if (!emptySlot) {
+      toast('3 个存档槽位均已占满，请先在菜单中清理一个槽位或导出备份', 'bad');
+      return;
+    }
+    // 切换去空槽位前先把当前进度稳妥保存！
+    if (state) persist();
+    setActiveSlot(emptySlot);
+    state = null;
+    liveMatch = null;
+    preMatchFixture = null;
+    modalMode = null;
+    setupState.hasSaved = false;
+    setupState.savedHint = '';
+    setupState.physical = rollPhysical(setupState.position);
+    setupState.startingSkills = rollStartingSkills(setupState.position, 4);
+    setupState.skillRerollsLeft = 2;
+    setupState.family = null;
+    setupState.familyRerollsLeft = 2;
+    setupState.academy = null;
+    setupState.rerollsLeft = 2;
+    setupState.name = randomPlayerName(setupState.natCode);
+    SFX.click();
+    render();
+    resetScrollTop();
+    toast(`已切至空【槽位 ${emptySlot}】，老档已完整保留！`, 'good');
+    return;
+  }
+  if (action === 'restore-auto-backup') {
+    const bk = getAutoBackup();
+    if (!bk) {
+      toast('暂无可恢复的自动安全备份', 'bad');
+      return;
+    }
+    const emptySlot = findFirstEmptySlot();
+    const targetSlot = emptySlot || getActiveSlot();
+    if (state) persist();
+    const res = restoreAutoBackup(targetSlot);
+    if (!res.ok) {
+      toast(res.reason || '恢复失败', 'bad');
+      return;
+    }
+    state = res.state;
+    refreshSquadRole(state);
+    modalMode = null;
+    SFX.ssr();
+    toast(`🛟 已将备份【${res.name}】恢复至槽位 ${res.slot}！`, 'gold');
+    render();
+    resetScrollTop();
+    return;
+  }
   if (action === 'slot-switch') {
-    const slot = setActiveSlot(Number(target.dataset.slot || 1));
+    const prevSlot = getActiveSlot();
+    const nextSlot = Number(target.dataset.slot || 1);
+    // 切换前先自动保存当前槽位，避免任何进度丢失！
+    if (state && prevSlot !== nextSlot) persist();
+    const slot = setActiveSlot(nextSlot);
     const loaded = loadGame(slot);
     liveMatch = null;
     preMatchFixture = null;
@@ -683,14 +776,14 @@ function handleAction(action, target) {
       setupState.savedHint = `${loaded.player.name} · ${loaded.player.age}岁 · OVR ${calcOvr(loaded.player)}`;
       SFX.click();
       toast(`已切换至槽位 ${slot}：${loaded.player.name}`, 'good');
-      modalMode = 'menu';
+      modalMode = modalMode === 'menu' ? 'menu' : null;
     } else {
       state = null;
       setupState.hasSaved = false;
       setupState.savedHint = '';
       modalMode = null;
       SFX.click();
-      toast(`已切换至空槽位 ${slot}，可直接创建新球员或导入备份`, 'gold');
+      toast(`已切换至空槽位 ${slot}，可直接创建新球员（其他槽位完好无损！）`, 'gold');
     }
     render();
     return;
@@ -771,7 +864,7 @@ function handleAction(action, target) {
   }
 
   // FM 主帅模式与多槽位/导入备份操作允许在无球员存档时直接触发
-  if (!state && action !== 'open-fm-mode' && !action.startsWith('fm-') && !['slot-switch', 'import-career-text', 'confirm-dialog-yes', 'prompt-restart-career'].includes(action)) return;
+  if (!state && action !== 'open-fm-mode' && !action.startsWith('fm-') && !['slot-switch', 'import-career-text', 'confirm-dialog-yes', 'prompt-restart-career', 'new-career-empty-slot', 'restore-auto-backup'].includes(action)) return;
 
   // ===== 主/二级标签切换 =====
   if (action === 'goto-tab') {
@@ -2108,13 +2201,18 @@ function handleAction(action, target) {
       onConfirm: () => {
         const res = createLegacyHeirCareer(state, childId);
         if (!res.ok) { toast(res.reason, 'bad'); return; }
+        backupSlotBeforeOverwrite(getActiveSlot());
+        const emptySlot = findFirstEmptySlot();
+        if (emptySlot) setActiveSlot(emptySlot);
         state = res.state;
         liveMatch = null;
         preMatchFixture = null;
         modalMode = null;
         SFX.champion();
         triggerFxBanner('LEGEND HEIR!', 'gold', true, true);
-        toast(`👑 第 ${state.player.generation} 代星二代【${res.childName}】正式出道！去打破父亲纪录吧！`, 'gold');
+        toast(emptySlot
+          ? `👑 二代【${res.childName}】已存入空【槽位 ${emptySlot}】，父亲存档完好保留！`
+          : `👑 第 ${state.player.generation} 代星二代【${res.childName}】正式出道！去打破父亲纪录吧！`, 'gold');
         persist();
         render();
         resetScrollTop();

@@ -6,6 +6,7 @@ const SLOT_KEYS = {
   3: 'green_pitch_career_slot_3',
 };
 const ACTIVE_SLOT_KEY = 'green_pitch_active_slot_v1';
+const AUTO_BACKUP_KEY = 'green_pitch_auto_backup_v1';
 const COACH_ARCHIVE_KEY = 'green_pitch_coach_archives_v1';
 
 let lastSaveErr = null;
@@ -86,8 +87,76 @@ export function loadGame(slot = getActiveSlot()) {
   }
 }
 
+export function slotHasData(slot) {
+  try {
+    const raw = localStorage.getItem(slotKey(slot));
+    if (!raw) return false;
+    const p = JSON.parse(raw);
+    return Boolean(p && p.player && p.club);
+  } catch {
+    return false;
+  }
+}
+
+export function findFirstEmptySlot() {
+  for (const s of [1, 2, 3]) {
+    if (!slotHasData(s)) return s;
+  }
+  return null;
+}
+
+// 覆盖或清空前自动保留一份滚动安全快照，防止误操作永久丢档！
+export function backupSlotBeforeOverwrite(slot = getActiveSlot()) {
+  try {
+    const raw = localStorage.getItem(slotKey(slot));
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.player || !parsed.club) return false;
+    localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify({
+      savedAt: new Date().toISOString(),
+      fromSlot: Number(slot) || 1,
+      state: parsed,
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getAutoBackup() {
+  try {
+    const raw = localStorage.getItem(AUTO_BACKUP_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (!obj?.state?.player || !obj?.state?.club) return null;
+    return {
+      savedAt: obj.savedAt || '',
+      fromSlot: obj.fromSlot || 1,
+      name: obj.state.player.name || '未知球员',
+      age: obj.state.player.age || 15,
+      club: obj.state.club.shortName || obj.state.club.name || '',
+      state: obj.state,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function restoreAutoBackup(preferredSlot = null) {
+  const bk = getAutoBackup();
+  if (!bk) return { ok: false, reason: '暂无可恢复的自动安全备份' };
+  const targetSlot = preferredSlot && SLOT_KEYS[preferredSlot]
+    ? preferredSlot
+    : (findFirstEmptySlot() || getActiveSlot());
+  const saved = saveGame(bk.state, targetSlot);
+  if (!saved) return { ok: false, reason: lastSaveErr === 'quota' ? '本地存储空间已满，无法恢复备份' : '恢复备份失败' };
+  setActiveSlot(targetSlot);
+  return { ok: true, slot: targetSlot, state: bk.state, name: bk.name };
+}
+
 export function clearGame(slot = getActiveSlot()) {
   try {
+    backupSlotBeforeOverwrite(slot);
     localStorage.removeItem(slotKey(slot));
   } catch (err) {
     console.warn('清档失败:', err);
@@ -121,6 +190,7 @@ export function importCareerJson(rawStr, targetSlot = getActiveSlot()) {
     const obj = JSON.parse(String(rawStr || ''));
     const next = obj?.state && obj.state.player && obj.state.club ? obj.state : (obj?.player && obj?.club ? obj : null);
     if (!next) return { ok: false, reason: 'JSON 格式无效：缺少 player / club 核心存档字段' };
+    if (slotHasData(targetSlot)) backupSlotBeforeOverwrite(targetSlot);
     const saved = saveGame(next, targetSlot);
     if (!saved) return { ok: false, reason: lastSaveErr === 'quota' ? '浏览器存储空间已满，请先清理空槽位' : '写入存档失败' };
     setActiveSlot(targetSlot);

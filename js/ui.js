@@ -141,12 +141,15 @@ export function renderSeasonTrendSvg(state) {
 }
 
 // ==================== 1. 开局创建 & 青训学院概率抽取 ====================
-export function renderSetupScreen(setup) {
+export function renderSetupScreen(setup, slotsInfo = null, activeSlot = 1) {
   const academy = setup.academy;
   const rMeta = academy ? RARITY_META[academy.rarity] : null;
   const family = setup.family;
   const fMeta = family ? RARITY_META[family.rarity] : null;
   const hasSaved = setup.hasSaved;
+  const slots = Array.isArray(slotsInfo) ? slotsInfo : [];
+  const curSlotInfo = slots.find((s) => s.slot === activeSlot);
+  const emptySlotExists = slots.some((s) => s.empty);
 
   return `
     <div class="card setup-hero photo-hero" style="background-image:linear-gradient(180deg, rgba(16,28,22,0.60) 0%, rgba(16,28,22,0.88) 100%), url('assets/hero-stadium.jpg')">
@@ -159,8 +162,29 @@ export function renderSetupScreen(setup) {
       ${hasSaved ? `
         <div class="mt-10">
           <button class="btn-orange btn-full" data-action="continue-saved" type="button">
-            ▶ 继续上次存档（${esc(setup.savedHint)}）
+            ▶ 继续当前槽位 ${activeSlot} 存档（${esc(setup.savedHint)}）
           </button>
+        </div>
+      ` : ''}
+      ${slots.length ? `
+        <div class="mt-10" style="background:rgba(12,22,18,0.58);border:1px solid rgba(255,255,255,0.22);border-radius:10px;padding:8px;text-align:left">
+          <div class="small" style="color:#fff;font-weight:800;margin-bottom:6px">
+            🗂️ 选择存档槽位（当前目标：槽位 ${activeSlot}${curSlotInfo && !curSlotInfo.empty ? (emptySlotExists ? ' · 开新档将自动存入空槽位保护老档！' : ' · 3 个槽位已满，开新档前会先弹窗确认') : ' · 空槽位，可安全开新档'}）
+          </div>
+          <div class="slot-grid">
+            ${slots.map((s) => `
+              <button type="button" class="slot-card ${s.slot === activeSlot ? 'active' : ''}" data-action="slot-switch" data-slot="${s.slot}">
+                <div class="flex-between">
+                  <strong>槽位 ${s.slot}</strong>
+                  <span class="pill ${s.slot === activeSlot ? 'pill-gold' : 'pill-soft'}" style="font-size:10px">${s.slot === activeSlot ? '已选中' : s.empty ? '空' : '读取'}</span>
+                </div>
+                ${s.empty
+                  ? `<div class="small muted mt-6">空槽位 · 可开新档</div>`
+                  : `<div class="small mt-6"><strong>${esc(s.name)}</strong> · ${s.pos} · ${s.age}岁</div>
+                     <div class="small muted tabular">${esc(s.club)} · ${s.goals}球</div>`}
+              </button>
+            `).join('')}
+          </div>
         </div>
       ` : ''}
     </div>
@@ -3801,9 +3825,10 @@ export function renderConfirmModal(cfg) {
   `;
 }
 
-export function renderMenuModal(soundOn, archives, state = null, slotsInfo = null, activeSlot = 1) {
+export function renderMenuModal(soundOn, archives, state = null, slotsInfo = null, activeSlot = 1, autoBackup = null) {
   const secretUnlocked = Boolean(state?.secretUnlocked);
   const slots = Array.isArray(slotsInfo) ? slotsInfo : [];
+  const hasEmptySlot = slots.some((s) => s.empty);
   return `
     <div class="modal-card">
       <div class="modal-header">
@@ -3818,7 +3843,11 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
 
         ${slots.length ? `
           <div class="card compact">
-            <div class="card-head"><span class="badge-navy">🗂️ 多存档槽位（当前槽位 ${activeSlot}）</span></div>
+            <div class="card-head">
+              <span class="badge-navy">🗂️ 多存档槽位（当前槽位 ${activeSlot}）</span>
+              ${hasEmptySlot ? `<button class="btn btn-sm btn-orange" data-action="new-career-empty-slot" type="button">➕ 空槽位开新档</button>` : ''}
+            </div>
+            <div class="small muted mb-6">切换槽位前会自动保存当前进度；开新档若目标槽位已有老档，会优先写入空槽位或弹窗确认。</div>
             <div class="slot-grid">
               ${slots.map((s) => `
                 <button type="button" class="slot-card ${s.slot === activeSlot ? 'active' : ''}" data-action="slot-switch" data-slot="${s.slot}">
@@ -3833,6 +3862,11 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
                 </button>
               `).join('')}
             </div>
+            ${autoBackup ? `
+              <button class="btn btn-sm btn-full mt-6" data-action="restore-auto-backup" type="button">
+                🛟 恢复上次被覆盖/清空的备份（原槽位${autoBackup.fromSlot}：${esc(autoBackup.name)} · ${autoBackup.age}岁）
+              </button>
+            ` : ''}
           </div>
         ` : ''}
 
