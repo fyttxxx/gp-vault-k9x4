@@ -28,6 +28,7 @@ import {
   acceptTempCallUp, declineTempCallUp, requestTempCallUp,
   announceFarewellTour, playKingsLeagueTournament, challengeSetPieceDuty,
   startYouthNatCampaign, advanceYouthOrOlympicCampaign,
+  enterNatCamp, skipClubMatchesForNatCamp,
   trainChild,
   formatDate, formatMoney, randInt, clamp, addDays,
 } from './engine.js';
@@ -356,6 +357,11 @@ function openNextMatchFlow() {
     SFX.event();
     renderModal();
     return;
+  }
+  // 正在国家队/国青/国奥/奥运会/亚运会集训期间：自动代踢并跳过所有撞期的俱乐部比赛，绝不双线分身！
+  const campSkipped = skipClubMatchesForNatCamp(state);
+  if (campSkipped.length) {
+    toast(`✈️ 为国征战【${state.activeNatCamp?.label || '国家队'}】，期间 ${campSkipped.length} 场撞期俱乐部赛已由队友代踢缺阵！`, 'gold');
   }
   const nextFix = getNextFixture(state);
   if (!nextFix) {
@@ -1083,12 +1089,13 @@ function handleAction(action, target) {
       state.acceptedNatCamps.push(campKey);
     }
     const isTour = ['intl_group', 'intl', 'olympic_group', 'olympic', 'youth_nat_group', 'youth_nat'].includes(preMatchFixture.cupGroup);
+    const camp = enterNatCamp(state, preMatchFixture);
     state.personality.loyalty = clamp(state.personality.loyalty + 3, 10, 100);
     if (state.relations) state.relations.fans = clamp(state.relations.fans + 4, 10, 100);
     modalMode = 'prematch';
     persist();
     renderModal();
-    toast(isTour ? `🌍 已入选【${state.nat.name}】本届大赛大名单！后续小组赛/淘汰赛不再重复弹窗！` : `🌍 已接受【${state.nat.name}】本期征召！准备上场为国出战！`, 'gold');
+    toast(isTour ? `🌍 已入选【${camp?.label || state.nat.name}】大名单！集训期间撞期俱乐部赛自动缺阵代踢，后续淘汰赛不再重复弹窗！` : `🌍 已接受【${state.nat.name}】本期征召！集训期间撞期俱乐部赛自动缺阵！`, 'gold');
     return;
   }
   if (action === 'decline-nat-call' && preMatchFixture) {

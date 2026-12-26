@@ -1463,7 +1463,9 @@ export function renderCalendarTab(state) {
               </div>
               <div>
                 ${f.played
-                  ? `<span class="pill ${f.result.isWon ? 'pill-green' : f.result.isDraw ? 'pill-soft' : 'pill-red'} tabular">${f.result.myGoals}-${f.result.oppGoals}</span>`
+                  ? f.absentForNat
+                    ? `<span class="pill pill-diamond tabular" title="为国征战【${esc(f.absentLabel || '国家队')}】缺阵">✈️ 缺阵 ${f.result.myGoals}-${f.result.oppGoals}</span>`
+                    : `<span class="pill ${f.result.isWon ? 'pill-green' : f.result.isDraw ? 'pill-soft' : 'pill-red'} tabular">${f.result.myGoals}-${f.result.oppGoals}</span>`
                   : `<button type="button" class="btn btn-sm ${f.skipped ? '' : 'btn-outline'}" data-action="toggle-skip" data-id="${f.id}">${f.skipped ? '已跳过' : '跳过'}</button>`
                 }
               </div>
@@ -1628,11 +1630,13 @@ export function renderNationalTab(state) {
             <div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(16,32,48,.05)">
               <strong>本届 3 个超龄名额：</strong>${overage.map((o) => `${o.isMe ? '★ ' : ''}${esc(o.name)}（${esc(o.tag)}）`).join(' · ')}
             </div>
+            ${state.activeNatCamp ? `<div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(120,85,204,.12);border:1px solid rgba(120,85,204,.4)"><strong>✈️ 正在随队征战【${esc(state.activeNatCamp.label)}】</strong>（${state.activeNatCamp.startDate} ~ ${state.activeNatCamp.endDate}）· 期间撞期俱乐部比赛自动缺阵代踢！</div>` : ''}
             ${olyCamp ? `<div class="small mt-6">🏅 <strong>${olyCamp.year} ${esc(olyCamp.intlName)}</strong>：${olyCamp.phase === 'group' ? `小组赛 (${olyCamp.groupPlayed}/3 · ${olyCamp.groupPts}分)` : olyCamp.phase === 'ko' ? '淘汰赛激战中' : olyCamp.phase === 'champion' ? '🥇 已夺金牌！' : olyCamp.phase === 'silver' ? '🥈 勇夺银牌！' : olyCamp.phase === 'bronze' ? '🥉 拼下铜牌！' : '已止步'}</div>` : ''}
             ${yCamp ? `<div class="small mt-6">🌍 <strong>${esc(yCamp.intlName)}</strong>：${yCamp.phase === 'group' ? `小组赛 (${yCamp.groupPlayed}/3 · ${yCamp.groupPts}分)` : yCamp.phase === 'ko' ? '淘汰赛激战中' : '已结束'}</div>` : ''}
             <div class="btn-row mt-8" style="flex-wrap:wrap;gap:6px">
               <button class="btn btn-sm ${lad.canPlayU20 ? 'btn-navy' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="u20_wc" type="button" ${!lad.canPlayU20 || state.lastU20WcSeason === state.seasonYear ? 'disabled' : ''}>🌍 报名 U20 世青赛</button>
               <button class="btn btn-sm ${lad.canPlayU23 ? 'btn-navy' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="u23_cup" type="button" ${!lad.canPlayU23 || state.lastU23CupSeason === state.seasonYear ? 'disabled' : ''}>⚡ 报名 ${n.label === '亚洲' ? 'U23亚洲杯' : n.label === '南美' ? '南美奥预赛' : 'U21欧青赛'}</button>
+              ${n.label === '亚洲' ? `<button class="btn btn-sm ${p.age >= 18 ? 'btn-orange' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="asian_games" type="button" ${p.age < 18 || state.lastAsianGamesSeason === state.seasonYear ? 'disabled' : ''}>🏮 出征亚运会男足</button>` : ''}
               <button class="btn btn-sm ${lad.canPlayOlympic ? 'btn-orange' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="olympic" type="button" ${!lad.canPlayOlympic || state.lastOlympicJoinedYear === state.seasonYear ? 'disabled' : ''}>${lad.olympicRole === 'overage' ? `🏅 申请超龄出征${esc(lad.hostCity)}奥运` : `🏅 出征${esc(lad.hostCity)}奥运男足`}</button>
             </div>
             ${lad.olympicRole === 'need_fame' ? `<div class="small muted mt-6">💡 你已年满 24 岁，需达到 <strong>OVR≥78</strong> 或 <strong>名气≥75</strong> 方可抢占国奥队仅有的 3 个超龄特邀名额！</div>` : ''}

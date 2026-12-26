@@ -410,7 +410,7 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
   const uniqMinutes = [...new Set(eventMinutes)].sort((a, b) => a - b);
 
     const myTeamName = fixture.isNationalMatch
-      ? `${state.nat.name}${fixture.isOlympic ? '国奥U23' : fixture.youthTier === 'u17' ? '国少U17' : fixture.youthTier === 'u20' ? '国青U20' : fixture.youthTier === 'u23' ? '国奥U23' : '国家队'}`
+      ? `${state.nat.name}${fixture.isAsianGames ? '亚运队' : fixture.isOlympic ? '国奥U23' : fixture.youthTier === 'u17' ? '国少U17' : fixture.youthTier === 'u20' ? '国青U20' : fixture.youthTier === 'u23' ? '国奥U23' : '国家队'}`
       : (fixture.tempClubName || state.club.name);
     const myTeamStr = fixture.isNationalMatch ? state.nat.strength : (fixture.tempClubStrength || state.club.strength);
     const last3 = (state.recentRatings || []).slice(-3);

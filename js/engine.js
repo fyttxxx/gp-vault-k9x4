@@ -939,6 +939,146 @@ const OLYMPIC_HOSTS = {
   2044: '慕尼黑',
 };
 
+const ASIAN_GAMES_HOSTS = {
+  2026: '名古屋',
+  2030: '多哈',
+  2034: '利雅得',
+  2038: '釜山',
+};
+
+export function getAsianGamesHostCity(year) {
+  return ASIAN_GAMES_HOSTS[year] || '亚运之城';
+}
+
+export function getNatCampKeyForFixture(fixture) {
+  if (!fixture) return '';
+  if (['intl_group', 'intl', 'olympic_group', 'olympic', 'youth_nat_group', 'youth_nat'].includes(fixture.cupGroup)) {
+    return `tour_${fixture.tourYear || ''}_${fixture.cupLabel || 'intl'}`;
+  }
+  return `win_${(fixture.date || '').slice(0, 7)}`;
+}
+
+// 模拟俱乐部队友在缺少主角情况下的比赛（真实更新联赛积分榜，绝不给主角记出场/进球/助攻/经验/伤病！）
+function simulateClubMatchWithoutPlayer(state, fixture, campLabel) {
+  const myStr = state.club?.strength || 75;
+  const oppStr = fixture.oppStrength || 75;
+  const diff = (myStr + (fixture.isHome ? 2.5 : -1.5)) - oppStr;
+  const myGoals = Math.max(0, Math.round(Math.max(0, 1.25 + diff * 0.13) + (Math.random() - 0.42) * 1.9));
+  const oppGoals = Math.max(0, Math.round(Math.max(0, 1.2 - diff * 0.12) + (Math.random() - 0.40) * 1.9));
+  const isWon = myGoals > oppGoals;
+  const isDraw = myGoals === oppGoals;
+
+  fixture.played = true;
+  fixture.skipped = true;
+  fixture.absentForNat = true;
+  fixture.absentLabel = campLabel || '国家队';
+  fixture.result = { myGoals, oppGoals, pGoals: 0, pAssists: 0, rating: 0, isWon, isDraw };
+
+  const isLeagueFixture = !fixture.isCallUp && (fixture.type === '联赛' || fixture.type.includes('德比') || fixture.type === '双红会' || fixture.type === '京鲁大战' || fixture.type === '京沪大战' || fixture.type === '争冠冲刺');
+  if (isLeagueFixture && Array.isArray(state.standings)) {
+    const meRow = state.standings.find((r) => r.isMe);
+    const oppRow = state.standings.find((r) => r.name === fixture.oppName);
+    if (meRow) {
+      meRow.p += 1; meRow.gf += myGoals; meRow.ga += oppGoals;
+      if (isWon) { meRow.w += 1; meRow.pts += 3; }
+      else if (isDraw) { meRow.d += 1; meRow.pts += 1; }
+      else { meRow.l += 1; }
+    }
+    if (oppRow) {
+      oppRow.p += 1; oppRow.gf += oppGoals; oppRow.ga += myGoals;
+      if (!isWon && !isDraw) { oppRow.w += 1; oppRow.pts += 3; }
+      else if (isDraw) { oppRow.d += 1; oppRow.pts += 1; }
+      else { oppRow.l += 1; }
+    }
+    state.standings.forEach((r) => {
+      if (r.isMe || (oppRow && r.name === oppRow.name)) return;
+      const g1 = Math.max(0, Math.round(Math.random() * 2.5));
+      const g2 = Math.max(0, Math.round(Math.random() * 2.5));
+      r.p += 1; r.gf += g1; r.ga += g2;
+      if (g1 > g2) { r.w += 1; r.pts += 3; }
+      else if (g1 === g2) { r.d += 1; r.pts += 1; }
+      else { r.l += 1; }
+    });
+  }
+  if (fixture.cupGroup === 'euro' && fixture.leg === 1) {
+    const leg2 = state.fixtures.find((f) => f.id === fixture.leg2Id || (fixture.tieId && f.tieId === fixture.tieId && f.leg === 2));
+    if (leg2) { leg2.firstLegMy = myGoals; leg2.firstLegOpp = oppGoals; }
+  }
+  addLog(state, `✈️ 【为国缺阵 · ${fixture.absentLabel}】你正在随队出征，${state.club.name} 在缺少你的情况下 ${myGoals}-${oppGoals} vs ${fixture.oppName}（不计个人出场与数据）。`);
+  return { myGoals, oppGoals };
+}
+
+export function skipClubMatchesForNatCamp(state) {
+  const camp = state?.activeNatCamp;
+  if (!camp) return [];
+  const sameCampPending = (state.fixtures || []).filter(
+    (f) => !f.played && f.isNationalMatch && getNatCampKeyForFixture(f) === camp.campKey
+  );
+  if (!sameCampPending.length) {
+    clearNatCampIfDone(state);
+    return [];
+  }
+  const latestFixDate = sameCampPending.reduce((mx, f) => (f.date > mx ? f.date : mx), camp.endDate || '');
+  if (latestFixDate && latestFixDate > camp.endDate) camp.endDate = addDays(latestFixDate, 1);
+
+  const skipped = [];
+  (state.fixtures || []).forEach((f) => {
+    if (f.played || f.isNationalMatch || f.isYouthShowcase) return;
+    if (f.date >= camp.startDate && f.date <= camp.endDate) {
+      const res = simulateClubMatchWithoutPlayer(state, f, camp.label);
+      skipped.push({ fixture: f, ...res });
+    }
+  });
+  return skipped;
+}
+
+export function enterNatCamp(state, fixture) {
+  if (!state || !fixture?.isNationalMatch) return null;
+  const campKey = getNatCampKeyForFixture(fixture);
+  const peers = (state.fixtures || []).filter(
+    (f) => !f.played && f.isNationalMatch && getNatCampKeyForFixture(f) === campKey
+  );
+  const minDt = peers.reduce((mn, f) => (f.date < mn ? f.date : mn), fixture.date);
+  const maxDt = peers.reduce((mx, f) => (f.date > mx ? f.date : mx), fixture.date);
+  const startDt = addDays(minDt, -1) < state.date ? addDays(minDt, -1) : minDt;
+  const label = fixture.cupLabel || (fixture.type || `${state.nat?.name || ''}国家队`).replace(/小组第\d+轮|第\d+轮/, '');
+  state.activeNatCamp = {
+    campKey,
+    label,
+    startDate: startDt,
+    endDate: addDays(maxDt, 1),
+    isYouth: Boolean(fixture.isYouthNatMatch),
+    isOlympic: Boolean(fixture.isOlympic),
+    isAsianGames: Boolean(fixture.isAsianGames),
+  };
+  if (!state.acceptedNatCamps) state.acceptedNatCamps = [];
+  if (campKey && !state.acceptedNatCamps.includes(campKey)) state.acceptedNatCamps.push(campKey);
+  skipClubMatchesForNatCamp(state);
+  return state.activeNatCamp;
+}
+
+export function extendNatCamp(state, newFixture) {
+  const camp = state?.activeNatCamp;
+  if (!camp || !newFixture?.isNationalMatch) return;
+  if (getNatCampKeyForFixture(newFixture) !== camp.campKey) return;
+  const needEnd = addDays(newFixture.date, 1);
+  if (needEnd > camp.endDate) camp.endDate = needEnd;
+  skipClubMatchesForNatCamp(state);
+}
+
+export function clearNatCampIfDone(state) {
+  const camp = state?.activeNatCamp;
+  if (!camp) return false;
+  const hasMore = (state.fixtures || []).some(
+    (f) => !f.played && f.isNationalMatch && getNatCampKeyForFixture(f) === camp.campKey
+  );
+  if (hasMore) return false;
+  const oldLabel = camp.label;
+  state.activeNatCamp = null;
+  addLog(state, `🛬 【${oldLabel}】征程结束！你已归队【${state.club?.name || '俱乐部'}】，恢复俱乐部赛事出战资格！`);
+  return true;
+}
+
 const OLYMPIC_OVERAGE_STARS = {
   中国: ['武磊', '颜骏凌', '张玉宁', '韦世豪', '蒋光太'],
   西班牙: ['罗德里', '卡瓦哈尔', '奥尔莫', '乌奈·西蒙'],
@@ -1120,14 +1260,79 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
     scheduleOlympicGroupStage(state, olyYear, baseDt, isOverage);
     state.lastOlympicJoinedYear = state.seasonYear;
     const host = getOlympicHostCity(olyYear);
+    const firstOly = state.fixtures.find((f) => !f.played && f.isOlympic);
+    if (firstOly) enterNatCamp(state, firstOly);
     const overageNames = state.olympicCampaign.overageSlots.map((o) => o.name).join(' / ');
     if (isOverage) {
       addHighlight(state, '超龄出征', `以 3 名超龄球员之一的身份特邀率【${state.nat.name}国奥】出征${host}奥运会（超龄三人组：${overageNames}）！`);
-      addLog(state, `🏅 获颁超龄特邀函！你占用【${state.nat.name}国奥】3 个超龄名额之一出征${host}奥运（超龄组：${overageNames}）！不锁死成年国籍。`);
+      addLog(state, `🏅 获颁超龄特邀函！你占用【${state.nat.name}国奥】3 个超龄名额之一出征${host}奥运（超龄组：${overageNames}）！集训期间撞期俱乐部比赛自动缺阵。`);
     } else {
-      addLog(state, `🏅 入选【${state.nat.name}国奥U23】出征${host}奥运男足！3 个超龄压阵队友：${overageNames}！不锁死成年国籍。`);
+      addLog(state, `🏅 入选【${state.nat.name}国奥U23】出征${host}奥运男足！3 个超龄压阵队友：${overageNames}！集训期间撞期俱乐部比赛自动缺阵。`);
     }
     return { ok: true, label: `${host}奥运男足`, isOverage, firstDate: baseDt };
+  }
+
+  if (tierId === 'asian_games') {
+    if (state.nat?.label !== '亚洲') return { ok: false, reason: '亚运会男足仅限亚洲国家/地区代表队参赛！' };
+    const isOverage = age >= 24;
+    if (age < 18) return { ok: false, reason: '需年满 18 岁方可入选亚运会男足大名单！' };
+    if (isOverage && ovr < 76 && (state.player.fame || 0) < 60 && !state.godMode) {
+      return { ok: false, reason: `亚运超龄名额仅 3 个，需 OVR≥76 或名气≥60（当前 OVR ${ovr} / 名气 ${state.player.fame || 0}）` };
+    }
+    if (state.lastAsianGamesSeason === state.seasonYear) {
+      return { ok: false, reason: '本赛季已出征过亚运会男足！' };
+    }
+    const agYear = nextYear % 4 === 2 ? nextYear : (state.seasonYear % 4 === 2 ? state.seasonYear : nextYear);
+    const host = getAsianGamesHostCity(agYear);
+    const label = `${host}亚运男足`;
+    const baseDt = addDays(state.date, 4);
+    const overageSlots = pickOverageTeammates(state, isOverage);
+    state.olympicCampaign = {
+      year: agYear,
+      host,
+      intlName: label,
+      phase: 'group',
+      isOverage,
+      isAsianGames: true,
+      overageSlots,
+      groupPts: 0, groupPlayed: 0, groupGd: 0, groupWon: 0, groupDraw: 0, groupLoss: 0,
+      beatenOpps: [],
+    };
+    const agPool = getYouthNatOppPool(state.nat, 'u23').sort(() => Math.random() - 0.5).slice(0, 3);
+    const created = agPool.map((opp, idx) => {
+      const fix = {
+        id: `fix_${agYear}_ag_grp_${idx + 1}`,
+        round: 440 + idx,
+        date: addDays(baseDt, idx * 3),
+        oppName: opp.name,
+        oppShort: opp.short,
+        oppStrength: opp.strength,
+        isHome: idx % 2 === 0,
+        type: `${label}小组第${idx + 1}轮`,
+        isKey: true,
+        cupGroup: 'olympic_group',
+        cupStage: 'group',
+        cupLabel: label,
+        tourYear: agYear,
+        isNationalMatch: true,
+        isYouthNatMatch: true,
+        isOlympic: true,
+        isAsianGames: true,
+        isOverageCallUp: isOverage,
+        youthTier: 'olympic',
+        played: false,
+        skipped: false,
+        result: null,
+      };
+      state.fixtures.push(fix);
+      return fix;
+    });
+    state.lastAsianGamesSeason = state.seasonYear;
+    state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
+    enterNatCamp(state, created[0]);
+    const overageNames = overageSlots.map((o) => o.name).join(' / ');
+    addLog(state, `🏮 入选【${state.nat.name}亚运队】出征【${label}】！超龄组：${overageNames}；集训期间撞期俱乐部赛自动缺阵代踢！`);
+    return { ok: true, label, isOverage, firstDate: baseDt };
   }
 
   const isU23 = tierId === 'u23_cup';
@@ -1176,7 +1381,9 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
   });
   state[flagKey] = state.seasonYear;
   state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
-  addLog(state, `🌍 已入选【${state.nat.name}${isU23 ? '国奥' : '国青'}】出征【${label}】！3 场小组赛已排入赛程（不锁死成年国家队代表权）。`);
+  const firstYFix = state.fixtures.find((f) => !f.played && f.cupGroup === 'youth_nat_group' && f.cupLabel === label);
+  if (firstYFix) enterNatCamp(state, firstYFix);
+  addLog(state, `🌍 已入选【${state.nat.name}${isU23 ? '国奥' : '国青'}】出征【${label}】！3 场小组赛已排入赛程（集训期间撞期俱乐部赛自动缺阵，不锁死成年国籍）。`);
   return { ok: true, label, firstDate: startDt };
 }
 
@@ -1203,7 +1410,7 @@ export function advanceYouthOrOlympicCampaign(state, fixture, myGoals, oppGoals)
       const pool = getYouthNatOppPool(state.nat, tier).filter((o) => !camp.beatenOpps.includes(o.name));
       const opp = pick(pool.length ? pool : getYouthNatOppPool(state.nat, tier));
       const dt = addDays(fixture.date > state.date ? fixture.date : state.date, 3);
-      state.fixtures.push({
+      const qfFix = {
         id: `fix_${camp.year}_${tier}_qf`,
         round: isOly ? 435 : 415,
         date: dt,
@@ -1220,17 +1427,21 @@ export function advanceYouthOrOlympicCampaign(state, fixture, myGoals, oppGoals)
         isNationalMatch: true,
         isYouthNatMatch: true,
         isOlympic: isOly,
+        isAsianGames: Boolean(camp.isAsianGames),
         isOverageCallUp: Boolean(camp.isOverage),
         youthTier: tier,
         played: false,
         skipped: false,
         result: null,
-      });
+      };
+      state.fixtures.push(qfFix);
       state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
+      extendNatCamp(state, qfFix);
       addLog(state, `🎉 【${camp.intlName}】小组出线（${camp.groupPts}分）！8 强对手：【${opp.name}】！`);
       return { event: 'group_pass', label: camp.intlName };
     }
     camp.phase = 'eliminated';
+    clearNatCampIfDone(state);
     addLog(state, `💔 【${camp.intlName}】小组赛积 ${camp.groupPts} 分遗憾止步。`);
     return { event: 'group_out', label: camp.intlName };
   }
@@ -3911,6 +4122,7 @@ export function advanceDays(state, days, opts = {}) {
   }
 
   // 每赛季中段自动刷出 1~2 个转会/租借机会 & 社媒舆论热帖
+  skipClubMatchesForNatCamp(state);
   maybeGenerateTransferOffers(state);
   if (days >= 3) maybePushSocialPost(state);
 
@@ -4538,45 +4750,52 @@ export function commitMatchResult(state, fixture, result) {
         const nextOpp = pick(pool.length ? pool : getYouthNatOppPool(state.nat, tier));
         if (fixture.cupStage === 'qf') {
           const baseRef = fixture.date > state.date ? fixture.date : state.date;
-          state.fixtures.push({
+          const nextFix = {
             id: `fix_${fixture.tourYear}_${tier}_sf`, round: isOly ? 436 : 416, date: addDays(baseRef, 3),
             oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: nextOpp.strength, isHome: false,
             type: `${label}半决赛`, isKey: true, cupGroup: fixture.cupGroup, cupStage: 'semi',
             cupLabel: label, tourYear: fixture.tourYear, isNationalMatch: true, isYouthNatMatch: true,
-            isOlympic: isOly, isOverageCallUp: Boolean(fixture.isOverageCallUp), youthTier: tier,
+            isOlympic: isOly, isAsianGames: Boolean(fixture.isAsianGames), isOverageCallUp: Boolean(fixture.isOverageCallUp), youthTier: tier,
             played: false, skipped: false, result: null,
-          });
+          };
+          state.fixtures.push(nextFix);
+          extendNatCamp(state, nextFix);
           addLog(state, `🎉 【${label}】晋级半决赛！对手：【${nextOpp.name}】！`);
         } else if (fixture.cupStage === 'semi') {
           const baseRef = fixture.date > state.date ? fixture.date : state.date;
-          state.fixtures.push({
+          const nextFix = {
             id: `fix_${fixture.tourYear}_${tier}_final`, round: isOly ? 438 : 418, date: addDays(baseRef, 3),
             oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: nextOpp.strength, isHome: true,
             type: `${label}决赛`, isKey: true, isCupFinal: true, cupGroup: fixture.cupGroup, cupStage: 'final',
             cupLabel: label, tourYear: fixture.tourYear, isNationalMatch: true, isYouthNatMatch: true,
-            isOlympic: isOly, isOverageCallUp: Boolean(fixture.isOverageCallUp), youthTier: tier,
+            isOlympic: isOly, isAsianGames: Boolean(fixture.isAsianGames), isOverageCallUp: Boolean(fixture.isOverageCallUp), youthTier: tier,
             trophyName: isOly ? `🥇 ${label}金牌` : `🏆 ${label}冠军`,
             played: false, skipped: false, result: null,
-          });
-          addLog(state, `🔥 【${label}】挺进决赛！决战【${nextOpp.name}】争夺${isOly ? '奥运金牌' : '冠军'}！`);
+          };
+          state.fixtures.push(nextFix);
+          extendNatCamp(state, nextFix);
+          addLog(state, `🔥 【${label}】挺进决赛！决战【${nextOpp.name}】争夺${isOly ? '金牌' : '冠军'}！`);
         }
         state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
       } else if (isOly && fixture.cupStage === 'semi') {
         const pool = getYouthNatOppPool(state.nat, 'olympic').filter((o) => !(camp?.beatenOpps || []).includes(o.name));
         const nextOpp = pick(pool.length ? pool : getYouthNatOppPool(state.nat, 'olympic'));
         const baseRef = fixture.date > state.date ? fixture.date : state.date;
-        state.fixtures.push({
+        const bronzeFix = {
           id: `fix_${fixture.tourYear}_olympic_bronze`, round: 437, date: addDays(baseRef, 3),
           oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: nextOpp.strength, isHome: true,
           type: `${label}铜牌战`, isKey: true, isBronzeMatch: true, cupGroup: 'olympic', cupStage: 'bronze',
           cupLabel: label, tourYear: fixture.tourYear, isNationalMatch: true, isYouthNatMatch: true,
-          isOlympic: true, isOverageCallUp: Boolean(fixture.isOverageCallUp), youthTier: 'olympic',
+          isOlympic: true, isAsianGames: Boolean(fixture.isAsianGames), isOverageCallUp: Boolean(fixture.isOverageCallUp), youthTier: 'olympic',
           played: false, skipped: false, result: null,
-        });
+        };
+        state.fixtures.push(bronzeFix);
+        extendNatCamp(state, bronzeFix);
         addLog(state, `💔 【${label}】半决赛惜败，即将迎战【${nextOpp.name}】争夺铜牌！`);
         state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
       } else if (!wonTie && !fixture.isBronzeMatch && !fixture.isCupFinal) {
         if (camp) camp.phase = 'eliminated';
+        clearNatCampIfDone(state);
         addLog(state, `💔 【${label}】止步于【${fixture.oppName}】。`);
       }
     } else if (fixture.cupGroup === 'euro_league') {
@@ -4755,6 +4974,8 @@ export function commitMatchResult(state, fixture, result) {
       }
       applyNationalMatchRankUpdate(state, fixture, myGoals, oppGoals);
     }
+    // 赛后检查该期国家队集训是否已全部结束，结束则自动归队俱乐部！
+    clearNatCampIfDone(state);
   }
 
   // 仅成年队（二队/一线队）记录仇敌俱乐部胜负恩怨 & 宿命打脸加成 & 惨案血海深仇
