@@ -5758,7 +5758,96 @@ export function buyAsset(state, id) {
   return { ok: true, item };
 }
 
-// 投资理财（支持 1× / 10× / 'half' 梭哈一半现金）
+export function ensureInvestmentMeta(state) {
+  if (!state.investments) state.investments = {};
+  if (!state.investmentMeta) state.investmentMeta = {};
+  INVESTMENTS.forEach((inv) => {
+    const held = Math.max(0, Number(state.investments[inv.id] || 0));
+    if (!state.investmentMeta[inv.id]) {
+      state.investmentMeta[inv.id] = {
+        costBasis: held,
+        legacyApprox: held > 0,
+        realized: 0,
+        lastDelta: 0,
+        lastRate: null,
+        history: [],
+        outlook: pick(['bull', 'normal', 'normal', 'bear']),
+      };
+    } else {
+      const m = state.investmentMeta[inv.id];
+      if (!Number.isFinite(Number(m.costBasis))) { m.costBasis = held; m.legacyApprox = held > 0; }
+      if (!Number.isFinite(Number(m.realized))) m.realized = 0;
+      if (!Number.isFinite(Number(m.lastDelta))) m.lastDelta = 0;
+      if (!Array.isArray(m.history)) m.history = [];
+      if (!['bull', 'normal', 'bear'].includes(m.outlook)) m.outlook = 'normal';
+    }
+  });
+  return state.investmentMeta;
+}
+
+export function getInvestmentSnapshot(state, inv) {
+  const allMeta = ensureInvestmentMeta(state);
+  const m = allMeta[inv.id];
+  const held = Math.max(0, Number(state.investments[inv.id] || 0));
+  const cost = Math.max(0, Number(m.costBasis || 0));
+  const unrealized = held - cost;
+  const roiPct = cost > 0 ? Number(((unrealized / cost) * 100).toFixed(1)) : 0;
+  const outlookLabel = m.outlook === 'bull' ? '🔥 风口高热' : m.outlook === 'bear' ? '❄️ 回调低谷' : '⚖️ 震荡盘整';
+  const outlookPill = m.outlook === 'bull' ? 'pill-gold' : m.outlook === 'bear' ? 'pill-soft' : 'pill-navy';
+
+  let signal = '持有定投';
+  let signalPill = 'pill-soft';
+  let signalTip = '维持常规配置，每年季末自动复利结算。';
+  let shouldTakeProfit = false;
+  if (held > 0 && (roiPct >= 35 || (m.lastRate !== null && m.lastRate >= 0.30))) {
+    signal = '🟢 建议止盈50%';
+    signalPill = 'pill-green';
+    signalTip = roiPct >= 35 ? `已浮盈 +${roiPct}%，建议先套现一半锁定利润！` : `上季刚大涨 +${(m.lastRate * 100).toFixed(1)}%，防回调落袋为安！`;
+    shouldTakeProfit = true;
+  } else if (held > 0 && m.lastRate !== null && m.lastRate <= -0.15 && m.outlook === 'bear') {
+    signal = '🔴 建议减仓止损';
+    signalPill = 'pill-red';
+    signalTip = `处于回调低谷且上季亏损 ${(m.lastRate * 100).toFixed(1)}%，注意控制回撤。`;
+  } else if (held > 0 && m.outlook === 'bull') {
+    signal = '🔥 顺势持有待涨';
+    signalPill = 'pill-gold';
+    signalTip = '赛道景气度高，可继续持有等待更高止盈点。';
+  } else if (held === 0 && m.outlook === 'bear') {
+    signal = '💎 低谷可抄底';
+    signalPill = 'pill-diamond';
+    signalTip = '当前估值偏低，适合分批逢低建仓。';
+  } else if (held === 0 && m.outlook === 'bull') {
+    signal = '⚠️ 谨慎追高';
+    signalPill = 'pill-gold';
+    signalTip = '风口偏热，建仓注意仓位控制。';
+  } else if (held > 0 && roiPct <= -15) {
+    signal = '⏳ 浮亏勿慌等反弹';
+    signalPill = 'pill-soft';
+    signalTip = `当前浮亏 ${roiPct}%，非高热/重亏期可耐心等待周期反转。`;
+  }
+
+  return {
+    id: inv.id,
+    held,
+    cost,
+    unrealized,
+    roiPct,
+    realized: Number(m.realized || 0),
+    lastDelta: Number(m.lastDelta || 0),
+    lastRate: m.lastRate,
+    history: [...m.history],
+    outlook: m.outlook,
+    outlookLabel,
+    outlookPill,
+    legacyApprox: Boolean(m.legacyApprox),
+    signal,
+    signalPill,
+    signalTip,
+    shouldTakeProfit,
+  };
+}
+
+// 投资理财（支持 1× / 10× / 'half' 梭哈一半现金，精准记录累计投入本金！）
 export function investMoney(state, id, mult = 1) {
   const item = INVESTMENTS.find((i) => i.id === id);
   if (!item) return { ok: false };
@@ -5767,22 +5856,53 @@ export function investMoney(state, id, mult = 1) {
     : item.minCash * Math.max(1, Number(mult) || 1);
   if (amount < item.minCash) return { ok: false, reason: `存款不足起投额 ${formatMoney(item.minCash)}` };
   if (state.player.cash < amount) return { ok: false, reason: `存款不足 ${formatMoney(amount)}` };
+  const meta = ensureInvestmentMeta(state)[id];
   state.player.cash -= amount;
   state.investments[id] = (state.investments[id] || 0) + amount;
-  addLog(state, `向【${item.name}】追加投资 ${formatMoney(amount)}。`);
-  return { ok: true, item, amount };
+  meta.costBasis = Math.max(0, (meta.costBasis || 0) + amount);
+  meta.legacyApprox = false;
+  addLog(state, `向【${item.name}】追加投资 ${formatMoney(amount)}（当前总本金 ${formatMoney(meta.costBasis)}）。`);
+  return { ok: true, item, amount, costBasis: meta.costBasis };
 }
 
-// 理财套现（frac = 0.5 / 1）
+// 理财套现（frac = 0.5 / 1，按比例扣减本金并精确结算已落袋盈亏！）
 export function redeemInvestment(state, id, frac = 1) {
   const item = INVESTMENTS.find((i) => i.id === id);
   const held = state.investments?.[id] || 0;
   if (!item || held <= 0) return { ok: false, reason: '当前无持仓可套现' };
-  const take = frac >= 1 ? held : Math.max(1, Math.round(held * frac));
+  const meta = ensureInvestmentMeta(state)[id];
+  const ratio = frac >= 1 ? 1 : Math.min(1, Math.max(0.01, frac));
+  const take = ratio >= 1 ? held : Math.max(1, Math.round(held * ratio));
+  const costPart = ratio >= 1 ? (meta.costBasis || 0) : Math.round((meta.costBasis || 0) * (take / Math.max(1, held)));
+  const profit = take - costPart;
   state.investments[id] = Math.max(0, held - take);
+  meta.costBasis = state.investments[id] <= 0 ? 0 : Math.max(0, (meta.costBasis || 0) - costPart);
+  if (state.investments[id] <= 0) meta.legacyApprox = false;
+  meta.realized = (meta.realized || 0) + profit;
   state.player.cash += take;
-  addLog(state, `从【${item.name}】套现 ${formatMoney(take)} 到现金账户。`);
-  return { ok: true, item, amount: take };
+  addLog(state, `从【${item.name}】套现 ${formatMoney(take)}（本笔${profit >= 0 ? '净赚' : '亏损'} ${formatMoney(Math.abs(profit))}，累计已落袋 ${meta.realized >= 0 ? '+' : '-'}${formatMoney(Math.abs(meta.realized))}）。`);
+  return { ok: true, item, amount: take, profit, realized: meta.realized };
+}
+
+// 一键止盈全部浮盈 ≥ 20% 的持仓（卖出一半锁定利润！）
+export function takeAllProfitInvestments(state, minRoiPct = 20, frac = 0.5) {
+  ensureInvestmentMeta(state);
+  const hits = [];
+  let totalCash = 0;
+  let totalProfit = 0;
+  INVESTMENTS.forEach((inv) => {
+    const snap = getInvestmentSnapshot(state, inv);
+    if (snap.held > 0 && snap.roiPct >= minRoiPct) {
+      const r = redeemInvestment(state, inv.id, frac);
+      if (r.ok) {
+        hits.push({ name: inv.name, amount: r.amount, profit: r.profit });
+        totalCash += r.amount;
+        totalProfit += r.profit;
+      }
+    }
+  });
+  if (!hits.length) return { ok: false, reason: `当前暂无浮盈 ≥ ${minRoiPct}% 的持仓` };
+  return { ok: true, count: hits.length, totalCash, totalProfit, hits };
 }
 
 // ==================== 巨星商业帝国 & 自营俱乐部系统 ====================
@@ -7518,14 +7638,30 @@ export function finalizeSeason(state) {
     passiveIncome += myDiv;
     addLog(state, `🏟️ 私人俱乐部【${ownedClub.name}】年度结算：${ownedClub.lastSummary}`);
   }
+  const allInvMeta = ensureInvestmentMeta(state);
   let invProfit = 0;
-  Object.entries(state.investments).forEach(([iid, amt]) => {
-    const inv = INVESTMENTS.find((x) => x.id === iid);
-    if (!inv || !amt) return;
-    const rate = inv.returnRange[0] + Math.random() * (inv.returnRange[1] - inv.returnRange[0]);
-    const delta = Math.round(amt * rate);
-    state.investments[iid] = Math.max(0, amt + delta);
-    invProfit += delta;
+  INVESTMENTS.forEach((inv) => {
+    const m = allInvMeta[inv.id];
+    const amt = Number(state.investments[inv.id] || 0);
+    const [lo, hi] = inv.returnRange;
+    const bias = m.outlook === 'bull' ? 0.05 : m.outlook === 'bear' ? -0.04 : 0;
+    const rate = clamp(lo + Math.random() * (hi - lo) + bias, lo - 0.06, hi + 0.08);
+    m.lastRate = Number(rate.toFixed(4));
+    m.history.push(m.lastRate);
+    if (m.history.length > 6) m.history.shift();
+    if (amt > 0) {
+      const delta = Math.round(amt * rate);
+      m.lastDelta = delta;
+      state.investments[inv.id] = Math.max(0, amt + delta);
+      invProfit += delta;
+    } else {
+      m.lastDelta = 0;
+    }
+    // 真实周期轮动：高热后容易降温回调，低谷后有机会反转走牛！
+    const roll = Math.random();
+    if (m.outlook === 'bull') m.outlook = roll < 0.42 ? 'normal' : roll < 0.68 ? 'bear' : 'bull';
+    else if (m.outlook === 'bear') m.outlook = roll < 0.42 ? 'normal' : roll < 0.72 ? 'bull' : 'bear';
+    else m.outlook = roll < 0.28 ? 'bull' : roll < 0.56 ? 'bear' : 'normal';
   });
   // 理财收益自动复利留在持仓内（不再重复发双份现金！），现金仅接收代言/资产/俱乐部年度分红
   state.player.cash = Math.max(0, state.player.cash + passiveIncome);

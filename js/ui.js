@@ -29,6 +29,7 @@ import {
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates,
   ensureChildTalentMeta,
   getPregnancyInfo,
+  getInvestmentSnapshot,
 } from './engine.js';
 import { TACTICS } from './match.js';
 import { PRESS_QUOTES, isSeniorSquad, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy } from './engine.js';
@@ -2368,31 +2369,69 @@ export function renderProfileTab(state) {
       </div>
       <div class="card">
         <div class="card-head"><span class="badge-navy">投资理财（8 大赛道）</span><span class="pill pill-gold tabular">现金 ${formatMoney(p.cash)}</span></div>
-        <p class="muted mb-6">每年赛季结算时按风险区间<strong>自动复利计入持仓</strong>（不再重复发双份现金），可随时一键大额追加或套现！</p>
-        <button class="btn btn-sm btn-ghost mb-8" data-action="goto-profile-sub" data-sub="endorse" type="button">💰 想快点赚大钱？去「代言 & 商机大厅」接单签约 ▶</button>
-        <div class="stat-list">
-          ${INVESTMENTS.map((inv) => {
-            const held = state.investments[inv.id] || 0;
-            const halfCash = Math.floor(p.cash / 2);
-            return `
-              <div class="skill-card unlocked">
-                <div class="skill-head"><div class="skill-title">📈 ${esc(inv.name)}</div><span class="pill pill-soft">${inv.risk}</span></div>
-                <div class="skill-desc">${esc(inv.desc)}<br/>已持有：<strong class="tabular">${formatMoney(held)}</strong> · 起投 ${formatMoney(inv.minCash)}</div>
-                <div class="btn-row mt-6" style="flex-wrap:wrap">
-                  <button class="btn btn-sm btn-orange" data-action="invest-money" data-id="${inv.id}" data-mult="1" ${p.cash < inv.minCash ? 'disabled' : ''}>+${formatMoney(inv.minCash)}</button>
-                  <button class="btn btn-sm btn-orange" data-action="invest-money" data-id="${inv.id}" data-mult="10" ${p.cash < inv.minCash * 10 ? 'disabled' : ''}>×10 (${formatMoney(inv.minCash * 10)})</button>
-                  <button class="btn btn-sm btn-ghost" data-action="invest-money" data-id="${inv.id}" data-mult="half" ${halfCash < inv.minCash ? 'disabled' : ''}>投半数现金</button>
-                </div>
-                ${held > 0 ? `
-                  <div class="btn-row mt-6">
-                    <button class="btn btn-sm btn-ghost" data-action="redeem-money" data-id="${inv.id}" data-frac="0.5">套现50%</button>
-                    <button class="btn btn-sm btn-ghost" data-action="redeem-money" data-id="${inv.id}" data-frac="1">全额套现</button>
+        ${(() => {
+          const snaps = INVESTMENTS.map((inv) => ({ inv, sn: getInvestmentSnapshot(state, inv) }));
+          const sumHeld = snaps.reduce((s, x) => s + x.sn.held, 0);
+          const sumCost = snaps.reduce((s, x) => s + x.sn.cost, 0);
+          const sumUnreal = sumHeld - sumCost;
+          const sumRoi = sumCost > 0 ? ((sumUnreal / sumCost) * 100).toFixed(1) : '0.0';
+          const sumRealized = snaps.reduce((s, x) => s + x.sn.realized, 0);
+          const profitReadyCount = snaps.filter((x) => x.sn.held > 0 && x.sn.roiPct >= 20).length;
+          return `
+            <div style="padding:8px 10px;border-radius:8px;background:rgba(16,32,48,.05);margin-bottom:8px">
+              <div class="kv-row"><span class="kv-label">📊 组合市值 / 投入本金</span><span class="kv-val tabular">${formatMoney(sumHeld)} / ${formatMoney(sumCost)}</span></div>
+              <div class="kv-row"><span class="kv-label">💰 当前总浮盈亏</span><span class="kv-val tabular" style="color:${sumUnreal >= 0 ? '#15803d' : '#dc2626'}">${sumUnreal >= 0 ? '+' : '-'}${formatMoney(Math.abs(sumUnreal))}（${sumUnreal >= 0 ? '+' : ''}${sumRoi}%）</span></div>
+              <div class="kv-row"><span class="kv-label">🏦 累计已落袋盈亏</span><span class="kv-val tabular" style="color:${sumRealized >= 0 ? '#15803d' : '#dc2626'}">${sumRealized >= 0 ? '+' : '-'}${formatMoney(Math.abs(sumRealized))}</span></div>
+              ${profitReadyCount > 0 ? `<button class="btn btn-sm btn-orange mt-6 btn-full" data-action="invest-take-all-profit" type="button">🎯 一键止盈全部浮盈≥20%赛道（先卖50%锁利 · ${profitReadyCount} 项）</button>` : ''}
+            </div>
+            <p class="small muted mb-6">每年赛季结算时按风向与收益区间<strong>自动复利计入持仓</strong>。看准 <strong>🟢 建议止盈50%</strong> 落袋为安，<strong>💎 低谷可抄底</strong> 逢低布局！</p>
+            <button class="btn btn-sm btn-ghost mb-8" data-action="goto-profile-sub" data-sub="endorse" type="button">💰 想快点赚大钱？去「代言 & 商机大厅」接单签约 ▶</button>
+            <div class="stat-list">
+              ${snaps.map(({ inv, sn }) => {
+                const halfCash = Math.floor(p.cash / 2);
+                const estHalfProfit = sn.held > 0 ? Math.round((sn.held * 0.5) - (sn.cost * 0.5)) : 0;
+                const bars = sn.history.length ? sn.history.map((r) => {
+                  const pct = Math.max(8, Math.min(100, Math.round(Math.abs(r) * 180)));
+                  const col = r >= 0 ? '#16a34a' : '#dc2626';
+                  return `<span title="${r >= 0 ? '+' : ''}${(r * 100).toFixed(1)}%" style="display:inline-block;width:12px;height:${Math.round(pct * 0.24) + 4}px;background:${col};border-radius:2px;margin-right:2px;vertical-align:bottom"></span>`;
+                }).join('') : '<span class="small muted">暂无历史季线</span>';
+                return `
+                  <div class="skill-card unlocked">
+                    <div class="skill-head" style="flex-wrap:wrap;gap:4px">
+                      <div class="skill-title">📈 ${esc(inv.name)}</div>
+                      <div style="display:flex;gap:4px;flex-wrap:wrap">
+                        <span class="pill ${sn.outlookPill}" style="font-size:10px">${sn.outlookLabel}</span>
+                        <span class="pill ${sn.signalPill}" style="font-size:10px">${sn.signal}</span>
+                      </div>
+                    </div>
+                    <div class="small muted mt-4">${esc(inv.desc)}（${inv.risk} · 年化 ${Math.round(inv.returnRange[0] * 100)}% ~ +${Math.round(inv.returnRange[1] * 100)}%）</div>
+                    <div class="kv-row mt-6"><span class="kv-label">市值 / 投入本金</span><span class="kv-val tabular"><strong>${formatMoney(sn.held)}</strong> / ${formatMoney(sn.cost)}${sn.legacyApprox ? '*' : ''}</span></div>
+                    ${sn.held > 0 ? `
+                      <div class="kv-row"><span class="kv-label">当前浮动盈亏</span><span class="kv-val tabular" style="color:${sn.unrealized >= 0 ? '#15803d' : '#dc2626'}">${sn.unrealized >= 0 ? '盈利 +' : '亏损 -'}${formatMoney(Math.abs(sn.unrealized))}（${sn.unrealized >= 0 ? '+' : ''}${sn.roiPct}%）</span></div>
+                    ` : ''}
+                    <div class="kv-row"><span class="kv-label">上季涨跌 / 累计落袋</span><span class="kv-val tabular">${sn.lastRate !== null ? `<span style="color:${sn.lastRate >= 0 ? '#15803d' : '#dc2626'}">${sn.lastRate >= 0 ? '+' : ''}${(sn.lastRate * 100).toFixed(1)}%</span>` : '首季待结'} · <span style="color:${sn.realized >= 0 ? '#15803d' : '#dc2626'}">${sn.realized >= 0 ? '+' : '-'}${formatMoney(Math.abs(sn.realized))}</span></span></div>
+                    <div class="flex-between mt-4" style="align-items:flex-end">
+                      <div class="small muted">近 6 季走势：${bars}</div>
+                      <span class="small muted">${esc(sn.signalTip)}</span>
+                    </div>
+                    <div class="btn-row mt-6" style="flex-wrap:wrap">
+                      <button class="btn btn-sm btn-orange" data-action="invest-money" data-id="${inv.id}" data-mult="1" ${p.cash < inv.minCash ? 'disabled' : ''}>+${formatMoney(inv.minCash)}</button>
+                      <button class="btn btn-sm btn-orange" data-action="invest-money" data-id="${inv.id}" data-mult="10" ${p.cash < inv.minCash * 10 ? 'disabled' : ''}>×10 (${formatMoney(inv.minCash * 10)})</button>
+                      <button class="btn btn-sm btn-ghost" data-action="invest-money" data-id="${inv.id}" data-mult="half" ${halfCash < inv.minCash ? 'disabled' : ''}>投半数现金</button>
+                    </div>
+                    ${sn.held > 0 ? `
+                      <div class="btn-row mt-6" style="flex-wrap:wrap">
+                        <button class="btn btn-sm ${sn.shouldTakeProfit ? 'btn-orange' : 'btn-ghost'}" data-action="redeem-money" data-id="${inv.id}" data-frac="0.5">卖50%（${estHalfProfit >= 0 ? '赚' : '亏'}${formatMoney(Math.abs(estHalfProfit))}）</button>
+                        <button class="btn btn-sm btn-ghost" data-action="redeem-money" data-id="${inv.id}" data-frac="1">清仓（${sn.unrealized >= 0 ? '赚' : '亏'}${formatMoney(Math.abs(sn.unrealized))}）</button>
+                      </div>
+                    ` : ''}
                   </div>
-                ` : ''}
-              </div>
-            `;
-          }).join('')}
-        </div>
+                `;
+              }).join('')}
+            </div>
+            ${snaps.some((x) => x.sn.legacyApprox) ? `<div class="small muted mt-6">* 旧存档历史投入本金未记录，暂以当前持仓作基准，自本季起精确追踪盈亏。</div>` : ''}
+          `;
+        })()}
       </div>
     `;
   }

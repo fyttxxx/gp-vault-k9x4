@@ -8,7 +8,7 @@ import {
   switchMainPosition, toggleSecondaryPosition, getNextFixture, advanceDays, commitMatchResult,
   quickSimulateMatch, resolveCareerEvent, acceptTransferOffer, cancelPendingTransfer, getTransferWindowStatus,
   negotiateRenewal, investNationalFootball, signEndorsement, buyAsset,
-  investMoney, redeemInvestment, upgradeEmpire, buyProService, actOwnedClub,
+  investMoney, redeemInvestment, takeAllProfitInvestments, upgradeEmpire, buyProService, actOwnedClub,
   doCommercialGig, buyOwnedClubPlayer, sellOwnedClubPlayer, ensureEmpireState,
   recruitOwnedClubPartner, buyBackOwnedClubShare,
   toggleOwnedClubPlayerLock, toggleOwnedClubAutoTransfers,
@@ -1447,7 +1447,19 @@ function handleAction(action, target) {
     const res = redeemInvestment(state, target.dataset.id, frac);
     if (res.ok) {
       SFX.upgrade();
-      toast(`已从【${res.item.name}】套现 ${formatMoney(res.amount)}`, 'gold');
+      toast(`已从【${res.item.name}】套现 ${formatMoney(res.amount)}（本笔${res.profit >= 0 ? '盈利 +' : '亏损 -'}${formatMoney(Math.abs(res.profit))}）`, res.profit >= 0 ? 'gold' : 'bad');
+      persist();
+      render();
+    } else {
+      toast(res.reason, 'bad');
+    }
+    return;
+  }
+  if (action === 'invest-take-all-profit') {
+    const res = takeAllProfitInvestments(state, 20, 0.5);
+    if (res.ok) {
+      SFX.ssr();
+      toast(`🎯 一键止盈 ${res.count} 个赛道，回笼现金 ${formatMoney(res.totalCash)}（净赚 +${formatMoney(res.totalProfit)}）！`, 'gold');
       persist();
       render();
     } else {
