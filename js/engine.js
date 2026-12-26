@@ -253,14 +253,27 @@ export function buildPlayerGoals(state) {
       });
     }
   }
-  const gTarget = ss.goals < 10 ? 10 : ss.goals < 20 ? 20 : ss.goals < 30 ? 30 : Math.ceil((ss.goals + 1) / 10) * 10;
-  goals.push({
-    label: `本季 ${gTarget} 球冲刺`,
-    cur: ss.goals,
-    target: gTarget,
-    text: `${ss.goals}/${gTarget} 球`,
-    pct: clamp(Math.round((ss.goals / gTarget) * 100), 2, 100),
-  });
+  const isGk = p.position === 'GK';
+  if (isGk) {
+    const csNow = ss.cleanSheets || 0;
+    const csTarget = csNow < 5 ? 5 : csNow < 10 ? 10 : csNow < 15 ? 15 : csNow < 20 ? 20 : Math.ceil((csNow + 1) / 5) * 5;
+    goals.push({
+      label: `本季 ${csTarget} 场零封冲刺`,
+      cur: csNow,
+      target: csTarget,
+      text: `${csNow}/${csTarget} 零封`,
+      pct: clamp(Math.round((csNow / csTarget) * 100), 2, 100),
+    });
+  } else {
+    const gTarget = ss.goals < 10 ? 10 : ss.goals < 20 ? 20 : ss.goals < 30 ? 30 : Math.ceil((ss.goals + 1) / 10) * 10;
+    goals.push({
+      label: `本季 ${gTarget} 球冲刺`,
+      cur: ss.goals,
+      target: gTarget,
+      text: `${ss.goals}/${gTarget} 球`,
+      pct: clamp(Math.round((ss.goals / gTarget) * 100), 2, 100),
+    });
+  }
   const hs = state.hotStreak || 0;
   goals.push({
     label: hs >= 3 ? '🌋 延续封神连场纪录' : '🔥 冲击 3 场封神脚感',
@@ -273,9 +286,29 @@ export function buildPlayerGoals(state) {
 }
 
 export function getPlayerGoldenBootRace(state) {
-  const ss = state.seasonStats || { apps: 0, goals: 0 };
+  const ss = state.seasonStats || { apps: 0, goals: 0, cleanSheets: 0 };
   const lg = String(state.club?.league || '');
   const apps = Math.max(1, ss.apps || 1);
+  if (state.player?.position === 'GK') {
+    const gkRivalsMap = {
+      西甲: [['库尔图瓦', '皇马', 0.44], ['奥布拉克', '马竞', 0.46], ['特尔施特根', '巴萨', 0.42], ['乌奈·西蒙', '毕巴', 0.36]],
+      英超: [['拉亚', '阿森纳', 0.45], ['阿利松', '利物浦', 0.42], ['埃德森', '曼城', 0.40], ['大马丁', '维拉', 0.34]],
+      德甲: [['诺伊尔', '拜仁', 0.44], ['科贝尔', '多特', 0.36], ['赫拉德茨基', '药厂', 0.38], ['古拉奇', '莱比锡', 0.34]],
+      意甲: [['索默', '国米', 0.48], ['迈尼昂', '米兰', 0.40], ['梅雷特', '那不勒斯', 0.42], ['迪格雷戈里奥', '尤文', 0.44]],
+      法甲: [['多纳鲁马', '巴黎', 0.42], ['舍瓦利耶', '里尔', 0.38], ['鲁利', '马赛', 0.32], ['布尔卡', '尼斯', 0.36]],
+      中超: [['颜骏凌', '海港', 0.42], ['王大雷', '泰山', 0.38], ['侯森', '国安', 0.34], ['刘殿座', '三镇', 0.34]],
+    };
+    const key = Object.keys(gkRivalsMap).find((k) => lg.includes(k));
+    const rivals = (gkRivalsMap[key] || gkRivalsMap['西甲']).filter(([n]) => n !== state.player.name);
+    const rows = [
+      { name: state.player.name, club: state.club.shortName || state.club.name, goals: ss.cleanSheets || 0, cleanSheets: ss.cleanSheets || 0, isGlove: true, isMe: true },
+      ...rivals.map(([name, club, rate], idx) => {
+        const cs = Math.max(0, Math.round(apps * rate + Math.sin((state.seasonYear || 2026) * 3 + idx * 7) * 1.1));
+        return { name, club, goals: cs, cleanSheets: cs, isGlove: true, isMe: false };
+      }),
+    ];
+    return rows.sort((a, b) => b.cleanSheets - a.cleanSheets || Number(b.isMe) - Number(a.isMe));
+  }
   const rivalsMap = {
     西甲: [['姆巴佩', '皇马', 0.86], ['莱万多夫斯基', '巴萨', 0.78], ['维尼修斯', '皇马', 0.58], ['格列兹曼', '马竞', 0.52]],
     英超: [['哈兰德', '曼城', 0.92], ['萨拉赫', '利物浦', 0.74], ['伊萨克', '纽卡', 0.62], ['帕尔默', '切尔西', 0.58]],
@@ -6949,7 +6982,7 @@ export function classifyHonorCategory(honor) {
   }
   const title = String(honor.title || '').trim();
   const club = String(honor.club || '').trim();
-  if (/金球奖|世界足球先生|足球先生|金靴|助攻王|最佳球员|MVP|金童奖|科帕奖|雅辛奖|普斯卡什|最佳阵容|南美最佳|FIFPro/i.test(title)) {
+  if (/金球奖|世界足球先生|足球先生|金靴|金手套|助攻王|最佳球员|MVP|金童奖|科帕奖|雅辛奖|普斯卡什|最佳阵容|南美最佳|FIFPro/i.test(title)) {
     return 'personal';
   }
   if (/世界杯|欧洲杯|美洲杯|亚洲杯|非洲杯|欧国联|联合会杯|奥运|亚运|世青赛|亚青赛|欧青赛|土伦杯|国奥|国青|国家队/.test(title) || /(国家队|国奥|国青)$/.test(club)) {
@@ -7859,9 +7892,9 @@ export function finalizeSeason(state) {
   const wonUcl = state.honors.some((h) => isThisSeasonHonor(h) && /欧冠.*冠军/.test(h.title));
   const wonWc = state.honors.some((h) => isThisSeasonHonor(h) && /(世界杯|欧洲杯|美洲杯|亚洲杯)冠军/.test(h.title));
 
-  // 计算年度金球竞争力评分（对比姆巴佩、哈兰德、维尼修斯、贝林厄姆、亚马尔、罗德里）
+  // 计算年度金球竞争力评分（对比姆巴佩、哈兰德、维尼修斯、贝林厄姆、亚马尔、罗德里；门将计入零封权重！）
   const bdorScore = Math.round(
-    ss.goals * 2.1 + ss.assists * 1.6 + (avgRating - 6.0) * 18 +
+    ss.goals * 2.1 + ss.assists * 1.6 + (state.player.position === 'GK' ? (ss.cleanSheets || 0) * 3.8 : 0) + (avgRating - 6.0) * 18 +
     (state.club.tier === 4 ? 22 : state.club.tier === 3 ? 10 : -20) +
     (myRank === 1 ? 14 : 0) + (wonUcl ? 24 : 0) + (wonWc ? 28 : 0) + (ovrNow - 70) * 0.9
   );
@@ -7904,6 +7937,9 @@ export function finalizeSeason(state) {
   if (state.player.age <= 21 && avgRating >= 7.4 && ss.apps >= 10) {
     grantAward('✨ 金童奖 (Golden Boy)', clubRegion === '欧洲' && state.club.tier >= 3);
     if (clubRegion === '欧洲' && state.club.tier >= 3) grantAward('🏆 科帕奖 (Kopa Trophy)', false);
+  }
+  if (state.player.position === 'GK' && ss.cleanSheets >= 8) {
+    grantAward('🧤 联赛金手套奖', false);
   }
   if (state.player.position === 'GK' && ss.cleanSheets >= 10 && avgRating >= 7.4) {
     grantAward('🧤 雅辛奖 (最佳门将)', true);

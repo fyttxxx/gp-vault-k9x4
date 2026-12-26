@@ -451,14 +451,18 @@ export function renderAttrTab(state) {
     </div>
 
     ${(() => {
+      const isGk = p.position === 'GK';
       const goals = buildPlayerGoals(state);
       const boot = getPlayerGoldenBootRace(state);
       const myRank = boot.findIndex((r) => r.isMe) + 1;
+      const raceTitle = isGk ? '金手套榜' : '金靴榜';
+      const raceIcon = isGk ? '🧤 金手套竞逐（零封）' : '👟 金靴竞逐';
+      const raceUnit = isGk ? '零封' : '球';
       return `
         <div class="card">
           <div class="card-head">
             <span class="badge-navy">🎯 当前冲刺目标</span>
-            <span class="pill pill-gold tabular">金靴榜第 ${myRank}</span>
+            <span class="pill pill-gold tabular">${raceTitle}第 ${myRank}</span>
           </div>
           <div class="goals-strip compact">
             ${goals.map((g) => `
@@ -470,7 +474,7 @@ export function renderAttrTab(state) {
             `).join('')}
           </div>
           <div class="small muted mt-6">
-            👟 金靴竞逐：${boot.slice(0, 4).map((r, i) => `${r.isMe ? `<strong style="color:var(--accent)">#${i + 1} ${esc(r.name)}(${r.goals}球)</strong>` : `#${i + 1} ${esc(r.name)}(${r.goals})`}`).join(' · ')}
+            ${raceIcon}：${boot.slice(0, 4).map((r, i) => `${r.isMe ? `<strong style="color:var(--accent)">#${i + 1} ${esc(r.name)}(${r.goals}${raceUnit})</strong>` : `#${i + 1} ${esc(r.name)}(${r.goals})`}`).join(' · ')}
           </div>
         </div>
       `;
@@ -3065,16 +3069,16 @@ export function renderProfileTab(state) {
       const raw = String(h.title || '').trim();
       const norm = raw.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || raw;
       const iconMatch = raw.match(/^([\p{Extended_Pictographic}\uFE0F\u200D]+)/u);
-      const fallbackIcon = /金靴/.test(norm) ? '👟'
+      const fallbackIcon = /金手套|雅辛/.test(norm) ? '🧤'
+        : /金靴/.test(norm) ? '👟'
         : /助攻王/.test(norm) ? '🎯'
           : /MVP|最佳球员/.test(norm) ? '⭐'
             : /金球/.test(norm) ? '🏆'
               : /足球先生/.test(norm) ? '🌍'
-                : /雅辛/.test(norm) ? '🧤'
-                  : /金童|科帕/.test(norm) ? '✨'
-                    : /普斯卡什/.test(norm) ? '⚡'
-                      : /最佳阵容/.test(norm) ? '🌐'
-                        : '🏆';
+                : /金童|科帕/.test(norm) ? '✨'
+                  : /普斯卡什/.test(norm) ? '⚡'
+                    : /最佳阵容/.test(norm) ? '🌐'
+                      : '🏆';
       const icon = iconMatch ? iconMatch[1] : fallbackIcon;
       if (!map.has(norm)) {
         map.set(norm, { title: norm, icon, count: 0, latestYear: h.year || 0, byClub: new Map() });

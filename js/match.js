@@ -157,7 +157,9 @@ function buildSuddenEvent(state, session, minute) {
   let pool = [];
 
   if (isGk) {
-    pool = ['gk_penalty', 'gk_onevone', 'foul_provoke'];
+    pool = isClutch
+      ? ['gk_clutch_save', 'gk_penalty', 'gk_corner_aerial']
+      : ['gk_penalty', 'gk_onevone', 'gk_longshot', 'gk_corner_aerial', 'gk_sweeper_pass'];
   } else if (isClutch) {
     pool = ['clutch_winner', 'freekick_danger', 'penalty_drama'];
   } else if (isDefender) {
@@ -271,6 +273,64 @@ function buildSuddenEvent(state, session, minute) {
       tag: '🔴 补时绝杀时刻',
       title: '全场的呼吸停住了——最后一次进攻！',
       desc: `第四官员刚刚举起补时牌，双方体能濒临极限。皮球弹到你脚前，这是决定命运的一秒！`,
+      choices,
+    };
+  }
+
+  if (isGk && (pickType === 'gk_longshot' || pickType === 'gk_corner_aerial' || pickType === 'gk_sweeper_pass' || pickType === 'gk_clutch_save')) {
+    if (pickType === 'gk_longshot') {
+      const choices = attachSkills(state, session, ['defense'], [
+        { id: 'gk_tip_over', label: '飞身单掌将球托出横梁！', sub: '依赖扑救 · 神扑上十佳球，评分大涨', stat: 'gkDiving', chance: calcChance(state, session, 'gkDiving', 3), kind: 'save', highlightText: '飞身单掌将世界波远射托出横梁！' },
+        { id: 'gk_parry_wide', label: '横移侧扑稳稳抱住/拨出底线', sub: '依赖手型与反应 · 稳健零脱手', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 6), kind: 'save', highlightText: '稳健侧扑没收对手禁区外重炮' },
+        { id: 'gk_wall_cmd', label: '高声指挥后卫封堵射门角度', sub: '依赖站位 · 稳压丢球概率', stat: 'gkPositioning', chance: calcChance(state, session, 'gkPositioning', 9), kind: 'safe', highlightText: '精准指挥防线逼偏对手远射' },
+      ]);
+      return {
+        minute,
+        tag: `${heroPrefix}🚀 死角远射考验`,
+        title: `${opp}前锋禁区外兜出一记理论死角世界波！`,
+        desc: `皮球绕过人墙直挂球门右上角，全场球迷惊呼出声——全看你的飞身极限扑救！`,
+        choices,
+      };
+    }
+    if (pickType === 'gk_corner_aerial') {
+      const choices = attachSkills(state, session, ['defense'], [
+        { id: 'gk_claim', label: '霸气高空跃起稳稳摘球！', sub: '依赖手型 · 彻底瓦解角球威胁', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 5), kind: 'save', highlightText: '力压群雄稳稳摘下致命角球！' },
+        { id: 'gk_punch', label: '果断出击双拳击远解围！', sub: '依赖出击 · 保护小禁区统治力', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', 7), kind: 'save', highlightText: '霸气双拳出击击飞禁区高空球' },
+        { id: 'gk_org_box', label: '死守门线紧盯后点头球包抄', sub: '依赖站位与反应 · 化解近距离抢点', stat: 'gkReflexes', chance: calcChance(state, session, 'gkReflexes', 4), kind: 'save', highlightText: '门线上反应神速封堵近距离头球！' },
+      ]);
+      return {
+        minute,
+        tag: `${heroPrefix}🧤 禁区高空混战`,
+        title: `${opp}角球吊入小禁区，三名壮汉包夹门前！`,
+        desc: `对手身高马大直奔球门而来，小禁区里人挤人——出击摘球还是守在门线极限反应？`,
+        choices,
+      };
+    }
+    if (pickType === 'gk_sweeper_pass') {
+      const choices = attachSkills(state, session, ['longpass', 'pass'], [
+        { id: 'gk_long_assist', label: buddy ? `大脚长传精准制导找【${buddy.name}】！` : '60 米手抛/大脚直塞打穿身后！', sub: buddy ? '死党反击默契加成！门将直接刷助攻！' : '诺伊尔式发动闪击，有机会刷助攻！', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', buddy ? 10 : 4), kind: 'assist', highlightText: buddy ? `60米神级手抛/大脚精准连线【${buddy.name}】单刀破门！` : '门将精确长传直接助攻队友单刀破门！' },
+        { id: 'gk_quick_roll', label: '快速手抛球发动边路快攻', sub: '依赖手型与长传 · 稳健策动反击', stat: 'longPass', chance: calcChance(state, session, 'longPass', 9), kind: 'assist', highlightText: '快发手抛球撕开对手尚未落位的防线' },
+        { id: 'gk_safe_build', label: '冷静短传中卫化解高位逼抢', sub: '依赖冷静 · 绝不后场玩火', stat: 'composure', chance: calcChance(state, session, 'composure', 14), kind: 'safe', highlightText: '门前冷静脚下摆脱化解逼抢' },
+      ]);
+      return {
+        minute,
+        tag: `${heroPrefix}⚡ 门将反击发起`,
+        title: `稳稳抱住来球！${opp}阵型大幅压上空虚！`,
+        desc: `你抬头看到前场队友正在疯狂举手反越位——一脚精准长传，就能制造绝杀单刀！`,
+        choices,
+      };
+    }
+    // gk_clutch_save
+    const choices = attachSkills(state, session, ['defense'], [
+      { id: 'gk_double_save', label: '极限二连扑封死近门柱！', sub: '依赖反应与扑救 · 扑出直接封神MVP！', stat: 'gkReflexes', chance: calcChance(state, session, 'gkReflexes', -2), kind: 'save', highlightText: '读秒神级二连扑力保球门不失，全场高呼MVP！' },
+      { id: 'gk_full_stretch', label: '舍身鱼跃封堵必进推射！', sub: '依赖扑救 · 拯救全队最后一道防线', stat: 'gkDiving', chance: calcChance(state, session, 'gkDiving', 1), kind: 'save', highlightText: '补时鱼跃绝杀级神扑锁死胜局！' },
+      { id: 'gk_rush_smother', label: '弃门狂奔倒地扑脚下球！', sub: '依赖出击与手型 · 抢在起脚前没收', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', 4), kind: 'save', highlightText: '补时果断出击虎口夺食保住零封！' },
+    ]);
+    return {
+      minute,
+      tag: '🚨 补时绝境神扑',
+      title: `读秒阶段！${opp}乱战捅射直奔空门！`,
+      desc: `全场比赛最后一次攻势，后卫已经被晃倒！整个球场屏住呼吸，就看你能不能扑出这记必进球！`,
       choices,
     };
   }
@@ -560,8 +620,9 @@ export function stepMatchToNextEvent(state, session) {
       };
       return session;
     }
-    // 🤫 隐藏彩蛋：大比分领先 ≥ 3 球时触发「战车不松油门 / 不懂收手惨案模式」！
-    if (session.myGoals - session.oppGoals >= 3 && !session.usedNoMercyEvent && (isGermanNoMercyEligible(state) || session.allOutRival)) {
+    // 🤫 隐藏彩蛋：大比分领先 ≥ 3 球时触发「战车不松油门」（门将不强行触发前锋射门彩蛋）
+    const isGkSession = state.player.position === 'GK';
+    if (!isGkSession && session.myGoals - session.oppGoals >= 3 && !session.usedNoMercyEvent && (isGermanNoMercyEligible(state) || session.allOutRival)) {
       session.usedNoMercyEvent = true;
       session.activeEvent = {
         minute: targetMin,
@@ -603,40 +664,53 @@ export function stepMatchToNextEvent(state, session) {
       return session;
     }
 
-    // 如果是死敌战且对手刚好有宿命仇敌，有机会直接触发「仇敌正面对决」特殊剧情！
+    // 如果是死敌战且对手刚好有宿命仇敌，有机会直接触发「仇敌正面对决」特殊剧情！（门将切换为门前十指关对决）
     const nem = state.rivals?.nemesis;
     if (session.isRivalMatch && nem && nem.clubName === session.fixture.oppName && !session.usedNemesisEvent && Math.random() < (session.allOutRival ? 0.92 : 0.65)) {
       session.usedNemesisEvent = true;
-      const nemChoices = [
-        { id: 'nem_destroy', label: '用极致爆发晃倒他直接打门！', sub: '打脸仇敌！成功则评分/士气/名气暴涨', stat: 'dribbling', chance: calcChance(state, session, 'dribbling', 2), kind: 'goal', highlightText: `当众晃倒宿命仇敌【${nem.name}】爆射破门打脸！`, fameMult: 2.0 },
-        { id: 'nem_pass', label: '冷静戏耍吸引包夹后送出致命直塞', sub: '团队大师风范，高成功率助攻', stat: 'vision', chance: calcChance(state, session, 'vision', 8), kind: 'assist', highlightText: `戏耍仇敌【${nem.name}】策划绝妙助攻！`, fameMult: 1.5 },
-      ];
-      if (session.allOutRival) {
-        nemChoices.unshift({
-          id: 'nem_all_out',
-          label: '🩸 死干！别想战术了，红眼正面碾碎他！',
-          sub: state.godMode ? '炸鱼+死干双特权：必进羞辱球且零吃牌！' : '不计后果硬刚：成则双倍打脸破门，败则怒吃黄牌引发冲突！',
-          isSkill: true,
-          skillName: '红眼死干',
-          stat: 'strength',
-          chance: state.godMode ? 100 : clamp(calcChance(state, session, 'strength', 14), 52, 92),
-          kind: 'all_out',
-          highlightText: `红眼死干正面碾翻宿命仇敌【${nem.name}】强行轰门得手！`,
-          fameMult: 2.4,
-        });
+      if (isGkSession) {
+        session.activeEvent = {
+          minute: targetMin,
+          tag: `🧤 宿命扑救对决 · 死敌 ${nem.name}`,
+          title: `${nem.name}杀进禁区狞笑：“今天我要轰穿你的十指关！”`,
+          desc: `仇敌前锋带着全场喧嚣直接对你起脚暴射！守住这道门，就是最狠的打脸！`,
+          choices: attachSkills(state, session, ['defense'], [
+            { id: 'nem_gk_save', label: '极限飞身扑出他的贴地爆射打脸！', sub: '依赖反应与扑救 · 打脸仇敌士气拉满！', stat: 'gkReflexes', chance: calcChance(state, session, 'gkReflexes', 4), kind: 'save', highlightText: `当众神扑化解宿命仇敌【${nem.name}】必进球！`, fameMult: 2.0 },
+            { id: 'nem_gk_counter', label: '稳稳抱住球大脚反击助队友破门！', sub: '依赖手型与出击 · 反戈一击刷助攻！', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 2), kind: 'assist', highlightText: `没收仇敌【${nem.name}】射门后60米手抛反击助攻！`, fameMult: 1.8 },
+          ]),
+        };
+      } else {
+        const nemChoices = [
+          { id: 'nem_destroy', label: '用极致爆发晃倒他直接打门！', sub: '打脸仇敌！成功则评分/士气/名气暴涨', stat: 'dribbling', chance: calcChance(state, session, 'dribbling', 2), kind: 'goal', highlightText: `当众晃倒宿命仇敌【${nem.name}】爆射破门打脸！`, fameMult: 2.0 },
+          { id: 'nem_pass', label: '冷静戏耍吸引包夹后送出致命直塞', sub: '团队大师风范，高成功率助攻', stat: 'vision', chance: calcChance(state, session, 'vision', 8), kind: 'assist', highlightText: `戏耍仇敌【${nem.name}】策划绝妙助攻！`, fameMult: 1.5 },
+        ];
+        if (session.allOutRival) {
+          nemChoices.unshift({
+            id: 'nem_all_out',
+            label: '🩸 死干！别想战术了，红眼正面碾碎他！',
+            sub: state.godMode ? '炸鱼+死干双特权：必进羞辱球且零吃牌！' : '不计后果硬刚：成则双倍打脸破门，败则怒吃黄牌引发冲突！',
+            isSkill: true,
+            skillName: '红眼死干',
+            stat: 'strength',
+            chance: state.godMode ? 100 : clamp(calcChance(state, session, 'strength', 14), 52, 92),
+            kind: 'all_out',
+            highlightText: `红眼死干正面碾翻宿命仇敌【${nem.name}】强行轰门得手！`,
+            fameMult: 2.4,
+          });
+        }
+        session.activeEvent = {
+          minute: targetMin,
+          tag: `${session.allOutRival ? '🩸 死干宿命对决' : '🔥 宿命对决'} · 死敌 ${nem.name}`,
+          title: `${nem.name}贴身嘲讽：“刚放完狠话腿软了？”`,
+          desc: session.allOutRival
+            ? `脑子已清空，眼里只有仇敌！${nem.name}刚开口挑衅，全场数万观众屏息等待你们正面撞在一起！`
+            : `你的赛前发言彻底点燃了对方！${nem.name}恶狠狠地卡住你身位，全场数万目光聚焦在你们两人身上！`,
+          choices: attachSkills(state, session, ['dribble', 'onevone', 'shot', 'clutch'], nemChoices),
+        };
       }
-      session.activeEvent = {
-        minute: targetMin,
-        tag: `${session.allOutRival ? '🩸 死干宿命对决' : '🔥 宿命对决'} · 死敌 ${nem.name}`,
-        title: `${nem.name}贴身嘲讽：“刚放完狠话腿软了？”`,
-        desc: session.allOutRival
-          ? `脑子已清空，眼里只有仇敌！${nem.name}刚开口挑衅，全场数万观众屏息等待你们正面撞在一起！`
-          : `你的赛前发言彻底点燃了对方！${nem.name}恶狠狠地卡住你身位，全场数万目光聚焦在你们两人身上！`,
-        choices: attachSkills(state, session, ['dribble', 'onevone', 'shot', 'clutch'], nemChoices),
-      };
     } else {
       session.activeEvent = buildSuddenEvent(state, session, targetMin);
-      if (session.activeEvent && /(点球|任意球|单刀|绝佳射门|禁区)/.test(`${session.activeEvent.tag || ''}${session.activeEvent.title || ''}`)) {
+      if (!isGkSession && session.activeEvent && /(点球|任意球|单刀|绝佳射门|禁区)/.test(`${session.activeEvent.tag || ''}${session.activeEvent.title || ''}`)) {
         session.activeEvent.goalGrid = buildGoalGridOptions(state, session, session.activeEvent);
       }
     }
