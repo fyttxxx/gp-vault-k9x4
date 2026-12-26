@@ -1134,10 +1134,19 @@ export function getNatLadderInfo(state) {
   const age = state?.player?.age || 16;
   const ovr = state?.player ? calcOvr(state.player) : 60;
   const fame = state?.player?.fame || 0;
+  const curYear = Number(String(state?.date || '').slice(0, 4)) || (state?.seasonYear || 2026);
+  const curMonth = Number(String(state?.date || '').slice(5, 7)) || 8;
   const nextYear = (state?.seasonYear || 2026) + 1;
-  const isOlympicYear = nextYear % 4 === 0;
-  const hostCity = getOlympicHostCity(nextYear);
-  const nextOlyYear = isOlympicYear ? nextYear : (Math.ceil(nextYear / 4) * 4);
+  // 真实奥运赛季：nextYear % 4 === 0（如 2027/28 季的 2028-07-24），或当前正值奥运年 7~8 月
+  const isOlympicWindow = (nextYear % 4 === 0) || (curYear % 4 === 0 && curMonth <= 8);
+  const olympicYear = (curYear % 4 === 0 && curMonth <= 8)
+    ? curYear
+    : (nextYear % 4 === 0 ? nextYear : (Math.ceil(nextYear / 4) * 4));
+  // 真实亚运窗口：2026/2030/2034… 9 月（落在当年 8–9 月，即 2026/27、2030/31、2034/35 赛季初，绝不提前塞进 2033/34！）
+  const isAsianGamesWindow = (curYear % 4 === 2 && curMonth <= 9);
+  const asianGamesYear = isAsianGamesWindow
+    ? curYear
+    : (curYear + ((2 - (curYear % 4) + 4) % 4 || 4));
   let tierId = 'senior';
   let tierLabel = '成年国家队';
   let badge = 'pill-gold';
@@ -1150,14 +1159,18 @@ export function getNatLadderInfo(state) {
     tierId,
     tierLabel,
     badge,
-    isOlympicYear,
-    olympicYear: isOlympicYear ? nextYear : nextOlyYear,
-    hostCity: getOlympicHostCity(isOlympicYear ? nextYear : nextOlyYear),
+    isOlympicYear: isOlympicWindow,
+    olympicYear,
+    hostCity: getOlympicHostCity(olympicYear),
+    isAsianGamesYear: isAsianGamesWindow,
+    asianGamesYear,
+    asianGamesHost: getAsianGamesHostCity(asianGamesYear),
     olympicRole,
     isOverageEligible,
     canPlayU20: age >= 16 && age <= 20,
     canPlayU23: age >= 18 && age <= 23,
-    canPlayOlympic: age >= 18 && (age <= 23 || isOverageEligible),
+    canPlayOlympic: isOlympicWindow && age >= 18 && (age <= 23 || isOverageEligible),
+    canPlayAsianGames: isAsianGamesWindow && age >= 18 && (age <= 23 || (ovr >= 76 || fame >= 60 || Boolean(state?.godMode))),
   };
 }
 
@@ -1246,28 +1259,33 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
   if (tierId === 'olympic') {
     const isOverage = age >= 24;
     if (age < 18) return { ok: false, reason: '需年满 18 岁方可随国奥出征奥运会男足！' };
+    const ladNow = getNatLadderInfo(state);
+    if (!ladNow.isOlympicYear) {
+      return { ok: false, reason: `奥运会每 4 年夏季举办！下届为 ${ladNow.olympicYear}【${ladNow.hostCity}】奥运男足（${ladNow.olympicYear}-07-24 开赛），不能提前在 ${String(state.date || '').slice(0, 7)} 踢哦！` };
+    }
     if (isOverage && ovr < 78 && (state.player.fame || 0) < 75 && !state.godMode) {
       return { ok: false, reason: `超龄名额竞争激烈：全队仅 3 个名额，需 OVR≥78 或名气≥75（当前 OVR ${ovr} / 名气 ${state.player.fame || 0}）` };
     }
-    const olyYear = nextYear % 4 === 0 ? nextYear : (Math.ceil(nextYear / 4) * 4);
-    if (state.lastOlympicJoinedYear === state.seasonYear) {
-      return { ok: false, reason: '本赛季已开启过奥运会男足征程，请先完成本届赛事！' };
+    const olyYear = ladNow.olympicYear;
+    if (state.lastOlympicJoinedYear === olyYear) {
+      return { ok: false, reason: `你已开启 ${olyYear} 奥运男足征程，请先完成本届赛事！` };
     }
-    if (state.fixtures.some((f) => !f.played && f.isOlympic)) {
+    if (state.fixtures.some((f) => !f.played && f.isOlympic && !f.isAsianGames)) {
       return { ok: false, reason: '赛程中已有待踢的奥运男足比赛！' };
     }
-    const baseDt = addDays(state.date, 4);
+    const stdStart = `${olyYear}-07-24`;
+    const baseDt = stdStart > state.date ? stdStart : addDays(state.date, 3);
     scheduleOlympicGroupStage(state, olyYear, baseDt, isOverage);
-    state.lastOlympicJoinedYear = state.seasonYear;
+    state.lastOlympicJoinedYear = olyYear;
     const host = getOlympicHostCity(olyYear);
-    const firstOly = state.fixtures.find((f) => !f.played && f.isOlympic);
+    const firstOly = state.fixtures.find((f) => !f.played && f.isOlympic && !f.isAsianGames);
     if (firstOly) enterNatCamp(state, firstOly);
     const overageNames = state.olympicCampaign.overageSlots.map((o) => o.name).join(' / ');
     if (isOverage) {
-      addHighlight(state, '超龄出征', `以 3 名超龄球员之一的身份特邀率【${state.nat.name}国奥】出征${host}奥运会（超龄三人组：${overageNames}）！`);
-      addLog(state, `🏅 获颁超龄特邀函！你占用【${state.nat.name}国奥】3 个超龄名额之一出征${host}奥运（超龄组：${overageNames}）！集训期间撞期俱乐部比赛自动缺阵。`);
+      addHighlight(state, '超龄出征', `以 3 名超龄球员之一的身份特邀率【${state.nat.name}国奥】出征 ${olyYear} ${host}奥运会（超龄三人组：${overageNames}）！`);
+      addLog(state, `🏅 获颁超龄特邀函！你占用【${state.nat.name}国奥】3 个超龄名额之一出征 ${olyYear} ${host}奥运（${baseDt} 开赛，超龄组：${overageNames}）！`);
     } else {
-      addLog(state, `🏅 入选【${state.nat.name}国奥U23】出征${host}奥运男足！3 个超龄压阵队友：${overageNames}！集训期间撞期俱乐部比赛自动缺阵。`);
+      addLog(state, `🏅 入选【${state.nat.name}国奥U23】出征 ${olyYear} ${host}奥运男足（${baseDt} 开赛）！3 个超龄压阵队友：${overageNames}！`);
     }
     return { ok: true, label: `${host}奥运男足`, isOverage, firstDate: baseDt };
   }
@@ -1276,16 +1294,21 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
     if (state.nat?.label !== '亚洲') return { ok: false, reason: '亚运会男足仅限亚洲国家/地区代表队参赛！' };
     const isOverage = age >= 24;
     if (age < 18) return { ok: false, reason: '需年满 18 岁方可入选亚运会男足大名单！' };
+    const ladNow = getNatLadderInfo(state);
+    if (!ladNow.isAsianGamesYear) {
+      return { ok: false, reason: `亚运会每 4 年 9 月举办！下届为 ${ladNow.asianGamesYear}【${ladNow.asianGamesHost}】亚运男足（${ladNow.asianGamesYear}-09-19 开赛）！` };
+    }
     if (isOverage && ovr < 76 && (state.player.fame || 0) < 60 && !state.godMode) {
       return { ok: false, reason: `亚运超龄名额仅 3 个，需 OVR≥76 或名气≥60（当前 OVR ${ovr} / 名气 ${state.player.fame || 0}）` };
     }
-    if (state.lastAsianGamesSeason === state.seasonYear) {
-      return { ok: false, reason: '本赛季已出征过亚运会男足！' };
+    const agYear = ladNow.asianGamesYear;
+    if (state.lastAsianGamesSeason === agYear) {
+      return { ok: false, reason: `你已出征过 ${agYear} 亚运会男足！` };
     }
-    const agYear = nextYear % 4 === 2 ? nextYear : (state.seasonYear % 4 === 2 ? state.seasonYear : nextYear);
     const host = getAsianGamesHostCity(agYear);
     const label = `${host}亚运男足`;
-    const baseDt = addDays(state.date, 4);
+    const stdStart = `${agYear}-09-19`;
+    const baseDt = stdStart > state.date ? stdStart : addDays(state.date, 3);
     const overageSlots = pickOverageTeammates(state, isOverage);
     state.olympicCampaign = {
       year: agYear,
@@ -1327,11 +1350,11 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
       state.fixtures.push(fix);
       return fix;
     });
-    state.lastAsianGamesSeason = state.seasonYear;
+    state.lastAsianGamesSeason = agYear;
     state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
     enterNatCamp(state, created[0]);
     const overageNames = overageSlots.map((o) => o.name).join(' / ');
-    addLog(state, `🏮 入选【${state.nat.name}亚运队】出征【${label}】！超龄组：${overageNames}；集训期间撞期俱乐部赛自动缺阵代踢！`);
+    addLog(state, `🏮 入选【${state.nat.name}亚运队】出征 ${agYear}【${label}】（${baseDt} 开赛）！超龄组：${overageNames}；集训期间撞期俱乐部赛自动缺阵代踢！`);
     return { ok: true, label, isOverage, firstDate: baseDt };
   }
 
@@ -3706,6 +3729,28 @@ export function refreshSquadRole(state) {
     const baseDt = `${tourYear}-06-14` > state.date ? `${tourYear}-06-14` : addDays(state.date, 3);
     scheduleIntlGroupStage(state, intlName, tourYear, baseDt);
     addLog(state, `📅 赛制已升级：将原直通${intlName}半决赛替换为真实 3 场小组赛 → 淘汰赛逐级晋级！`);
+  }
+
+  // 旧存档兼容修复：清除曾因非奥运年/非亚运年误塞进错误日期的未踢赛程（如 2033-10-24 多哈奥运男足！）
+  const beforeLen = (state.fixtures || []).length;
+  state.fixtures = (state.fixtures || []).filter((f) => {
+    if (!f || f.played) return true;
+    const yr = Number(String(f.date || '').slice(0, 4));
+    const mo = String(f.date || '').slice(5, 7);
+    if (f.isOlympic && !f.isAsianGames && (yr % 4 !== 0 || (mo !== '07' && mo !== '08'))) return false;
+    if (f.isAsianGames && (yr % 4 !== 2 || (mo !== '09' && mo !== '10'))) return false;
+    return true;
+  });
+  if (state.fixtures.length !== beforeLen) {
+    if (state.activeNatCamp && (state.activeNatCamp.isOlympic || state.activeNatCamp.isAsianGames)) {
+      const stillHas = state.fixtures.some((f) => !f.played && f.isNationalMatch && getNatCampKeyForFixture(f) === state.activeNatCamp.campKey);
+      if (!stillHas) state.activeNatCamp = null;
+    }
+    if (state.olympicCampaign && !state.fixtures.some((f) => !f.played && f.isOlympic)) {
+      state.olympicCampaign = null;
+    }
+    if (state.lastOlympicJoinedYear && state.lastOlympicJoinedYear % 4 !== 0) state.lastOlympicJoinedYear = null;
+    addLog(state, `🧹 已修复错位赛程：移除了 ${beforeLen - state.fixtures.length} 场年份/月份不符的旧奥运或亚运比赛（奥运严格限 4 年一次 7–8 月，亚运严格限 4 年一次 9 月）。`);
   }
 
   // 旧存档兼容修复：若年满 18 岁且已有国家队出场记录却未标 capTied，按 FIFA 规则补锁唯一代表权！
