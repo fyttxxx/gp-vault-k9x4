@@ -477,8 +477,9 @@ export const POSITIONS = {
   },
   GK: {
     code: 'GK', name: '门将', short: '门将', group: 'GK',
-    core: ['gkDiving', 'gkReflexes', 'gkHandling', 'gkPositioning', 'gkKicking', 'composure'],
-    weights: { gkDiving: 0.22, gkReflexes: 0.24, gkHandling: 0.18, gkPositioning: 0.16, gkKicking: 0.08, composure: 0.06, longPass: 0.06 },
+    // 门将专属纯五维规则：与外场位置完全独立，不混入长传/冷静等外场属性！
+    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'],
+    weights: { gkReflexes: 0.26, gkDiving: 0.24, gkHandling: 0.18, gkPositioning: 0.18, gkKicking: 0.14 },
   },
 };
 

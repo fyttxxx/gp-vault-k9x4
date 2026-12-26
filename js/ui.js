@@ -8,7 +8,7 @@ import {
   WEDDING_TIERS, AGENTS_POOL,
 } from './config.js';
 import {
-  calcOvr, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
+  calcOvr, calcGkOvrBreakdown, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
   formatMoney, formatXp, formatDate, getNextFixture,
   buildPlayerGoals, getPlayerGoldenBootRace,
   isSkillAllowedForPos, getSkillUpgradeCost, clamp,
@@ -61,7 +61,7 @@ export function renderStatRadarSvg(state) {
       { label: '手型', val: clamp(avg(['gkHandling']), 30, 99) },
       { label: '站位', val: clamp(avg(['gkPositioning']), 30, 99) },
       { label: '出击', val: clamp(avg(['gkKicking']), 30, 99) },
-      { label: '冷静', val: clamp(avg(['composure', 'decisions', 'longPass']), 30, 99) },
+      { label: '心态', val: clamp(avg(['composure', 'decisions', 'longPass']), 30, 99) },
     ]
     : [
       { label: '速度', val: clamp(avg(['acceleration', 'topSpeed', 'burst']), 30, 99) },
@@ -562,6 +562,7 @@ export function renderAttrTab(state) {
         </div>
         ${p.generation > 1 ? `<div class="small mb-6" style="color:var(--purple);font-weight:800">👑 第 ${p.generation} 代星二代传承 · 父亲：${esc(state.legacyRecords?.parentName || '传奇球王')}</div>` : ''}
         ${renderStatRadarSvg(state)}
+        ${p.position === 'GK' ? `<div class="small muted mt-4" style="text-align:center">注：第 6 轴「心态」仅作参考，门将总评仅计入上方 5 项扑救属性</div>` : ''}
       </div>
 
       <div class="card">
@@ -610,25 +611,63 @@ export function renderAttrTab(state) {
 
         <div class="small muted mb-6" style="padding:6px 8px;border-radius:7px;background:rgba(24,52,82,0.06);line-height:1.45">
           ${p.position === 'GK' ? '🧤 <strong>门将专属加点指南</strong>' : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>`}（决定总评且半价）：<strong style="color:var(--orange)">${coreLabels}</strong>
-          ${p.position === 'GK' ? '<br/><span>优先点满「门将」页签 5 项扑救属性，点球/单刀扑救与总评涨得最快！</span>' : ''}
+          ${p.position === 'GK'
+            ? '<br/><span>门将使用<strong>独立纯五维总评规则</strong>（与外场完全隔离），射门/盘带/抢断/速度/长传/冷静均不计入总评！</span>'
+            : '<br/><span>门将属性位于末尾「🧤 门将」页签（外场总评不计入门将属性）。</span>'}
         </div>
 
+        ${p.position === 'GK' ? (() => {
+          const bd = calcGkOvrBreakdown(p);
+          return `
+            <div class="mb-8" style="padding:8px;border-radius:8px;border:1.5px solid var(--navy);background:#fff9f2">
+              <div class="flex-between mb-6">
+                <span class="small" style="font-weight:900;color:var(--navy)">📐 门将总评独立规则</span>
+                <span class="pill pill-gold tabular">OVR ${bd.ovr}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:4px">
+                ${bd.terms.map((t) => `
+                  <div style="padding:4px 6px;border-radius:6px;background:#fff;border:1px solid rgba(24,52,82,0.18);font-size:11px">
+                    <div style="font-weight:800;color:var(--navy)">${esc(t.name)} <span style="color:var(--orange)">${t.weightPct}%</span></div>
+                    <div class="tabular muted">${t.val} → <strong>+${t.contrib.toFixed(1)}</strong></div>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="small muted tabular mt-6">
+                五维基础分 <strong>${bd.base.toFixed(1)}</strong> ${bd.famMod >= 0 ? `+ 门将熟练度(${bd.fam}) <strong>+${bd.famMod}</strong>` : `- 客串守门惩罚(熟练${bd.fam}) <strong>${Math.abs(bd.famMod)}</strong>`} = <strong>${(bd.base + bd.famMod).toFixed(1)}</strong>（取整 OVR ${bd.ovr}）
+              </div>
+            </div>
+          `;
+        })() : ''}
+
         <div class="subtabs">
-          ${orderedCats.map((c) => `
-            <button type="button" class="subtab ${(activeCat.id === c.id) ? 'active' : ''}" data-action="stat-cat" data-cat="${c.id}">${c.id === 'goalkeeping' ? '🧤 ' : ''}${c.name}</button>
-          `).join('')}
+          ${orderedCats.map((c) => {
+            const isGkTab = c.id === 'goalkeeping';
+            const tabLabel = isGkTab ? (p.position === 'GK' ? '🧤 门将(总评)' : '🧤 门将') : c.name;
+            const tabTitle = p.position === 'GK' && !isGkTab ? '外场辅助属性（不计入门将总评）' : '';
+            return `<button type="button" class="subtab ${(activeCat.id === c.id) ? 'active' : ''}" data-action="stat-cat" data-cat="${c.id}" ${tabTitle ? `title="${tabTitle}"` : ''}>${tabLabel}</button>`;
+          }).join('')}
         </div>
+
+        ${p.position === 'GK' && activeCat.id !== 'goalkeeping' ? `
+          <div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:#fff2e5;color:#9a4300;border:1px solid #f0c299">
+            ⚠️ 当前浏览外场辅助属性：加点<strong>不计入门将总评</strong>（点上方「🧤 门将(总评)」返回核心扑救属性）。
+          </div>
+        ` : ''}
 
         <div class="stat-list">
           ${activeCat.stats.map((s) => {
             const info = getStatUpgradeInfo(p, s.key);
             const pct = Math.min(100, Math.round((info.current / 99) * 100));
+            const gkWeightPct = p.position === 'GK' && POSITIONS.GK.weights[s.key]
+              ? Math.round(POSITIONS.GK.weights[s.key] * 100)
+              : 0;
             return `
               <div class="stat-row">
                 <div class="stat-top">
                   <div class="stat-name">
                     ${info.isCore ? `<span class="stat-star" title="核心属性半价">★</span>` : ''}
                     <span>${s.name}</span>
+                    ${gkWeightPct ? `<span class="pill pill-gold tabular" style="font-size:9.5px;padding:1px 4px;margin-left:3px">${gkWeightPct}%</span>` : ''}
                   </div>
                   <div class="stat-bar-wrap">
                     <div class="progress-track">

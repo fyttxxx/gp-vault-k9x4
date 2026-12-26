@@ -331,8 +331,43 @@ export function getPlayerGoldenBootRace(state) {
   return rows.sort((a, b) => b.goals - a.goals || Number(b.isMe) - Number(a.isMe));
 }
 
-// 计算综合评分 OVR
+// 门将专属纯五维总评拆解（与外场完全隔离：射门/盘带/抢断/速度/长传/冷静均不计入门将总评！）
+export function calcGkOvrBreakdown(player) {
+  const weights = POSITIONS.GK.weights;
+  const stats = player?.stats || {};
+  const order = ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'];
+  let base = 0;
+  const terms = order.map((key) => {
+    const w = weights[key] || 0;
+    const val = stats[key] ?? 40;
+    const contrib = val * w;
+    base += contrib;
+    return {
+      key,
+      name: STAT_META[key]?.name || key,
+      val,
+      weight: w,
+      weightPct: Math.round(w * 100),
+      contrib: Number(contrib.toFixed(1)),
+    };
+  });
+  const fam = player?.posFamiliarity?.GK ?? 50;
+  // 门将专精修正：外场客串守门（熟练 < 50）惩罚 -4，专职门将 ≥80 奖励 +1.5
+  const famMod = fam >= 80 ? 1.5 : fam >= 50 ? 0 : -4;
+  return {
+    base: Number(base.toFixed(1)),
+    fam,
+    famMod,
+    ovr: clamp(Math.round(base + famMod), 35, 99),
+    terms,
+  };
+}
+
+// 计算综合评分 OVR（门将采用独立纯五维规则，与外场球员完全分开计算）
 export function calcOvr(player) {
+  if (player?.position === 'GK') {
+    return calcGkOvrBreakdown(player).ovr;
+  }
   const pos = POSITIONS[player.position] || POSITIONS.ST;
   let weighted = 0;
   let wSum = 0;
@@ -3679,8 +3714,12 @@ export function refreshSquadRole(state) {
         state.player.caps[k] = isGkPos ? clamp(Math.max(st[k] + 8, gkAvgCap), 45, 99) : clamp(st[k] + 22, 42, 60);
       }
     });
-    if (addedGk && isGkPos && (!state.selectedStatCat || state.selectedStatCat === 'passing')) {
+    const validCatIds = STAT_CATEGORIES.map((c) => c.id);
+    if (isGkPos && (addedGk || !state._gkFormulaV2Migrated || !validCatIds.includes(state.selectedStatCat))) {
       state.selectedStatCat = 'goalkeeping';
+    }
+    if (isGkPos) {
+      state._gkFormulaV2Migrated = true;
     }
   }
 
@@ -4233,6 +4272,10 @@ export function switchMainPosition(state, posCode) {
   }
   state.player.position = posCode;
   state.player.posFamiliarity[posCode] = Math.max(fam, 45);
+  if (posCode === 'GK') {
+    state.selectedStatCat = 'goalkeeping';
+    state._gkFormulaV2Migrated = true;
+  }
   refreshSquadRole(state);
   addLog(state, `正式改打主位置【${POSITIONS[posCode].name}】（当前 OVR ${calcOvr(state.player)}）。`);
   return { ok: true };
@@ -8662,9 +8705,24 @@ export function finalizeSeason(state) {
   }
   state.player.posFamiliarity[state.player.position] = clamp((state.player.posFamiliarity[state.player.position] || 50) + 3, 0, 100);
 
-  // 32岁后身体与速度自然微降（高自律可减缓！）
+  // 32岁后身体与速度自然微降（高自律可减缓！门将巅峰更长，35岁前下地反应不滑坡！）
   let agingMsg = '身体正处于上升黄金期！';
-  if (state.player.age >= 32) {
+  if (state.player.position === 'GK') {
+    if (state.player.age >= 35) {
+      const discSave = (state.personality.discipline || 50) >= 75 ? 0.45 : 0.72;
+      if (Math.random() < discSave) {
+        state.player.stats.gkReflexes = clamp((state.player.stats.gkReflexes || 60) - 1, 35, 99);
+        state.player.stats.gkDiving = clamp((state.player.stats.gkDiving || 60) - 1, 35, 99);
+        agingMsg = '35岁后下地反应略有下滑，但门线站位与摘球手型愈发老辣。';
+      } else {
+        agingMsg = '门将巅峰长青！凭自律守住了巅峰反应与扑救水准！';
+      }
+      state.player.stats.gkPositioning = clamp((state.player.stats.gkPositioning || 60) + 1, 35, 99);
+    } else if (state.player.age >= 32) {
+      agingMsg = '门将黄金年龄正当时！经验涨进，站位与手型稳如磐石！';
+      state.player.stats.gkPositioning = clamp((state.player.stats.gkPositioning || 60) + 1, 35, 99);
+    }
+  } else if (state.player.age >= 32) {
     const discSave = (state.personality.discipline || 50) >= 75 ? 0.45 : 0.78;
     const drop = Math.random() < discSave ? -1 : 0;
     if (drop < 0) {
