@@ -2096,9 +2096,79 @@ export function scheduleOlympicGroupStage(state, tourYear, baseDate = null, isOv
   return created;
 }
 
+// 国家队 / 国奥 / 国青 / 亚运 / 奥运大赛互斥锁 + 21 天赛后休整冷却期（彻底杜绝多大赛隔天交叉撞期！）
+const NAT_TOURNAMENT_GROUPS = new Set(['intl_group', 'intl_ko', 'olympic_group', 'olympic', 'youth_nat_group', 'youth_nat']);
+
+function isActiveNatTournamentFixture(f) {
+  if (!f || f.played) return false;
+  return Boolean(f.isYouthNatMatch || f.isOlympic || f.isAsianGames || NAT_TOURNAMENT_GROUPS.has(f.cupGroup));
+}
+
+function setNatTournamentCooldown(state, label = '国字号赛事', refDate = null, days = 21) {
+  if (!state) return;
+  const base = refDate && refDate > state.date ? refDate : (state.date || '2026-08-01');
+  const until = addDays(base, days);
+  if (!state.natTournamentCooldownUntil || until > state.natTournamentCooldownUntil) {
+    state.natTournamentCooldownUntil = until;
+    state.natTournamentCooldownLabel = label;
+  }
+}
+
+export function getActiveNatTournamentLock(state) {
+  if (!state) return { blocked: false, reason: null, activeLabel: null, lastDate: null, until: null, message: '' };
+  const activeFixes = (state.fixtures || []).filter(isActiveNatTournamentFixture);
+  if (activeFixes.length > 0) {
+    activeFixes.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const first = activeFixes[0];
+    const last = activeFixes[activeFixes.length - 1];
+    const activeLabel = first.cupLabel || first.type || '国字号大赛';
+    return {
+      blocked: true,
+      reason: 'busy',
+      activeLabel,
+      lastDate: last.date || state.date,
+      until: addDays(last.date || state.date, 21),
+      message: `正在征战【${activeLabel}】（赛程至 ${last.date || state.date}），必须踢完全部比赛并休整后才能报名其他赛事！`,
+    };
+  }
+  const cdUntil = state.natTournamentCooldownUntil || null;
+  if (cdUntil && String(state.date || '') < cdUntil) {
+    const cdLabel = state.natTournamentCooldownLabel || '上一项国字号赛事';
+    return {
+      blocked: true,
+      reason: 'cooldown',
+      activeLabel: cdLabel,
+      lastDate: null,
+      until: cdUntil,
+      message: `刚结束【${cdLabel}】，处于赛后休整冷却期（至 ${cdUntil}），暂时不能连续报名！`,
+    };
+  }
+  return { blocked: false, reason: null, activeLabel: null, lastDate: null, until: null, message: '' };
+}
+
+function getSafeNatStartDate(state, preferredDate) {
+  const minAfterNow = addDays(state.date || '2026-08-01', 4);
+  let floorDate = minAfterNow;
+  if (state.natTournamentCooldownUntil && state.natTournamentCooldownUntil > floorDate) {
+    floorDate = state.natTournamentCooldownUntil;
+  }
+  // 与任意已排期的国家队比赛至少拉开 14 天，杜绝隔一天踢两项国字号比赛！
+  (state.fixtures || []).forEach((f) => {
+    if (!f || f.played || !f.isNationalMatch || !f.date) return;
+    const gapDate = addDays(f.date, 14);
+    if (gapDate > floorDate) floorDate = gapDate;
+  });
+  return preferredDate && preferredDate > floorDate ? preferredDate : floorDate;
+}
+
 export function startYouthNatCampaign(state, tierId = 'u20_wc') {
   if (!state || state.retired) return { ok: false, reason: '生涯已结束' };
   ensureYouthNatState(state);
+  // 强制互斥锁：同时只能踢一项国字号大赛，且上一项结束后须休整 21 天！
+  const natLock = getActiveNatTournamentLock(state);
+  if (natLock.blocked) {
+    return { ok: false, reason: natLock.message };
+  }
   const age = state.player.age;
   const ovr = calcOvr(state.player);
   const nextYear = state.seasonYear + 1;
@@ -2121,7 +2191,7 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
       return { ok: false, reason: '赛程中已有待踢的奥运男足比赛！' };
     }
     const stdStart = `${olyYear}-07-24`;
-    const baseDt = stdStart > state.date ? stdStart : addDays(state.date, 3);
+    const baseDt = getSafeNatStartDate(state, stdStart);
     scheduleOlympicGroupStage(state, olyYear, baseDt, isOverage);
     state.lastOlympicJoinedYear = olyYear;
     const host = getOlympicHostCity(olyYear);
@@ -2155,7 +2225,7 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
     const host = getAsianGamesHostCity(agYear);
     const label = `${host}亚运男足`;
     const stdStart = `${agYear}-09-19`;
-    const baseDt = stdStart > state.date ? stdStart : addDays(state.date, 3);
+    const baseDt = getSafeNatStartDate(state, stdStart);
     const overageSlots = pickOverageTeammates(state, isOverage);
     state.olympicCampaign = {
       year: agYear,
@@ -2218,7 +2288,7 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
     : 'U20世青赛';
   const youthTier = isU23 ? 'u23' : 'u20';
   const pool = [...getYouthNatOppPool(state.nat, youthTier)].sort(() => Math.random() - 0.5).slice(0, 3);
-  const startDt = addDays(state.date, 4);
+  const startDt = getSafeNatStartDate(state, addDays(state.date, 4));
   state.youthNatCampaign = {
     year: state.seasonYear,
     tier: youthTier,
@@ -2313,6 +2383,7 @@ export function advanceYouthOrOlympicCampaign(state, fixture, myGoals, oppGoals)
     }
     camp.phase = 'eliminated';
     clearNatCampIfDone(state);
+    setNatTournamentCooldown(state, camp.intlName, fixture.date, 21);
     addLog(state, `💔 【${camp.intlName}】小组赛积 ${camp.groupPts} 分遗憾止步。`);
     return { event: 'group_out', label: camp.intlName };
   }
@@ -5953,7 +6024,11 @@ export function commitMatchResult(state, fixture, result) {
       } else if (!wonTie && !fixture.isBronzeMatch && !fixture.isCupFinal) {
         if (camp) camp.phase = 'eliminated';
         clearNatCampIfDone(state);
-        addLog(state, `💔 【${label}】止步于【${fixture.oppName}】。`);
+        setNatTournamentCooldown(state, label, fixture.date, 21);
+        addLog(state, `💔 【${label}】止步于【${fixture.oppName}】，进入 21 天赛后休整期。`);
+      } else if (fixture.isBronzeMatch || fixture.isCupFinal) {
+        clearNatCampIfDone(state);
+        setNatTournamentCooldown(state, label, fixture.date, 21);
       }
     } else if (fixture.cupGroup === 'euro_league') {
       advanceEuroCampaign(state, fixture, myGoals, oppGoals);

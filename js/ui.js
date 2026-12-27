@@ -31,6 +31,7 @@ import {
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad, syncNationalTeamMetrics,
+  getActiveNatTournamentLock,
   getLiveWorldPlayer, syncOwnedHomeClubRoster, syncOwnedHomeClubRecords,
   ensureChildTalentMeta,
   getPregnancyInfo,
@@ -1784,6 +1785,7 @@ export function renderNationalTab(state) {
       ${(() => {
         const ys = ensureYouthNatState(state);
         const lad = getNatLadderInfo(state);
+        const natLock = getActiveNatTournamentLock(state);
         const olyCamp = state.olympicCampaign;
         const yCamp = state.youthNatCampaign;
         const activeNatNames = new Set((sqLive.players || []).map((pl) => pl.name));
@@ -1812,11 +1814,12 @@ export function renderNationalTab(state) {
             ${state.activeNatCamp ? `<div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(120,85,204,.12);border:1px solid rgba(120,85,204,.4)"><strong>✈️ 正在随队征战【${esc(state.activeNatCamp.label)}】</strong>（${state.activeNatCamp.startDate} ~ ${state.activeNatCamp.endDate}）· 期间撞期俱乐部比赛自动缺阵代踢！</div>` : ''}
             ${olyCamp ? `<div class="small mt-6">🏅 <strong>${olyCamp.year} ${esc(olyCamp.intlName)}</strong>：${olyCamp.phase === 'group' ? `小组赛 (${olyCamp.groupPlayed}/3 · ${olyCamp.groupPts}分)` : olyCamp.phase === 'ko' ? '淘汰赛激战中' : olyCamp.phase === 'champion' ? '🥇 已夺金牌！' : olyCamp.phase === 'silver' ? '🥈 勇夺银牌！' : olyCamp.phase === 'bronze' ? '🥉 拼下铜牌！' : '已止步'}</div>` : ''}
             ${yCamp ? `<div class="small mt-6">🌍 <strong>${esc(yCamp.intlName)}</strong>：${yCamp.phase === 'group' ? `小组赛 (${yCamp.groupPlayed}/3 · ${yCamp.groupPts}分)` : yCamp.phase === 'ko' ? '淘汰赛激战中' : '已结束'}</div>` : ''}
+            ${natLock.blocked ? `<div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(217,119,6,.12);border:1px solid rgba(217,119,6,.45);color:#92400e"><strong>⏳ 赛事互斥 / 休整冷却中：</strong>${esc(natLock.message)}</div>` : ''}
             <div class="btn-row mt-8" style="flex-wrap:wrap;gap:6px">
-              <button class="btn btn-sm ${lad.canPlayU20 ? 'btn-navy' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="u20_wc" type="button" ${!lad.canPlayU20 || state.lastU20WcSeason === state.seasonYear ? 'disabled' : ''}>🌍 报名 U20 世青赛</button>
-              <button class="btn btn-sm ${lad.canPlayU23 ? 'btn-navy' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="u23_cup" type="button" ${!lad.canPlayU23 || state.lastU23CupSeason === state.seasonYear ? 'disabled' : ''}>⚡ 报名 ${n.label === '亚洲' ? 'U23亚洲杯' : n.label === '南美' ? '南美奥预赛' : 'U21欧青赛'}</button>
-              ${n.label === '亚洲' ? `<button class="btn btn-sm ${lad.canPlayAsianGames ? 'btn-orange' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="asian_games" type="button" ${!lad.canPlayAsianGames || state.lastAsianGamesSeason === lad.asianGamesYear ? 'disabled' : ''}>${!lad.isAsianGamesYear ? `🏮 下届${lad.asianGamesYear}${esc(lad.asianGamesHost)}亚运(9月)` : `🏮 出征${lad.asianGamesYear}${esc(lad.asianGamesHost)}亚运`}</button>` : ''}
-              <button class="btn btn-sm ${lad.canPlayOlympic ? 'btn-orange' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="olympic" type="button" ${!lad.canPlayOlympic || state.lastOlympicJoinedYear === lad.olympicYear ? 'disabled' : ''}>${!lad.isOlympicYear ? `🏅 下届${lad.olympicYear}${esc(lad.hostCity)}奥运(7月)` : lad.olympicRole === 'overage' ? `🏅 超龄出征${lad.olympicYear}${esc(lad.hostCity)}奥运` : `🏅 出征${lad.olympicYear}${esc(lad.hostCity)}奥运`}</button>
+              <button class="btn btn-sm ${lad.canPlayU20 && !natLock.blocked ? 'btn-navy' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="u20_wc" type="button" ${!lad.canPlayU20 || natLock.blocked || state.lastU20WcSeason === state.seasonYear ? 'disabled' : ''}>🌍 报名 U20 世青赛</button>
+              <button class="btn btn-sm ${lad.canPlayU23 && !natLock.blocked ? 'btn-navy' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="u23_cup" type="button" ${!lad.canPlayU23 || natLock.blocked || state.lastU23CupSeason === state.seasonYear ? 'disabled' : ''}>⚡ 报名 ${n.label === '亚洲' ? 'U23亚洲杯' : n.label === '南美' ? '南美奥预赛' : 'U21欧青赛'}</button>
+              ${n.label === '亚洲' ? `<button class="btn btn-sm ${lad.canPlayAsianGames && !natLock.blocked ? 'btn-orange' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="asian_games" type="button" ${!lad.canPlayAsianGames || natLock.blocked || state.lastAsianGamesSeason === lad.asianGamesYear ? 'disabled' : ''}>${!lad.isAsianGamesYear ? `🏮 下届${lad.asianGamesYear}${esc(lad.asianGamesHost)}亚运(9月)` : `🏮 出征${lad.asianGamesYear}${esc(lad.asianGamesHost)}亚运`}</button>` : ''}
+              <button class="btn btn-sm ${lad.canPlayOlympic && !natLock.blocked ? 'btn-orange' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="olympic" type="button" ${!lad.canPlayOlympic || natLock.blocked || state.lastOlympicJoinedYear === lad.olympicYear ? 'disabled' : ''}>${!lad.isOlympicYear ? `🏅 下届${lad.olympicYear}${esc(lad.hostCity)}奥运(7月)` : lad.olympicRole === 'overage' ? `🏅 超龄出征${lad.olympicYear}${esc(lad.hostCity)}奥运` : `🏅 出征${lad.olympicYear}${esc(lad.hostCity)}奥运`}</button>
             </div>
             ${lad.olympicRole === 'need_fame' ? `<div class="small muted mt-6">💡 你已年满 24 岁，需达到 <strong>OVR≥78</strong> 或 <strong>名气≥75</strong> 方可抢占国奥队仅有的 3 个超龄特邀名额！</div>` : ''}
           </div>
