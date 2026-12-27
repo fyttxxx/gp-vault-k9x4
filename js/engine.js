@@ -1305,15 +1305,61 @@ export function getNatLadderInfo(state) {
 
 export function pickOverageTeammates(state, includeMe = false) {
   const natName = state?.nat?.name || '中国';
-  const pool = [...(OLYMPIC_OVERAGE_STARS[natName] || [`${natName}队长`, `${natName}锋霸`, `${natName}门神`])];
+  const needOthers = includeMe && state?.player?.name ? 2 : 3;
+  let picked = [];
+  if (state?.nat) {
+    // 严格从当前实时现役国家队大名单中遴选 ≥24 岁超龄国脚（自动剔除已退役老将！）
+    const sq = getNationalTeamSquad(state);
+    const overageCands = (sq.players || [])
+      .filter((pl) => pl && !pl.isMe && (pl.age || 0) >= 24)
+      .sort((a, b) => (b.ovr || 0) - (a.ovr || 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
+    const chosen = [];
+    const used = new Set();
+    const takeFirst = (pred) => {
+      const hit = overageCands.find((pl) => !used.has(pl.name) && pred(pl));
+      if (hit) { chosen.push(hit); used.add(hit.name); }
+    };
+    // 位置互补：优先带 1 名经验丰富的门将/后卫 + 1 名中前场核心，再按最高 OVR 补齐
+    takeFirst((pl) => pl.line === 'GK' || pl.line === 'DEF');
+    takeFirst((pl) => pl.line === 'ATT' || pl.line === 'MID');
+    while (chosen.length < needOthers) {
+      const next = overageCands.find((pl) => !used.has(pl.name));
+      if (!next) break;
+      chosen.push(next);
+      used.add(next.name);
+    }
+    const roleTagOf = (pl, idx) => {
+      if (idx === 0 && !includeMe) return '超龄队长';
+      if (pl.line === 'GK') return '超龄门神';
+      if (pl.line === 'DEF') return '超龄铁闸';
+      if (pl.line === 'MID') return '超龄中场';
+      return '超龄锋霸';
+    };
+    picked = chosen.map((pl, idx) => ({
+      name: pl.name,
+      age: pl.age,
+      ovr: pl.ovr,
+      pos: pl.pos,
+      isMe: false,
+      tag: roleTagOf(pl, idx),
+    }));
+  }
+  // 极端小国无足够现役 ≥24 岁候补时才用兜底称谓（绝不再拉已退役静态名单）
+  if (picked.length < needOthers) {
+    const fb = [`${natName}队长`, `${natName}锋霸`, `${natName}门神`];
+    for (const nm of fb) {
+      if (picked.length >= needOthers) break;
+      if (picked.some((x) => x.name === nm)) continue;
+      picked.push({ name: nm, isMe: false, tag: picked.length === 0 ? '超龄队长' : '超龄名将' });
+    }
+  }
   if (includeMe && state?.player?.name) {
     return [
-      { name: state.player.name, isMe: true, tag: '超龄核心' },
-      { name: pool[0], isMe: false, tag: '超龄名将' },
-      { name: pool[1] || `${natName}门神`, isMe: false, tag: '超龄门神' },
+      { name: state.player.name, age: state.player.age, ovr: calcOvr(state.player), pos: state.player.position, isMe: true, tag: '超龄核心' },
+      ...picked.slice(0, 2),
     ];
   }
-  return pool.slice(0, 3).map((nm, idx) => ({ name: nm, isMe: false, tag: idx === 0 ? '超龄队长' : '超龄名将' }));
+  return picked.slice(0, 3);
 }
 
 function getSquadLineGroup(pos = 'CM') {
@@ -2014,6 +2060,7 @@ export function scheduleOlympicGroupStage(state, tourYear, baseDate = null, isOv
     phase: 'group',
     isOverage,
     overageSlots,
+    overageSyncedV2: true,
     groupPts: 0, groupPlayed: 0, groupGd: 0, groupWon: 0, groupDraw: 0, groupLoss: 0,
     beatenOpps: [],
   };
@@ -2118,6 +2165,7 @@ export function startYouthNatCampaign(state, tierId = 'u20_wc') {
       isOverage,
       isAsianGames: true,
       overageSlots,
+      overageSyncedV2: true,
       groupPts: 0, groupPlayed: 0, groupGd: 0, groupWon: 0, groupDraw: 0, groupLoss: 0,
       beatenOpps: [],
     };

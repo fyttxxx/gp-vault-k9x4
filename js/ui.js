@@ -1786,7 +1786,13 @@ export function renderNationalTab(state) {
         const lad = getNatLadderInfo(state);
         const olyCamp = state.olympicCampaign;
         const yCamp = state.youthNatCampaign;
-        const overage = olyCamp?.overageSlots || pickOverageTeammates(state, lad.isOverageEligible);
+        const activeNatNames = new Set((sqLive.players || []).map((pl) => pl.name));
+        const hasStaleOverage = olyCamp?.overageSlots && (!olyCamp.overageSyncedV2 || olyCamp.overageSlots.some((o) => !o.isMe && !activeNatNames.has(o.name)));
+        const overage = (!olyCamp || hasStaleOverage) ? pickOverageTeammates(state, lad.isOverageEligible) : olyCamp.overageSlots;
+        if (olyCamp && hasStaleOverage) {
+          olyCamp.overageSlots = overage;
+          olyCamp.overageSyncedV2 = true;
+        }
         const medalsTxt = (ys.medals || []).length ? ys.medals.map((m) => `<span class="pill ${m.medal === 'gold' ? 'pill-gold' : 'pill-soft'}">${esc(m.label)}</span>`).join(' ') : '<span class="small muted">暂无奖牌</span>';
         return `
           <div class="card">
@@ -1801,7 +1807,7 @@ export function renderNationalTab(state) {
             <div class="kv-row"><span class="kv-label">奥运会出场 / 进球</span><span class="kv-val gold tabular">${ys.olympicApps} 场 · ${ys.olympicGoals} 球</span></div>
             <div class="kv-row"><span class="kv-label">奥运奖牌陈列</span><span class="kv-val">${medalsTxt}</span></div>
             <div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(16,32,48,.05)">
-              <strong>本届 3 个超龄名额：</strong>${overage.map((o) => `${o.isMe ? '★ ' : ''}${esc(o.name)}（${esc(o.tag)}）`).join(' · ')}
+              <strong>本届 3 个超龄名额：</strong>${overage.map((o) => `${o.isMe ? '★ ' : ''}${esc(o.name)}（${o.age ? `${o.age}岁·` : ''}${esc(o.tag)}${o.ovr ? `·${o.ovr}` : ''}）`).join(' · ')}
             </div>
             ${state.activeNatCamp ? `<div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(120,85,204,.12);border:1px solid rgba(120,85,204,.4)"><strong>✈️ 正在随队征战【${esc(state.activeNatCamp.label)}】</strong>（${state.activeNatCamp.startDate} ~ ${state.activeNatCamp.endDate}）· 期间撞期俱乐部比赛自动缺阵代踢！</div>` : ''}
             ${olyCamp ? `<div class="small mt-6">🏅 <strong>${olyCamp.year} ${esc(olyCamp.intlName)}</strong>：${olyCamp.phase === 'group' ? `小组赛 (${olyCamp.groupPlayed}/3 · ${olyCamp.groupPts}分)` : olyCamp.phase === 'ko' ? '淘汰赛激战中' : olyCamp.phase === 'champion' ? '🥇 已夺金牌！' : olyCamp.phase === 'silver' ? '🥈 勇夺银牌！' : olyCamp.phase === 'bronze' ? '🥉 拼下铜牌！' : '已止步'}</div>` : ''}
