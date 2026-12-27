@@ -9083,6 +9083,28 @@ export function buyBackOwnedClubShare(state, pct = 10, partnerId = null) {
   return { ok: true, take, cost, myShare: oc.myShare };
 }
 
+// 按真实位置权重为自营俱乐部模拟破门射手（严格排除门将 GK！）
+function pickOwnedClubScorer(roster = []) {
+  const outfield = (roster || []).filter((p) => p && p.name && String(p.pos || p.role || '').toUpperCase() !== 'GK');
+  if (!outfield.length) return '';
+  const weighted = outfield.map((p) => {
+    const pos = String(p.pos || p.role || 'CM').toUpperCase();
+    const posW = /^(ST|CF|LW|RW)$/.test(pos) ? 5
+      : /^(CAM|LM|RM)$/.test(pos) ? 3
+      : /^(CM|CDM)$/.test(pos) ? 1.5
+      : 0.45;
+    const ovrMult = Math.max(0.6, ((Number(p.ovr) || 65) - 48) / 30);
+    return { name: p.name, w: posW * ovrMult };
+  });
+  const totalW = weighted.reduce((s, x) => s + x.w, 0);
+  let r = Math.random() * totalW;
+  for (const item of weighted) {
+    r -= item.w;
+    if (r <= 0) return item.name;
+  }
+  return weighted[0].name;
+}
+
 // 模拟自营俱乐部实时推进一轮真实所在国家联赛/洲际杯赛（同国同级对手，绝不再错配皇马巴萨！）
 function tickOwnedClubMatchday(state, oc, matchDate = null) {
   if (!oc) return;
@@ -9122,9 +9144,7 @@ function tickOwnedClubMatchday(state, oc, matchDate = null) {
   else { oc.losses += 1; }
   // 直接与积分榜排名算法同步，保证卡片显示名次与展开积分榜完全一致！
   buildOwnedClubLeagueTable(oc);
-  const scorer = (gf > 0 && oc.roster.length)
-    ? pick([...oc.roster].sort((a, b) => (b.ovr || 0) - (a.ovr || 0)).slice(0, Math.min(5, oc.roster.length))).name
-    : '';
+  const scorer = (gf > 0 && oc.roster.length) ? pickOwnedClubScorer(oc.roster) : '';
   const compLabel = isContMatch ? contName : (meta?.short || '联赛');
   const resTag = gf > ga ? '胜' : gf === ga ? '平' : '负';
   oc.recentMatches.unshift({

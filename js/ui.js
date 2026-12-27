@@ -2518,7 +2518,11 @@ export function renderMyClubTab(state) {
               <div class="small muted">本季战绩：<strong>${oc.wins || 0}胜 ${oc.draws || 0}平 ${oc.losses || 0}负 · ${oc.pts || 0}分</strong>${isHomeOwned ? ` · <span class="pill pill-green" style="font-size:10px;padding:0 5px">🔗 与当前效力战绩同步</span>` : ''}${inUcl ? ` · <strong style="color:var(--purple)">已获${esc(ocContName)}资格，与国内顶级联赛同步双线作战，同洲强强相遇可触发「老板德比」！</strong>` : isHomeOwned ? '' : `（赛季末排名前3升入上级联赛；达顶级联赛并提升阵容可同步兼战${esc(ocContName)}！）`}</div>
               ${(oc.recentMatches || []).length ? `
                 <div class="small mt-6" style="line-height:1.55">
-                  ${oc.recentMatches.slice(0, 5).map((m) => `<div><span class="pill ${m.tag === '胜' ? 'pill-green' : m.tag === '平' ? 'pill-soft' : 'pill-red'}" style="font-size:10px;padding:0 5px">${esc(m.comp)}·${m.tag}</span> ${esc(m.score)} vs ${esc(m.opp)}${m.scorer ? ` <span class="muted">(${esc(m.scorer)}破门)</span>` : ''}</div>`).join('')}
+                  ${oc.recentMatches.slice(0, 5).map((m) => {
+                    const isGkScorer = Boolean(m.scorer && (oc.roster || []).some((r) => r.name === m.scorer && String(r.pos || r.role || '').toUpperCase() === 'GK'));
+                    const scName = isGkScorer ? '' : m.scorer;
+                    return `<div><span class="pill ${m.tag === '胜' ? 'pill-green' : m.tag === '平' ? 'pill-soft' : 'pill-red'}" style="font-size:10px;padding:0 5px">${esc(m.comp)}·${m.tag}</span> ${esc(m.score)} vs ${esc(m.opp)}${scName ? ` <span class="muted">(${esc(scName)}破门)</span>` : ''}</div>`;
+                  }).join('')}
                 </div>
               ` : `<div class="small muted mt-6">推进日常赛程时，你的俱乐部每周会自动踢一轮联赛/欧冠并刷新战报。</div>`}
               ${oc.lastSummary ? `<div class="small muted mt-6">上季回顾：${esc(oc.lastSummary)}</div>` : ''}
