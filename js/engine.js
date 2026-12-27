@@ -4,6 +4,7 @@ import {
   ACADEMIES, FAMILY_BACKGROUNDS, BODY_TYPES, PREFERRED_FEET, INJURY_TRAITS, NIGHTLIFE_ITEMS,
   WEDDING_TIERS, PARTNER_TEMPERS, STAR_WAGS_POOL, AGENTS_POOL, ERA_RIVAL_POOL,
   PARTNER_NAMES, PARTNER_ROLES, BABY_NAMES_FIRST, REAL_CLUB_PLAYERS, REAL_PLAYER_RATINGS, REAL_STAR_POOL, SQUAD_LADDER, BOOTS_SHOP,
+  PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
   RARITY_META, NATIONALITIES, POSITIONS, ALL_STAT_KEYS,
   STAT_CATEGORIES, STAT_META, TRAIT_POOL, MATCH_SKILLS, SKILL_TIER_BY_LV, TRAINERS,
   CLUB_TIERS, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, FORMATIONS, resolveRealPlayerPos, GOAT_LEGENDS,
@@ -8665,6 +8666,7 @@ export function finalizeSeason(state) {
   evolveChildrenTalentSeason(state);
   // 婚姻纪念周年、模范好丈夫洗白、忽视女友略降好感、自然生子与出轨暗雷结算（仅开启「私生活」秘密开关时触发弹窗！）
   ensureFamilyState(state);
+  settleHomeLifeSeason(state, passiveIncome);
   if (state.marriage) {
     state.marriage.years = (state.marriage.years || 0) + 1;
     const sp = getSpouse(state);
@@ -8969,6 +8971,478 @@ export function ensureFamilyState(state) {
   } else {
     state.partners.forEach((p) => { if (p.status === '正室妻子') p.status = '正牌女友'; });
   }
+  ensureHomeLifeState(state);
+}
+
+// ==================== 家庭生活、家庭基金与伴侣职业双向财务系统 ====================
+function recordFundLedger(hl, entry) {
+  if (!hl) return;
+  if (!Array.isArray(hl.fundLedger)) hl.fundLedger = [];
+  hl.fundLedger.unshift({
+    date: entry.date || '',
+    dir: entry.dir || 'in',
+    tag: entry.tag || '家庭账目',
+    amount: Math.max(0, Math.round(entry.amount || 0)),
+    note: entry.note || '',
+  });
+  if (hl.fundLedger.length > 24) hl.fundLedger = hl.fundLedger.slice(0, 24);
+}
+
+function addFamilyLog(hl, text, dateStr = '') {
+  if (!hl) return;
+  if (!Array.isArray(hl.familyLog)) hl.familyLog = [];
+  hl.familyLog.unshift({ date: dateStr, text });
+  if (hl.familyLog.length > 20) hl.familyLog = hl.familyLog.slice(0, 20);
+}
+
+function calcPartnerCareerIncome(careerObj, lv = 1) {
+  if (!careerObj || careerObj.id === 'homemaker') return 0;
+  return Math.round(careerObj.annualIncome * (1 + (Math.max(1, lv) - 1) * 0.45));
+}
+
+export function ensurePartnerCareer(pt) {
+  if (!pt) return null;
+  if (!pt.careerId || !PARTNER_CAREERS.some((c) => c.id === pt.careerId)) {
+    const matched = PARTNER_CAREERS.find((c) => c.id !== 'homemaker' && c.matchRe.test(pt.role || ''));
+    const chosen = matched || PARTNER_CAREERS.filter((c) => c.id !== 'homemaker')[Math.abs(String(pt.name || '').charCodeAt(0) || 0) % (PARTNER_CAREERS.length - 1)];
+    pt.careerId = chosen.id;
+    pt.careerLv = 1;
+    pt.prevCareerId = chosen.id;
+  }
+  const career = PARTNER_CAREERS.find((c) => c.id === pt.careerId) || PARTNER_CAREERS[0];
+  pt.careerLv = clamp(pt.careerLv || 1, 1, career.maxLv || 5);
+  pt.careerName = career.name;
+  pt.careerIcon = career.icon;
+  pt.annualIncome = calcPartnerCareerIncome(career, pt.careerLv);
+  pt.annualFundShare = pt.careerId === 'homemaker' ? 0 : pt.status === '正室妻子' ? 0.6 : pt.status === '正牌女友' ? 0.2 : 0;
+  return career;
+}
+
+function buildInitialFamilyMembers(state) {
+  const famId = state?.player?.familyId || 'middle';
+  const surname = (state?.player?.name || '李').slice(0, 1);
+  const pAge = state?.player?.age || 15;
+  const fAge = pAge + randInt(24, 30);
+  const mAge = pAge + randInt(22, 27);
+  const presets = {
+    tycoon: [
+      { roleLabel: '父亲', name: `${surname}振华`, age: fAge, job: '集团董事长', annualIncome: 380000, bond: 78, health: 86 },
+      { roleLabel: '母亲', name: '周婉宁', age: mAge, job: '家族基金会理事', annualIncome: 120000, bond: 82, health: 88 },
+      { roleLabel: '妹妹', name: `${surname}可欣`, age: Math.max(10, pAge - 3), job: '留学生', annualIncome: 0, bond: 80, health: 96 },
+    ],
+    dynasty: [
+      { roleLabel: '父亲', name: `${surname}国栋`, age: fAge, job: '退役国脚/青训总监', annualIncome: 140000, bond: 84, health: 86 },
+      { roleLabel: '母亲', name: '林静娴', age: mAge, job: '高校体育教师', annualIncome: 75000, bond: 86, health: 90 },
+    ],
+    middle: [
+      { roleLabel: '父亲', name: `${surname}建国`, age: fAge, job: '企业项目经理', annualIncome: 55000, bond: 82, health: 86 },
+      { roleLabel: '母亲', name: '王秀芳', age: mAge, job: '中学语文教师', annualIncome: 45000, bond: 86, health: 88 },
+      { roleLabel: '姐姐', name: `${surname}雨桐`, age: pAge + 4, job: '设计师', annualIncome: 25000, bond: 80, health: 94 },
+    ],
+    working: [
+      { roleLabel: '父亲', name: `${surname}德明`, age: fAge, job: '技术骨干/电工', annualIncome: 28000, bond: 86, health: 82 },
+      { roleLabel: '母亲', name: '陈桂兰', age: mAge, job: '超市店长', annualIncome: 22000, bond: 88, health: 84 },
+    ],
+    humble: [
+      { roleLabel: '父亲', name: `${surname}志强`, age: fAge, job: '货运司机', annualIncome: 15000, bond: 88, health: 80 },
+      { roleLabel: '母亲', name: '赵慧珍', age: mAge, job: '社区餐饮店主', annualIncome: 15000, bond: 90, health: 82 },
+      { roleLabel: '弟弟', name: `${surname}小虎`, age: Math.max(8, pAge - 4), job: '体校少年', annualIncome: 0, bond: 86, health: 96 },
+    ],
+    single_parent: [
+      { roleLabel: '母亲', name: '张梅芳', age: mAge, job: '个体裁缝店主', annualIncome: 18000, bond: 95, health: 82 },
+    ],
+  };
+  const chosen = presets[famId] || presets.middle;
+  return chosen.map((m, idx) => ({ id: `fam_mem_${idx + 1}`, ...m }));
+}
+
+export function ensureHomeLifeState(state) {
+  if (!state) return null;
+  if (!state.homeLife || typeof state.homeLife !== 'object') {
+    const startFund = state.player?.familyId === 'tycoon' ? 120000 : state.player?.familyId === 'dynasty' ? 50000 : state.player?.familyId === 'middle' ? 20000 : 5000;
+    state.homeLife = {
+      happiness: 74,
+      fund: startFund,
+      fundAutoRate: 0.15,
+      fundLedger: startFund > 0 ? [{ date: state.date || '2026-08-01', dir: 'in', tag: '家庭启动金', amount: startFund, note: '家人攒下的家庭备用金' }] : [],
+      members: buildInitialFamilyMembers(state),
+      pet: null,
+      homeAssetId: null,
+      familyLog: [{ date: state.date || '2026-08-01', text: '🏡 建起专属家庭档案，家人永远是你球场背后的港湾。' }],
+      lastMatchInviteYear: 0,
+      lastPetPlayDate: '',
+    };
+  }
+  const hl = state.homeLife;
+  if (!Array.isArray(hl.members) || !hl.members.length) hl.members = buildInitialFamilyMembers(state);
+  if (!Array.isArray(hl.fundLedger)) hl.fundLedger = [];
+  if (!Array.isArray(hl.familyLog)) hl.familyLog = [];
+  if (typeof hl.fund !== 'number' || !Number.isFinite(hl.fund)) hl.fund = 0;
+  if (typeof hl.happiness !== 'number' || !Number.isFinite(hl.happiness)) hl.happiness = 72;
+  if (typeof hl.fundAutoRate !== 'number') hl.fundAutoRate = 0.15;
+  (state.partners || []).forEach((pt) => ensurePartnerCareer(pt));
+  return hl;
+}
+
+export function getFamilyCashflowPreview(state) {
+  const hl = ensureHomeLifeState(state);
+  const membersIn = (hl.members || []).reduce((s, m) => s + ((m.age || 0) < 65 ? (m.annualIncome || 0) : 0), 0);
+  const sp = state.marriage ? (state.partners || []).find((p) => p.id === state.marriage.spouseId) : null;
+  let spouseIn = 0;
+  let gfIn = 0;
+  let yieldBonus = 0;
+  (state.partners || []).forEach((pt) => {
+    const career = ensurePartnerCareer(pt);
+    if (!career) return;
+    if (sp && pt.id === sp.id) {
+      spouseIn += Math.round((pt.annualIncome || 0) * 0.6);
+      yieldBonus = Math.max(yieldBonus, career.fundYieldBonus || 0);
+    } else if (pt.status === '正牌女友' && (pt.affinity || 0) >= 65) {
+      gfIn += Math.round((pt.annualIncome || 0) * 0.2);
+      yieldBonus = Math.max(yieldBonus, career.fundYieldBonus || 0);
+    }
+  });
+  const estPlayerWageYear = Math.round((state.club?.wage || 0) * 52 * (hl.fundAutoRate || 0));
+  const yieldRate = Number((0.04 + yieldBonus).toFixed(2));
+  const interestEst = Math.round((hl.fund || 0) * yieldRate);
+  const petCost = hl.pet ? (FAMILY_PETS.find((x) => x.id === hl.pet.id)?.yearlyCost || 8000) : 0;
+  const totalIn = estPlayerWageYear + membersIn + spouseIn + gfIn + interestEst;
+  return { estPlayerWageYear, membersIn, spouseIn, gfIn, yieldRate, interestEst, petCost, totalIn, netEst: totalIn - petCost };
+}
+
+function settleHomeLifeSeason(state, passiveIncome = 0) {
+  const hl = ensureHomeLifeState(state);
+  const flow = getFamilyCashflowPreview(state);
+  // 1) 个人年度工资/奖金按设定比例自动划转家庭基金
+  const autoBase = Math.max(0, Math.round(((state.club?.wage || 0) * 52) + (passiveIncome > 0 ? passiveIncome * 0.1 : 0)));
+  const autoTake = Math.min(state.player.cash, Math.round(autoBase * (hl.fundAutoRate || 0)));
+  if (autoTake > 0) {
+    state.player.cash -= autoTake;
+    hl.fund += autoTake;
+    recordFundLedger(hl, { date: state.date, dir: 'in', tag: '个人工资划转', amount: autoTake, note: `按 ${Math.round(hl.fundAutoRate * 100)}% 自动存入家庭基金` });
+  }
+  // 2) 原生家人工作供款 + 年龄推进
+  let memSum = 0;
+  hl.members.forEach((m) => {
+    m.age = (m.age || 40) + 1;
+    if (m.age < 65 && (m.annualIncome || 0) > 0) memSum += m.annualIncome;
+    if (m.age >= 60) m.health = clamp((m.health || 80) - randInt(2, 5), 35, 100);
+  });
+  if (memSum > 0) {
+    hl.fund += memSum;
+    recordFundLedger(hl, { date: state.date, dir: 'in', tag: '父母家人供款', amount: memSum, note: '家人年度薪资贴补家用' });
+  }
+  // 3) 配偶/正牌女友职业年薪汇入家庭基金
+  if (flow.spouseIn > 0) {
+    hl.fund += flow.spouseIn;
+    recordFundLedger(hl, { date: state.date, dir: 'in', tag: '妻子职业收入', amount: flow.spouseIn, note: '妻子将 60% 年薪投入家庭基金' });
+  }
+  if (flow.gfIn > 0) {
+    hl.fund += flow.gfIn;
+    recordFundLedger(hl, { date: state.date, dir: 'in', tag: '女友职业资助', amount: flow.gfIn, note: '正牌女友支持 20% 年薪进家庭基金' });
+  }
+  // 4) 家庭基金稳健理财收益
+  const interest = Math.round(hl.fund * flow.yieldRate);
+  if (interest > 0) {
+    hl.fund += interest;
+    recordFundLedger(hl, { date: state.date, dir: 'in', tag: '基金稳健收益', amount: interest, note: `年化 ${Math.round(flow.yieldRate * 100)}%` });
+  }
+  // 5) 宠物年度开销与幸福度结算
+  if (flow.petCost > 0) {
+    const pay = Math.min(hl.fund, flow.petCost);
+    hl.fund -= pay;
+    recordFundLedger(hl, { date: state.date, dir: 'out', tag: '宠物养护', amount: pay, note: `${hl.pet.name} 年度口粮与体检` });
+  }
+  // 6) 全职太太 / 宠物温暖加成
+  const sp = state.marriage ? (state.partners || []).find((p) => p.id === state.marriage.spouseId) : null;
+  if (sp && sp.careerId === 'homemaker') hl.happiness = clamp(hl.happiness + 4, 10, 100);
+  if (hl.pet) hl.happiness = clamp(hl.happiness + 2, 10, 100);
+  const netYear = autoTake + memSum + flow.spouseIn + flow.gfIn + interest - flow.petCost;
+  if (netYear !== 0) {
+    addFamilyLog(hl, `${state.seasonYear - 1}季家庭基金净增 ${formatMoney(Math.max(0, netYear))}（余额 ${formatMoney(hl.fund)}）`, state.date);
+    addLog(state, `🏡 家庭基金年度结算：净入账 +${formatMoney(Math.max(0, netYear))}，当前余额 ${formatMoney(hl.fund)}！`);
+  }
+}
+
+export function setFamilyAutoRate(state, rate) {
+  const hl = ensureHomeLifeState(state);
+  const r = clamp(Number(rate) || 0, 0, 0.5);
+  hl.fundAutoRate = r;
+  return { ok: true, rate: r };
+}
+
+export function depositFamilyFund(state, amount) {
+  const hl = ensureHomeLifeState(state);
+  const amt = Math.round(Number(amount) || 0);
+  if (amt <= 0) return { ok: false, reason: '请输入有效的存入金额' };
+  if (state.player.cash < amt) return { ok: false, reason: `个人存款不足（需 ${formatMoney(amt)}）` };
+  state.player.cash -= amt;
+  hl.fund += amt;
+  hl.happiness = clamp(hl.happiness + (amt >= 200000 ? 6 : 2), 10, 100);
+  const sp = getSpouse(state);
+  if (sp && amt >= 100000) sp.affinity = clamp((sp.affinity || 70) + 4, 0, 100);
+  recordFundLedger(hl, { date: state.date, dir: 'in', tag: '自己存入基金', amount: amt, note: '补充家庭共同金库' });
+  addFamilyLog(hl, `向家庭基金存入 ${formatMoney(amt)}，家人赞叹你靠谱有担当！`, state.date);
+  return { ok: true, amount: amt, fund: hl.fund };
+}
+
+export function withdrawFamilyFund(state, amount) {
+  const hl = ensureHomeLifeState(state);
+  const amt = Math.round(Number(amount) || 0);
+  if (amt <= 0) return { ok: false, reason: '请输入有效的支取金额' };
+  if (hl.fund < amt) return { ok: false, reason: `家庭基金余额不足（当前 ${formatMoney(hl.fund)}）` };
+  const ratio = hl.fund > 0 ? amt / hl.fund : 0;
+  hl.fund -= amt;
+  state.player.cash += amt;
+  let note = '个人周转提取';
+  const sp = getSpouse(state);
+  if (ratio >= 0.45 && amt >= 100000 && (sp || state.partners.some((p) => p.status === '正牌女友'))) {
+    hl.happiness = clamp(hl.happiness - 5, 10, 100);
+    if (sp) sp.affinity = clamp((sp.affinity || 70) - 4, 0, 100);
+    note = '大额挪用基金，家人略微嘟囔了一下';
+  }
+  recordFundLedger(hl, { date: state.date, dir: 'out', tag: '自己取回个人用', amount: amt, note });
+  addFamilyLog(hl, `从家庭基金支取 ${formatMoney(amt)} 回个人账户（${note}）。`, state.date);
+  return { ok: true, amount: amt, fund: hl.fund, note };
+}
+
+export function givePartnerFromFund(state, partnerId, amount, source = 'fund') {
+  ensureFamilyState(state);
+  const hl = ensureHomeLifeState(state);
+  const pt = (state.partners || []).find((x) => x.id === partnerId);
+  if (!pt) return { ok: false, reason: '未找到该伴侣' };
+  const amt = Math.round(Number(amount) || 0);
+  if (amt <= 0) return { ok: false, reason: '请输入有效金额' };
+  if (source === 'fund') {
+    if (hl.fund < amt) return { ok: false, reason: `家庭基金不足（当前 ${formatMoney(hl.fund)}）` };
+    hl.fund -= amt;
+    recordFundLedger(hl, { date: state.date, dir: 'out', tag: `给${pt.name}用`, amount: amt, note: '家庭基金拨付零花/心意' });
+  } else {
+    if (state.player.cash < amt) return { ok: false, reason: `个人存款不足（需 ${formatMoney(amt)}）` };
+    state.player.cash -= amt;
+  }
+  const affGain = amt >= 500000 ? 18 : amt >= 100000 ? 11 : amt >= 50000 ? 7 : 4;
+  pt.affinity = clamp((pt.affinity || 65) + affGain, 0, 100);
+  pt.giftSpent = (pt.giftSpent || 0) + amt;
+  hl.happiness = clamp(hl.happiness + (pt.status === '正室妻子' ? 6 : 3), 10, 100);
+  if (state.marriage && pt.id === state.marriage.spouseId) {
+    state.marriage.suspicion = Math.max(0, (state.marriage.suspicion || 0) - 8);
+  }
+  addFamilyLog(hl, `从${source === 'fund' ? '家庭基金' : '个人存款'}拨付 ${formatMoney(amt)} 给【${pt.name}】（好感 +${affGain}）！`, state.date);
+  return { ok: true, amount: amt, affGain, partner: pt };
+}
+
+export function requestPartnerFundContribution(state, partnerId) {
+  ensureFamilyState(state);
+  const hl = ensureHomeLifeState(state);
+  const pt = (state.partners || []).find((x) => x.id === partnerId);
+  if (!pt) return { ok: false, reason: '未找到该伴侣' };
+  ensurePartnerCareer(pt);
+  if (pt.careerId === 'homemaker' || (pt.annualIncome || 0) <= 0) {
+    return { ok: false, reason: `【${pt.name}】当前为全职顾家，无职场年薪可注资` };
+  }
+  if (pt.lastFundAskYear === state.seasonYear) {
+    return { ok: false, reason: `本赛季已经请【${pt.name}】注资过家庭基金啦，下赛季再说吧！` };
+  }
+  const minAff = pt.status === '正室妻子' ? 50 : 62;
+  if ((pt.affinity || 0) < minAff) {
+    return { ok: false, reason: `好感不足（需 ≥ ${minAff}，先多关心她吧）` };
+  }
+  const pct = pt.status === '正室妻子' ? 0.45 : 0.28;
+  const contrib = Math.round(pt.annualIncome * pct);
+  pt.lastFundAskYear = state.seasonYear;
+  hl.fund += contrib;
+  hl.happiness = clamp(hl.happiness + 3, 10, 100);
+  recordFundLedger(hl, { date: state.date, dir: 'in', tag: `${pt.name}注资`, amount: contrib, note: `${pt.careerName}收入贴补家用` });
+  addFamilyLog(hl, `【${pt.name}】（${pt.careerName}）大方往家庭基金汇入 ${formatMoney(contrib)}：“咱们一家人共同奋斗！”`, state.date);
+  return { ok: true, amount: contrib, partner: pt };
+}
+
+export function investPartnerCareer(state, partnerId, source = 'fund') {
+  ensureFamilyState(state);
+  const hl = ensureHomeLifeState(state);
+  const pt = (state.partners || []).find((x) => x.id === partnerId);
+  if (!pt) return { ok: false, reason: '未找到该伴侣' };
+  const career = ensurePartnerCareer(pt);
+  if (!career || career.id === 'homemaker') return { ok: false, reason: '请先让她复出职场后再投入事业升级资金' };
+  if ((pt.careerLv || 1) >= (career.maxLv || 5)) return { ok: false, reason: `【${pt.name}】的【${career.name}】已达行业顶峰 Lv.${career.maxLv}！` };
+  const cost = Math.round(career.upgradeBase * Math.pow(1.65, (pt.careerLv || 1) - 1));
+  if (source === 'fund') {
+    if (hl.fund < cost) return { ok: false, reason: `家庭基金不足（需 ${formatMoney(cost)}）` };
+    hl.fund -= cost;
+    recordFundLedger(hl, { date: state.date, dir: 'out', tag: `支持${pt.name}事业`, amount: cost, note: `${career.name}升级至 Lv.${(pt.careerLv || 1) + 1}` });
+  } else {
+    if (state.player.cash < cost) return { ok: false, reason: `个人存款不足（需 ${formatMoney(cost)}）` };
+    state.player.cash -= cost;
+  }
+  pt.careerLv = (pt.careerLv || 1) + 1;
+  pt.annualIncome = calcPartnerCareerIncome(career, pt.careerLv);
+  pt.affinity = clamp((pt.affinity || 65) + 12, 0, 100);
+  hl.happiness = clamp(hl.happiness + 8, 10, 100);
+  addFamilyLog(hl, `投入 ${formatMoney(cost)} 支持【${pt.name}】升级【${career.name} Lv.${pt.careerLv}】，年薪飙升至 ${formatMoney(pt.annualIncome)}！`, state.date);
+  return { ok: true, cost, lv: pt.careerLv, annualIncome: pt.annualIncome, partner: pt };
+}
+
+export function togglePartnerFullTime(state, partnerId) {
+  ensureFamilyState(state);
+  const hl = ensureHomeLifeState(state);
+  const pt = (state.partners || []).find((x) => x.id === partnerId);
+  if (!pt) return { ok: false, reason: '未找到该伴侣' };
+  ensurePartnerCareer(pt);
+  if (pt.careerId === 'homemaker') {
+    pt.careerId = pt.prevCareerId && pt.prevCareerId !== 'homemaker' ? pt.prevCareerId : 'fashion_designer';
+    ensurePartnerCareer(pt);
+    hl.happiness = clamp(hl.happiness + 2, 10, 100);
+    addFamilyLog(hl, `【${pt.name}】重返职场担任【${pt.careerName}】（年薪 ${formatMoney(pt.annualIncome)}）！`, state.date);
+    return { ok: true, mode: 'work', partner: pt };
+  }
+  pt.prevCareerId = pt.careerId;
+  pt.careerId = 'homemaker';
+  ensurePartnerCareer(pt);
+  hl.happiness = clamp(hl.happiness + 8, 10, 100);
+  pt.affinity = clamp((pt.affinity || 65) + 6, 0, 100);
+  addFamilyLog(hl, `【${pt.name}】暂时放下工作全职照料家庭，全家幸福度飙升 +8！`, state.date);
+  return { ok: true, mode: 'home', partner: pt };
+}
+
+export function spendFamilyFundExpense(state, itemId) {
+  const hl = ensureHomeLifeState(state);
+  const item = FAMILY_EXPENSE_ITEMS.find((x) => x.id === itemId);
+  if (!item) return { ok: false, reason: '未找到该家用项目' };
+  if (hl.fund < item.cost) return { ok: false, reason: `家庭基金余额不足（需 ${formatMoney(item.cost)}，先往基金存点钱吧！）` };
+  hl.fund -= item.cost;
+  hl.happiness = clamp(hl.happiness + item.happiness, 10, 100);
+  hl.members.forEach((m) => {
+    m.bond = clamp((m.bond || 75) + item.bond, 10, 100);
+    if (item.health) m.health = clamp((m.health || 80) + item.health, 20, 100);
+  });
+  state.player.morale = clamp(state.player.morale + (item.morale || 0), 15, 100);
+  if (item.stamina) state.player.stamina = clamp(state.player.stamina + item.stamina, 20, 100);
+  if (item.discipline) state.personality.discipline = clamp((state.personality.discipline || 50) + item.discipline, 10, 100);
+  recordFundLedger(hl, { date: state.date, dir: 'out', tag: item.name, amount: item.cost, note: '家庭基金家用支出' });
+  addFamilyLog(hl, `${item.icon} 动用家庭基金 ${formatMoney(item.cost)} 完成【${item.name}】，幸福度 ${hl.happiness}！`, state.date);
+  return { ok: true, item, happiness: hl.happiness, fund: hl.fund };
+}
+
+export function spendChildFromFund(state, childId, itemId) {
+  const hl = ensureHomeLifeState(state);
+  const ch = (state.children || []).find((c) => c.id === childId && c.recognized);
+  if (!ch) return { ok: false, reason: '未找到该子女' };
+  const item = CHILD_FUND_ITEMS.find((x) => x.id === itemId);
+  if (!item) return { ok: false, reason: '未找到该培养项目' };
+  if (ch.lastFundItemYear === state.seasonYear && ch.lastFundItemId === itemId) {
+    return { ok: false, reason: `本赛季已经为【${ch.name}】安排过【${item.name}】啦！` };
+  }
+  if (hl.fund < item.cost) return { ok: false, reason: `家庭基金余额不足（需 ${formatMoney(item.cost)}）` };
+  hl.fund -= item.cost;
+  ch.talent = clamp((ch.talent || 65) + item.talent, 35, 98);
+  ch.discipline = clamp((ch.discipline || 60) + item.discipline, 20, 99);
+  ch.lastFundItemYear = state.seasonYear;
+  ch.lastFundItemId = itemId;
+  if (!Array.isArray(ch.talentHistory)) ch.talentHistory = [];
+  ch.talentHistory.unshift(`${state.seasonYear}季 基金资助【${item.name}】潜+${item.talent}`);
+  hl.happiness = clamp(hl.happiness + item.happiness, 10, 100);
+  recordFundLedger(hl, { date: state.date, dir: 'out', tag: `${ch.name}·${item.name}`, amount: item.cost, note: '家庭基金育儿专项支出' });
+  addFamilyLog(hl, `${item.icon} 动用家庭基金 ${formatMoney(item.cost)} 为【${ch.name}】报名【${item.name}】（潜力 → ${ch.talent}）！`, state.date);
+  return { ok: true, item, child: ch, fund: hl.fund };
+}
+
+export function meetWholesomePartner(state) {
+  ensureFamilyState(state);
+  const hl = ensureHomeLifeState(state);
+  const existing = (state.partners || []).filter((p) => p.status === '正室妻子' || p.status === '正牌女友');
+  if (state.marriage) return { ok: false, reason: '你已组建幸福家庭，专心陪伴爱人就好啦！' };
+  if (existing.length >= 1) return { ok: false, reason: `你已有认真交往的对象【${existing[0].name}】，先专一相处吧！` };
+  const cost = 10000;
+  if (state.player.cash < cost) return { ok: false, reason: `咖啡约会小开销需 ${formatMoney(cost)}` };
+  state.player.cash -= cost;
+  const used = new Set((state.partners || []).map((p) => p.name));
+  const pool = PARTNER_NAMES.filter((n) => !used.has(n));
+  const name = pool.length ? pick(pool) : `${pick(PARTNER_NAMES)}·知己`;
+  const career = pick(PARTNER_CAREERS.filter((c) => c.id !== 'homemaker'));
+  const pt = {
+    id: `pt_home_${Date.now()}_${randInt(10, 99)}`,
+    name,
+    role: career.name,
+    perk: career.desc,
+    status: '正牌女友',
+    affinity: randInt(58, 68),
+    temperId: Math.random() < 0.65 ? 'gentle' : 'career',
+    temperLabel: '',
+    dateCount: 1,
+    giftSpent: cost,
+    knownSince: state.seasonYear || 2026,
+    careerId: career.id,
+    careerLv: 1,
+    prevCareerId: career.id,
+  };
+  pt.temperLabel = (PARTNER_TEMPERS.find((t) => t.id === pt.temperId) || PARTNER_TEMPERS[0]).label;
+  ensurePartnerCareer(pt);
+  state.partners.push(pt);
+  hl.happiness = clamp(hl.happiness + 6, 10, 100);
+  addFamilyLog(hl, `🌸 经亲友介绍认识了【${pt.name}】（${pt.careerName}，年薪 ${formatMoney(pt.annualIncome)}），彼此颇有好感！`, state.date);
+  return { ok: true, partner: pt };
+}
+
+export function adoptFamilyPet(state, petId) {
+  const hl = ensureHomeLifeState(state);
+  const pet = FAMILY_PETS.find((x) => x.id === petId);
+  if (!pet) return { ok: false, reason: '未找到该宠物' };
+  const payFromFund = hl.fund >= pet.adoptCost;
+  if (!payFromFund && state.player.cash < pet.adoptCost) {
+    return { ok: false, reason: `领养需 ${formatMoney(pet.adoptCost)}（基金与个人存款均不足）` };
+  }
+  if (payFromFund) {
+    hl.fund -= pet.adoptCost;
+    recordFundLedger(hl, { date: state.date, dir: 'out', tag: `领养${pet.name}`, amount: pet.adoptCost, note: '家庭新增萌宠成员' });
+  } else {
+    state.player.cash -= pet.adoptCost;
+  }
+  hl.pet = { id: pet.id, name: pet.name, icon: pet.icon, bond: 78 };
+  hl.happiness = clamp(hl.happiness + pet.happinessBonus, 10, 100);
+  addFamilyLog(hl, `${pet.icon} 欢迎新成员【${pet.name}】回家！家庭幸福度 +${pet.happinessBonus}！`, state.date);
+  return { ok: true, pet: hl.pet };
+}
+
+export function playWithFamilyPet(state) {
+  const hl = ensureHomeLifeState(state);
+  if (!hl.pet) return { ok: false, reason: '家里还没有领养宠物' };
+  if (hl.lastPetPlayDate === state.date) return { ok: false, reason: '今天已经陪毛孩子玩过啦，明天再互动吧！' };
+  hl.lastPetPlayDate = state.date;
+  hl.pet.bond = clamp((hl.pet.bond || 78) + 6, 0, 100);
+  hl.happiness = clamp(hl.happiness + 3, 10, 100);
+  state.player.morale = clamp(state.player.morale + 5, 15, 100);
+  return { ok: true, pet: hl.pet };
+}
+
+export function setFamilyHomeAsset(state, assetId) {
+  const hl = ensureHomeLifeState(state);
+  if (assetId === 'default') {
+    hl.homeAssetId = null;
+    return { ok: true, name: '老家公寓' };
+  }
+  if (!['apt', 'villa', 'private_island'].includes(assetId) || !state.assets.includes(assetId)) {
+    return { ok: false, reason: '需先在「个人 → 置业」购置该房产后才能设为家庭大本营' };
+  }
+  hl.homeAssetId = assetId;
+  const a = ASSETS.find((x) => x.id === assetId);
+  hl.happiness = clamp(hl.happiness + 8, 10, 100);
+  addFamilyLog(hl, `🔑 将【${a?.name || assetId}】设为家庭大本营，全家搬进温馨新居！`, state.date);
+  return { ok: true, name: a?.name || assetId };
+}
+
+export function inviteFamilyToMatch(state) {
+  const hl = ensureHomeLifeState(state);
+  if (hl.lastMatchInviteYear === state.seasonYear) {
+    return { ok: false, reason: '本赛季已经请家人来包厢现场看过球啦！' };
+  }
+  hl.lastMatchInviteYear = state.seasonYear;
+  hl.happiness = clamp(hl.happiness + 7, 10, 100);
+  hl.members.forEach((m) => { m.bond = clamp((m.bond || 75) + 6, 10, 100); });
+  state.player.morale = clamp(state.player.morale + 10, 15, 100);
+  state.matchBuff = (state.matchBuff || 0) + 2;
+  addFamilyLog(hl, '🏟️ 邀请父母与家人坐进 VIP 包厢现场助威，获得接下来 2 场比赛【家人助威 +5%】状态！', state.date);
+  return { ok: true };
 }
 
 export function getSpouse(state) {

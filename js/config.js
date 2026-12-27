@@ -1722,3 +1722,42 @@ export const LICENSE_LEVELS = [
   { lv: 3, name: 'UEFA A级教练证' },
   { lv: 4, name: 'UEFA Pro 职业级执照' },
 ];
+
+// 对象 / 女友职业库（真实年收入 + 可投入资金升级事业 + 自动/按需反哺家庭基金！）
+export const PARTNER_CAREERS = [
+  { id: 'fashion_designer', name: '知名时装设计师', icon: '👗', annualIncome: 450000, fundYieldBonus: 0, happinessBonus: 2, upgradeBase: 180000, maxLv: 5, matchRe: /超模|模特|时尚|网红|名媛|车模/, desc: '设计联名与秀场分红丰厚，事业升级后年收入飙升。' },
+  { id: 'sports_anchor', name: '体育女主播/解说', icon: '🎙️', annualIncome: 380000, fundYieldBonus: 0, happinessBonus: 2, upgradeBase: 150000, maxLv: 5, matchRe: /主播|记者|啦啦队/, desc: '自带圈内曝光与节目通告收入，常能帮你稳定舆论口碑。' },
+  { id: 'doctor', name: '三甲医院主治医生', icon: '🩺', annualIncome: 260000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 120000, maxLv: 5, matchRe: /医|营养/, desc: '细心照料全家健康与你的伤病恢复，收入稳定可靠。' },
+  { id: 'banker', name: '金融投行副总裁', icon: '💼', annualIncome: 850000, fundYieldBonus: 0.03, happinessBonus: 1, upgradeBase: 320000, maxLv: 5, matchRe: /千金|经纪人|豪门/, desc: '顶级高薪职业，并让家庭基金年化理财收益额外 +3%！' },
+  { id: 'professor', name: '大学建筑系教授', icon: '🏛️', annualIncome: 220000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 100000, maxLv: 5, matchRe: /艺术|校花|教师/, desc: '书香门第底蕴深厚，非常利于孩子文化素养与自律成长。' },
+  { id: 'fitness_founder', name: '瑜伽/健身工作室主理人', icon: '🧘‍♀️', annualIncome: 320000, fundYieldBonus: 0, happinessBonus: 3, upgradeBase: 140000, maxLv: 5, matchRe: /健身|运动|空姐/, desc: '帮你严格管理饮食与恢复状态，门店扩建后现金流极稳。' },
+  { id: 'brand_founder', name: '新锐品牌电商创始人', icon: '🛍️', annualIncome: 600000, fundYieldBonus: 0.01, happinessBonus: 2, upgradeBase: 260000, maxLv: 5, matchRe: /主理|品牌|派对/, desc: '成长上限最高的创业赛道，砸钱帮她扩店后回报惊人！' },
+  { id: 'illustrator', name: '独立插画/摄影师', icon: '🎨', annualIncome: 180000, fundYieldBonus: 0, happinessBonus: 5, upgradeBase: 90000, maxLv: 5, matchRe: /插画|摄影/, desc: '时间自由、情绪价值拉满，能把家里打理得温馨浪漫。' },
+  { id: 'pianist', name: '职业钢琴演奏家', icon: '🎹', annualIncome: 350000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 150000, maxLv: 5, matchRe: /钢琴|音乐/, desc: '巡演与教学收入可观，家庭氛围优雅舒心。' },
+  { id: 'homemaker', name: '全职顾家主心骨', icon: '🏡', annualIncome: 0, fundYieldBonus: 0, happinessBonus: 8, upgradeBase: 0, maxLv: 1, matchRe: /^全职/, desc: '虽无职场年薪，但全力打理家庭与育儿，全家幸福度大幅提升。' },
+];
+
+// 家庭宠物库
+export const FAMILY_PETS = [
+  { id: 'golden', name: '金毛犬·土豆', icon: '🐕', adoptCost: 12000, yearlyCost: 8000, happinessBonus: 7, desc: '温顺黏人的大暖男，每天训练回家摇尾巴迎接你。' },
+  { id: 'shiba', name: '柴犬·阿呆', icon: '🐕‍🦺', adoptCost: 15000, yearlyCost: 8000, happinessBonus: 7, desc: '表情包制造机，全家笑点担当，孩子最爱跟他疯跑。' },
+  { id: 'ragdoll', name: '布偶猫·团子', icon: '🐈', adoptCost: 18000, yearlyCost: 6000, happinessBonus: 6, desc: '安静优雅的小仙女，最适合赛后窝在沙发上撸猫解压。' },
+  { id: 'labrador', name: '拉布拉多·球球', icon: '🐶', adoptCost: 10000, yearlyCost: 8000, happinessBonus: 6, desc: '精力旺盛爱叼足球，完美陪娃在院子里练习停球！' },
+];
+
+// 家庭基金日常/父母/团聚开支
+export const FAMILY_EXPENSE_ITEMS = [
+  { id: 'holiday_feast', name: '节日团聚家宴', icon: '🥟', cost: 30000, happiness: 9, bond: 10, health: 0, morale: 8, stamina: 4, discipline: 2, desc: '春节/圣诞热热闹闹吃顿团圆饭，全家人心齐暖洋洋。' },
+  { id: 'parents_checkup', name: '父母全面体检+滋补', icon: '🩺', cost: 50000, happiness: 7, bond: 12, health: 18, morale: 5, stamina: 0, discipline: 2, desc: '安排三甲高端体检和保健调理，明显延缓父母衰老！' },
+  { id: 'home_appliance', name: '全屋智能家居升级', icon: '🛋️', cost: 80000, happiness: 8, bond: 6, health: 4, morale: 7, stamina: 6, discipline: 0, desc: '换上护腰床垫、按摩椅与影音室，回家幸福感直接起飞。' },
+  { id: 'parents_gift', name: '孝心大红包与礼物', icon: '🧧', cost: 100000, happiness: 8, bond: 16, health: 4, morale: 6, stamina: 0, discipline: 3, desc: '悄悄给爸妈包个大红包再买块好表，让他们在亲戚前风光！' },
+  { id: 'family_vacation', name: '全家海岛悠闲度假', icon: '🏖️', cost: 150000, happiness: 14, bond: 12, health: 10, morale: 14, stamina: 20, discipline: 0, desc: '暂别赛场喧嚣陪家人看海充电，士气与体能双回满！' },
+];
+
+// 家庭基金子女专项培养项目
+export const CHILD_FUND_ITEMS = [
+  { id: 'interest_class', name: '艺术/语言兴趣班', icon: '🎨', cost: 50000, talent: 1, discipline: 2, happiness: 5, desc: '拓宽视野培养气质，综合潜能小幅提升。' },
+  { id: 'intl_school', name: '顶尖国际学校', icon: '🏫', cost: 250000, talent: 2, discipline: 4, happiness: 6, desc: '双语与名校教育环境，自律和眼界同步拉升。' },
+  { id: 'youth_coach', name: '青训私教特训营', icon: '⚽', cost: 450000, talent: 3, discipline: 5, happiness: 4, desc: '聘请前职业梯队教练一对一打磨球感，潜力大幅上涨！' },
+  { id: 'study_trust', name: '海外留学/成长信托', icon: '🎓', cost: 1000000, talent: 2, discipline: 6, happiness: 10, desc: '为孩子存下独立教育创业基金，全家安心感直接拉满。' },
+];

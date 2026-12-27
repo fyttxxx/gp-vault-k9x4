@@ -6,6 +6,7 @@ import {
   STAT_CATEGORIES, TRAIT_POOL, TIER_LABELS, MATCH_SKILLS, SKILL_TIER_BY_LV, TRAINERS,
   PERSONALITY_META, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, LICENSE_LEVELS,
   WEDDING_TIERS, AGENTS_POOL,
+  PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
 } from './config.js';
 import {
   calcOvr, calcGkOvrBreakdown, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
@@ -24,6 +25,7 @@ import {
   OWNED_CLUB_SPONSORS, buildOwnedClubLeagueTable, ensureClubLeadership,
   calcGoatLeaderboard, getRecordTrackers,
   ensureFamilyState, getSpouse, calcDivorceCost,
+  ensureHomeLifeState, ensurePartnerCareer, getFamilyCashflowPreview,
   getWagTargets, getActiveAgent, getHomeAcademyCost, ensureEraRival, getClubPyramidMeta,
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
@@ -2484,6 +2486,7 @@ export function renderProfileTab(state) {
     <div class="subtabs">
       ${[
         ['overview', '概况'],
+        ['home', '家庭'],
         ['seasons', '赛季'],
         ['highlights', '高光'],
         ['wealth', '财富'],
@@ -3033,6 +3036,240 @@ export function renderProfileTab(state) {
     `;
   }
 
+  if (sub === 'home') {
+    ensureFamilyState(state);
+    const hl = ensureHomeLifeState(state);
+    const flow = getFamilyCashflowPreview(state);
+    const hSub = state.subTabs?.home || 'home';
+    const sp = getSpouse(state);
+    const seriousGf = !sp ? (state.partners || []).find((pt) => pt.status === '正牌女友') : null;
+    const focusPartner = sp || seriousGf || null;
+    const kids = (state.children || []).filter((c) => c.recognized);
+    const homeProps = ['apt', 'villa', 'private_island'].filter((id) => (state.assets || []).includes(id));
+    const curHomeObj = hl.homeAssetId ? ASSETS.find((x) => x.id === hl.homeAssetId) : null;
+    const hTabs = `
+      <div class="subtabs" style="margin-top:-2px">
+        ${[
+          ['home', '🏡 我家'],
+          ['fund', `💰 家庭基金(${formatMoney(hl.fund)})`],
+          ['partner', `💍 对象与育儿${kids.length ? `(${kids.length})` : ''}`],
+        ].map(([id, label]) => `
+          <button type="button" class="subtab ${hSub === id ? 'active' : ''}" data-action="subtab" data-main="home" data-sub="${id}">${label}</button>
+        `).join('')}
+      </div>
+    `;
+
+    const homeOverviewHtml = `
+      <div class="card">
+        <div class="card-head">
+          <span class="badge-navy">🏡 幸福家庭主页</span>
+          <span class="pill ${hl.happiness >= 75 ? 'pill-green' : hl.happiness >= 45 ? 'pill-gold' : 'pill-red'} tabular">幸福度 ${hl.happiness}/100</span>
+        </div>
+        <div class="progress-track mb-6"><div class="progress-fill ${hl.happiness >= 75 ? 'green' : 'blue'}" style="width:${hl.happiness}%"></div></div>
+        <div class="kv-row small"><span class="kv-label">家庭大本营</span><span class="kv-val">${curHomeObj ? `🔑 ${esc(curHomeObj.name)}` : '老家温馨公寓'}</span></div>
+        <div class="kv-row small"><span class="kv-label">家庭基金余额</span><span class="kv-val gold tabular">${formatMoney(hl.fund)}</span></div>
+        <div class="btn-row mt-8" style="flex-wrap:wrap;gap:5px">
+          <button class="btn btn-sm btn-orange" data-action="home-invite-match" type="button" ${hl.lastMatchInviteYear === state.seasonYear ? 'disabled' : ''}>🏟️ ${hl.lastMatchInviteYear === state.seasonYear ? '本季已请家人看球' : '请家人包厢助威(+状态)'}</button>
+          <button class="btn btn-sm" data-action="subtab" data-main="home" data-sub="fund" type="button">💰 管家庭基金</button>
+          <button class="btn btn-sm" data-action="subtab" data-main="home" data-sub="partner" type="button">💍 对象与育儿</button>
+        </div>
+        ${homeProps.length ? `
+          <div class="small muted mt-8 mb-4">切换已购房产作为「家庭大本营」：</div>
+          <div class="btn-row" style="flex-wrap:wrap;gap:4px">
+            <button class="btn btn-sm ${!hl.homeAssetId ? 'btn-orange' : ''}" data-action="home-set-asset" data-id="default" type="button">老家公寓</button>
+            ${homeProps.map((id) => {
+              const a = ASSETS.find((x) => x.id === id);
+              return `<button class="btn btn-sm ${hl.homeAssetId === id ? 'btn-orange' : ''}" data-action="home-set-asset" data-id="${id}" type="button">${esc(a?.name || id)}</button>`;
+            }).join('')}
+          </div>
+        ` : `<div class="small muted mt-6">提示：前往「置业」购买公寓/别墅/海岛后，可在此设为全家大本营！</div>`}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="badge-navy">👨‍👩‍👧 原生家人（${hl.members.length}）</span><span class="small muted">65岁前自动贴补家庭基金</span></div>
+        <div class="stat-list">
+          ${hl.members.map((m) => `
+            <div class="ticker-item" style="display:flex;flex-direction:column;gap:4px">
+              <div class="flex-between">
+                <div><strong>${esc(m.roleLabel)} · ${esc(m.name)}</strong> <span class="pill pill-soft" style="font-size:10px">${m.age}岁 · ${esc(m.job)}</span></div>
+                <span class="small tabular muted">${m.age < 65 && m.annualIncome > 0 ? `年供 +${formatMoney(m.annualIncome)}` : m.age >= 65 ? '已退休颐养' : '在读成长'}</span>
+              </div>
+              <div class="small muted tabular">亲情 <strong>${m.bond}</strong>/100 · 健康 <strong>${m.health}</strong>/100</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="badge-navy">🐾 家庭萌宠</span><span class="small muted">${hl.pet ? '已收养' : '可从基金领养'}</span></div>
+        ${hl.pet ? `
+          <div class="flex-between" style="flex-wrap:wrap;gap:6px">
+            <div><strong style="font-size:14px">${hl.pet.icon} ${esc(hl.pet.name)}</strong><div class="small muted tabular">亲密度 ${hl.pet.bond}/100 · 每年自动从基金扣养护费</div></div>
+            <button class="btn btn-sm btn-orange" data-action="home-play-pet" type="button" ${hl.lastPetPlayDate === state.date ? 'disabled' : ''}>${hl.lastPetPlayDate === state.date ? '今天已陪玩' : '🎾 陪玩解压(+士气)'}</button>
+          </div>
+        ` : `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            ${FAMILY_PETS.map((pet) => `
+              <button class="btn btn-sm" data-action="home-adopt-pet" data-id="${pet.id}" type="button" style="flex-direction:column;gap:2px;padding:6px">
+                <span>${pet.icon} ${esc(pet.name)}</span>
+                <span class="small muted tabular">${formatMoney(pet.adoptCost)} · 幸福+${pet.happinessBonus}</span>
+              </button>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <div class="card compact">
+        <div class="card-head"><span class="badge-navy">📜 家庭大事记</span></div>
+        ${(hl.familyLog || []).length ? `<div class="stat-list">${hl.familyLog.slice(0, 8).map((l) => `<div class="ticker-item small"><span class="muted tabular">${esc(l.date)}</span> ${esc(l.text)}</div>`).join('')}</div>` : `<div class="small muted">暂无记录</div>`}
+      </div>
+    `;
+
+    const fundHtml = `
+      <div class="card" style="background:linear-gradient(135deg,#fff9ed,#eef7f1);border-color:var(--navy)">
+        <div class="card-head"><span class="badge-navy">💰 家庭共同基金</span><span class="pill pill-gold tabular">余额 ${formatMoney(hl.fund)}</span></div>
+        <div class="kv-row small"><span class="kv-label">你的个人存款</span><span class="kv-val tabular">${formatMoney(p.cash)}</span></div>
+        <div class="kv-row small"><span class="kv-label">预估年度净入账</span><span class="kv-val green tabular">+${formatMoney(Math.max(0, flow.netEst))} / 季</span></div>
+        <div class="small muted tabular mt-6" style="line-height:1.55">
+          来源构成：工资划转 ${formatMoney(flow.estPlayerWageYear)}（${Math.round(hl.fundAutoRate * 100)}%） + 家人供款 ${formatMoney(flow.membersIn)} + 妻子供款 ${formatMoney(flow.spouseIn)} + 女友资助 ${formatMoney(flow.gfIn)} + 理财收益 ${formatMoney(flow.interestEst)}（年化 ${Math.round(flow.yieldRate * 100)}%）${flow.petCost ? ` − 宠物养护 ${formatMoney(flow.petCost)}` : ''}
+        </div>
+        <div class="small mt-8" style="font-weight:800">每年自动划转工资比例：</div>
+        <div class="btn-row mt-4" style="gap:5px;flex-wrap:wrap">
+          ${[0, 0.1, 0.2, 0.3].map((r) => `<button class="btn btn-sm ${Math.abs((hl.fundAutoRate || 0) - r) < 0.01 ? 'btn-orange' : ''}" data-action="home-auto-rate" data-rate="${r}" type="button">${Math.round(r * 100)}%</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="badge-navy">🔁 自由存取（我 ↔ 家庭基金）</span></div>
+        <div class="small muted mb-6">可以随时存进去当共同储备，也可以随时拿回个人钱包（注意：大额掏空可能让伴侣小吐槽）。</div>
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <input id="home-fund-amount" class="text-input tabular" type="number" min="1000" step="10000" placeholder="输入自定义金额（如 100000）" />
+        </div>
+        <div class="btn-row mb-6" style="gap:5px;flex-wrap:wrap">
+          <button class="btn btn-sm btn-orange" data-action="home-fund-deposit" data-amt="custom" type="button">➕ 存入输入金额</button>
+          <button class="btn btn-sm btn-navy" data-action="home-fund-withdraw" data-amt="custom" type="button">➖ 取回输入金额</button>
+        </div>
+        <div class="btn-row" style="gap:4px;flex-wrap:wrap">
+          ${[10000, 50000, 200000, 1000000].map((a) => `<button class="btn btn-sm" data-action="home-fund-deposit" data-amt="${a}" type="button">存${formatMoney(a)}</button>`).join('')}
+        </div>
+        <div class="btn-row mt-4" style="gap:4px;flex-wrap:wrap">
+          ${[10000, 50000, 200000, 1000000].map((a) => `<button class="btn btn-sm btn-ghost" data-action="home-fund-withdraw" data-amt="${a}" type="button">取${formatMoney(a)}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="badge-navy">🛋️ 家用支出（直接刷家庭基金）</span></div>
+        <div class="stat-list">
+          ${FAMILY_EXPENSE_ITEMS.map((item) => `
+            <div class="ticker-item flex-between" style="gap:8px;flex-wrap:wrap">
+              <div>
+                <strong>${item.icon} ${esc(item.name)}</strong>
+                <div class="small muted">${esc(item.desc)}</div>
+              </div>
+              <button class="btn btn-sm ${hl.fund >= item.cost ? 'btn-orange' : ''}" data-action="home-fund-expense" data-id="${item.id}" type="button" ${hl.fund < item.cost ? 'disabled' : ''}>基金付 ${formatMoney(item.cost)}</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card compact">
+        <div class="card-head"><span class="badge-navy">📒 家庭基金账本（最近 ${hl.fundLedger.length} 笔）</span></div>
+        ${hl.fundLedger.length ? `
+          <div class="stat-list">
+            ${hl.fundLedger.slice(0, 12).map((row) => `
+              <div class="ticker-item small flex-between" style="gap:6px">
+                <span><strong style="color:${row.dir === 'in' ? '#1f6430' : '#c62828'}">${row.dir === 'in' ? '＋' : '－'}${formatMoney(row.amount)}</strong> · ${esc(row.tag)} <span class="muted">${esc(row.note)}</span></span>
+                <span class="muted tabular">${esc(row.date)}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<div class="small muted">暂无账目记录。</div>`}
+      </div>
+    `;
+
+    const partnerCareerHtml = focusPartner ? (() => {
+      const career = ensurePartnerCareer(focusPartner);
+      const isSpouse = Boolean(sp && focusPartner.id === sp.id);
+      const preg = getPregnancyInfo(state, focusPartner);
+      const upCost = career && career.id !== 'homemaker' && (focusPartner.careerLv || 1) < (career.maxLv || 5)
+        ? Math.round(career.upgradeBase * Math.pow(1.65, (focusPartner.careerLv || 1) - 1))
+        : 0;
+      return `
+        <div class="card">
+          <div class="card-head">
+            <span class="badge-navy">${isSpouse ? '💍 我的妻子' : '🌸 我的恋人'} · ${esc(focusPartner.name)}</span>
+            <span class="pill ${isSpouse ? 'pill-diamond' : 'pill-green'} tabular">${isSpouse ? `结婚${state.marriage.years || 0}年` : '认真交往'} · 好感${focusPartner.affinity}</span>
+          </div>
+          <div class="kv-row small"><span class="kv-label">当前职业</span><span class="kv-val">${career.icon} ${esc(career.name)} ${career.id !== 'homemaker' ? `Lv.${focusPartner.careerLv || 1}/${career.maxLv || 5}` : ''}</span></div>
+          <div class="kv-row small"><span class="kv-label">职业年薪 / 家庭贡献</span><span class="kv-val gold tabular">${focusPartner.annualIncome > 0 ? `${formatMoney(focusPartner.annualIncome)} / 季（自动供款 ${isSpouse ? '60%' : '20%'}）` : '全职顾家 · 幸福度大幅加成'}</span></div>
+          <div class="small muted mb-6">${esc(career.desc)}${preg ? `<br/>🤰 孕期中：第 <strong>${preg.month}/10</strong> 月 · 预产期 <strong>${preg.dueDate}</strong>（剩 ${preg.daysLeft} 天）` : ''}</div>
+          ${preg ? `<div class="progress-track mb-6"><div class="progress-fill green" style="width:${preg.pct}%"></div></div>` : ''}
+          <div class="btn-row" style="flex-wrap:wrap;gap:5px">
+            ${upCost > 0 ? `<button class="btn btn-sm btn-orange" data-action="home-career-up" data-id="${focusPartner.id}" data-source="fund" type="button" ${hl.fund < upCost ? 'disabled' : ''}>🏢 基金助事业(${formatMoney(upCost)})</button>` : ''}
+            <button class="btn btn-sm" data-action="home-toggle-fulltime" data-id="${focusPartner.id}" type="button">${career.id === 'homemaker' ? '💼 商量复出职场' : '🏡 商量全职顾家'}</button>
+            <button class="btn btn-sm" data-action="home-give-partner" data-id="${focusPartner.id}" data-amt="50000" data-source="fund" type="button" ${hl.fund < 50000 ? 'disabled' : ''}>💸 基金给她5万</button>
+            <button class="btn btn-sm" data-action="home-give-partner" data-id="${focusPartner.id}" data-amt="200000" data-source="fund" type="button" ${hl.fund < 200000 ? 'disabled' : ''}>💎 基金给她20万</button>
+            ${career.id !== 'homemaker' ? `<button class="btn btn-sm btn-navy" data-action="home-ask-partner" data-id="${focusPartner.id}" type="button" ${focusPartner.lastFundAskYear === state.seasonYear ? 'disabled' : ''}>🏦 ${focusPartner.lastFundAskYear === state.seasonYear ? '本季已注资' : '请她注资基金'}</button>` : ''}
+            ${preg
+              ? `<button class="btn btn-sm btn-orange" data-action="partner-prenatal" data-id="${focusPartner.id}" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🩺 陪产检(2万)</button>`
+              : isSpouse
+                ? `<button class="btn btn-sm" data-action="marriage-action" data-kind="family_dinner" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🍽️ 家庭晚餐(2万)</button>
+                   <button class="btn btn-sm" data-action="marriage-action" data-kind="anniversary" type="button" ${p.cash < 100000 ? 'disabled' : ''}>🎁 纪念日(10万)</button>
+                   <button class="btn btn-sm" data-action="marriage-action" data-kind="try_baby" type="button" ${p.cash < 50000 ? 'disabled' : ''}>👶 备孕(5万)</button>`
+                : `<button class="btn btn-sm" data-action="partner-date" data-id="${focusPartner.id}" type="button" ${p.cash < 50000 ? 'disabled' : ''}>💕 约会(5万)</button>
+                   <button class="btn btn-sm btn-orange" data-action="open-propose" data-id="${focusPartner.id}" type="button" ${focusPartner.affinity < 75 ? 'disabled' : ''}>${focusPartner.affinity >= 75 ? '💍 求婚' : `求婚需好感75`}</button>`
+            }
+          </div>
+        </div>
+      `;
+    })() : `
+      <div class="card">
+        <div class="card-head"><span class="badge-navy">🌸 寻找人生伴侣</span></div>
+        <p class="small muted mb-6">通过亲友介绍结识一位三观合拍、拥有独立职业与稳定收入的认真对象（后续可一起往家庭基金存钱、支持彼此事业、求婚育儿）。</p>
+        <button class="btn-orange btn-full" data-action="home-meet-partner" type="button" ${p.cash < 10000 ? 'disabled' : ''}>🌸 经亲友介绍认识对象（1万）</button>
+      </div>
+    `;
+
+    const homeKidsHtml = `
+      <div class="card">
+        <div class="card-head"><span class="badge-navy">👶 子女成长与基金培养（${kids.length}）</span><span class="pill pill-gold tabular">基金 ${formatMoney(hl.fund)}</span></div>
+        ${kids.length ? `
+          <div class="stat-list">
+            ${kids.map((ch) => {
+              const cAge = ch.age ?? 0;
+              const meta = ensureChildTalentMeta(ch);
+              return `
+                <div class="ticker-item" style="display:flex;flex-direction:column;gap:6px">
+                  <div class="flex-between" style="flex-wrap:wrap;gap:6px">
+                    <div>
+                      <span class="pill ${meta.pill}" style="font-size:10px;margin-right:4px">${esc(meta.label)}</span>
+                      <strong>${esc(ch.name)}</strong> · ${cAge}岁（母：${esc(ch.motherName)}）
+                      <div class="small muted tabular">当前潜力 <strong>${ch.talent}</strong> · 自律 <strong>${ch.discipline}</strong> · 年抚养费 ${formatMoney(ch.supportPerYear || 80000)}</div>
+                    </div>
+                    ${cAge >= 15 ? `<button class="btn btn-sm btn-navy" data-action="prompt-legacy-heir" data-id="${esc(ch.id)}" type="button">👑 二代继承</button>` : ''}
+                  </div>
+                  <div class="btn-row" style="flex-wrap:wrap;gap:4px">
+                    ${CHILD_FUND_ITEMS.map((ci) => `
+                      <button class="btn btn-sm" data-action="home-child-fund" data-child="${esc(ch.id)}" data-item="${ci.id}" type="button" ${hl.fund < ci.cost ? 'disabled' : ''}>
+                        ${ci.icon} ${esc(ci.name)}(${formatMoney(ci.cost)})
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `<div class="small muted">暂无孩子。结婚并进入十月怀胎平安降生后，可直接动用家庭基金给孩子报兴趣班、国际学校、青训私教和留学信托！</div>`}
+      </div>
+    `;
+
+    return `
+      ${tabs}
+      ${hTabs}
+      ${hSub === 'fund' ? fundHtml : hSub === 'partner' ? `${partnerCareerHtml}${homeKidsHtml}` : homeOverviewHtml}
+    `;
+  }
+
   if (sub === 'nightlife' && state.nightlifeUnlocked) {
     ensureFamilyState(state);
     const betHistory = state.betHistory || [];
@@ -3106,9 +3343,16 @@ export function renderProfileTab(state) {
                   </div>
                   <span class="pill ${statusCls} tabular">${esc(pt.status)} · 好感${pt.affinity}</span>
                 </div>
-                <div class="small muted mb-6">${preg ? `预产期 <strong>${preg.dueDate}</strong>（怀胎十月 · 孕期内禁止亲密与重复备孕）` : `加成：${esc(pt.perk)}${pt.exHubbyName ? ` · <strong style="color:#dc2626">原属【${esc(pt.exHubbyName)}】</strong>` : ''} · 约会 ${pt.dateCount || 0} 次 · 花费 ${formatMoney(pt.giftSpent || 0)}`}</div>
+                <div class="small muted mb-6">${(() => {
+                  const career = ensurePartnerCareer(pt);
+                  const upLine = career ? `${career.icon} ${esc(career.name)}${career.id !== 'homemaker' ? ` Lv.${pt.careerLv || 1}（年薪 ${formatMoney(pt.annualIncome)}）` : '（幸福度+）'}` : '';
+                  return `${upLine ? `职业：<strong>${upLine}</strong><br/>` : ''}${preg ? `预产期 <strong>${preg.dueDate}</strong>（怀胎十月 · 孕期内禁止亲密与重复备孕）` : `加成：${esc(pt.perk)}${pt.exHubbyName ? ` · <strong style="color:#dc2626">原属【${esc(pt.exHubbyName)}】</strong>` : ''} · 约会 ${pt.dateCount || 0} 次 · 花费 ${formatMoney(pt.giftSpent || 0)}`}`;
+                })()}</div>
                 ${preg ? `<div class="progress-track mb-6"><div class="progress-fill green" style="width:${preg.pct}%"></div></div>` : ''}
                 <div class="btn-row" style="flex-wrap:wrap;gap:5px">
+                  <button class="btn btn-sm" data-action="home-give-partner" data-id="${pt.id}" data-amt="50000" data-source="fund" type="button" ${(state.homeLife?.fund || 0) < 50000 ? 'disabled' : ''}>💸 基金给5万</button>
+                  <button class="btn btn-sm" data-action="home-ask-partner" data-id="${pt.id}" type="button" ${pt.careerId === 'homemaker' || pt.lastFundAskYear === state.seasonYear ? 'disabled' : ''}>🏦 请她注资</button>
+                  <button class="btn btn-sm" data-action="home-career-up" data-id="${pt.id}" data-source="fund" type="button" ${pt.careerId === 'homemaker' ? 'disabled' : ''}>🏢 助她升职</button>
                   ${preg
                     ? `<button class="btn btn-sm btn-ghost" type="button" disabled>🚫 孕期禁亲密</button>
                        <button class="btn btn-sm btn-orange" data-action="partner-prenatal" data-id="${pt.id}" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🩺 产检陪伴(2万)</button>`

@@ -21,6 +21,10 @@ import {
   finalizeSeason, retirePlayer, maybeGenerateTransferOffers,
   doNightlifeActivity, resolveDramaChoice, hostHaremParty, hostPropertyParty, runPrCleanup, managePartner,
   ensureFamilyState, getSpouse, calcDivorceCost, proposeMarriage, divorceSpouse, doMarriageAction,
+  ensureHomeLifeState, setFamilyAutoRate, depositFamilyFund, withdrawFamilyFund,
+  givePartnerFromFund, requestPartnerFundContribution, investPartnerCareer, togglePartnerFullTime,
+  spendFamilyFundExpense, spendChildFromFund, meetWholesomePartner,
+  adoptFamilyPet, playWithFamilyPet, setFamilyHomeAsset, inviteFamilyToMatch,
   datePartner, giftPartner, tryBabyWithPartner, doPrenatalCare,
   getWagTargets, interactWag,
   switchAgent, forceTransferStrike, upgradeHomeAcademy, createLegacyHeirCareer,
@@ -2165,6 +2169,91 @@ function handleAction(action, target) {
         render();
       }
     }
+    return;
+  }
+  if (action === 'home-auto-rate') {
+    const res = setFamilyAutoRate(state, Number(target.dataset.rate || 0));
+    if (res.ok) { SFX.click(); toast(`💰 自动划转工资比例已设为 ${Math.round(res.rate * 100)}%`, 'gold'); persist(); render(); }
+    return;
+  }
+  if (action === 'home-fund-deposit') {
+    const raw = target.dataset.amt === 'custom' ? Number(document.getElementById('home-fund-amount')?.value || 0) : Number(target.dataset.amt || 0);
+    const res = depositFamilyFund(state, raw);
+    if (res.ok) { SFX.upgrade(); toast(`💰 已向家庭基金存入 ${formatMoney(res.amount)}！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-fund-withdraw') {
+    const raw = target.dataset.amt === 'custom' ? Number(document.getElementById('home-fund-amount')?.value || 0) : Number(target.dataset.amt || 0);
+    const res = withdrawFamilyFund(state, raw);
+    if (res.ok) { SFX.click(); toast(`💵 已取出 ${formatMoney(res.amount)} 至个人存款（${res.note}）`, 'good'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-fund-expense') {
+    const res = spendFamilyFundExpense(state, target.dataset.id);
+    if (res.ok) { SFX.upgrade(); toast(`${res.item.icon} 完成【${res.item.name}】，家庭幸福度 ${res.happiness}！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-child-fund') {
+    const res = spendChildFromFund(state, target.dataset.child, target.dataset.item);
+    if (res.ok) { SFX.upgrade(); toast(`${res.item.icon} 【${res.child.name}】报名【${res.item.name}】，潜力升至 ${res.child.talent}！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-give-partner') {
+    const res = givePartnerFromFund(state, target.dataset.id, Number(target.dataset.amt || 50000), target.dataset.source || 'fund');
+    if (res.ok) { SFX.upgrade(); toast(`💸 已拨付 ${formatMoney(res.amount)} 给【${res.partner.name}】（好感 +${res.affGain}）！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-ask-partner') {
+    const res = requestPartnerFundContribution(state, target.dataset.id);
+    if (res.ok) { SFX.ssr(); toast(`🏦 【${res.partner.name}】向家庭基金注资 +${formatMoney(res.amount)}！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-career-up') {
+    const res = investPartnerCareer(state, target.dataset.id, target.dataset.source || 'fund');
+    if (res.ok) { SFX.ssr(); toast(`🏢 【${res.partner.name}】事业升至 Lv.${res.lv}，年薪涨至 ${formatMoney(res.annualIncome)}！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-toggle-fulltime') {
+    const res = togglePartnerFullTime(state, target.dataset.id);
+    if (res.ok) { SFX.click(); toast(res.mode === 'home' ? `🏡 【${res.partner.name}】转为全职顾家，幸福度 +8！` : `💼 【${res.partner.name}】重返职场担任【${res.partner.careerName}】！`, 'good'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-meet-partner') {
+    const res = meetWholesomePartner(state);
+    if (res.ok) { SFX.ssr(); toast(`🌸 结识【${res.partner.name}】（${res.partner.careerName} · 年薪${formatMoney(res.partner.annualIncome)}）！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-adopt-pet') {
+    const res = adoptFamilyPet(state, target.dataset.id);
+    if (res.ok) { SFX.ssr(); toast(`${res.pet.icon} 欢迎新成员【${res.pet.name}】回家！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-play-pet') {
+    const res = playWithFamilyPet(state);
+    if (res.ok) { SFX.click(); toast(`${res.pet.icon} 陪【${res.pet.name}】玩得超开心，士气+5！`, 'good'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-set-asset') {
+    const res = setFamilyHomeAsset(state, target.dataset.id);
+    if (res.ok) { SFX.upgrade(); toast(`🔑 已将【${res.name}】设为家庭大本营！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'home-invite-match') {
+    const res = inviteFamilyToMatch(state);
+    if (res.ok) { SFX.champion(); toast('🏟️ 家人坐进VIP包厢助威，接下来 2 场比赛状态 +5%！', 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
     return;
   }
   if (action === 'partner-prenatal') {
