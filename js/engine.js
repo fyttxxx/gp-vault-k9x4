@@ -2096,6 +2096,43 @@ export function scheduleOlympicGroupStage(state, tourYear, baseDate = null, isOv
   return created;
 }
 
+// 自愈旧存档中决赛已踢完或已出局、但仍卡在「淘汰赛激战中 / 附加赛激战中」的赛事阶段状态
+export function syncCampaignPhaseFromFixtures(state, camp, cupGroups = [], matchLabel = '') {
+  if (!state || !camp) return null;
+  if (!['ko', 'playoff'].includes(camp.phase)) return camp.phase;
+  const gSet = new Set(cupGroups);
+  const related = (state.fixtures || []).filter((f) => {
+    if (!f) return false;
+    if (gSet.has(f.cupGroup)) {
+      if (matchLabel && f.cupLabel && f.cupLabel !== matchLabel) return false;
+      return true;
+    }
+    return false;
+  });
+  if (!related.length) return camp.phase;
+  // 若仍有未踢完的比赛，保持当前状态
+  if (related.some((f) => !f.played)) return camp.phase;
+  const finalFix = related.find((f) => f.isCupFinal && !f.isBronzeMatch && f.played && f.result);
+  if (finalFix) {
+    const won = Boolean(finalFix.result.isWon || (finalFix.result.myGoals || 0) > (finalFix.result.oppGoals || 0));
+    camp.phase = won ? 'champion' : (gSet.has('olympic') ? 'silver' : 'runner_up');
+    return camp.phase;
+  }
+  const bronzeFix = related.find((f) => f.isBronzeMatch && f.played && f.result);
+  if (bronzeFix) {
+    const won = Boolean(bronzeFix.result.isWon || (bronzeFix.result.myGoals || 0) > (bronzeFix.result.oppGoals || 0));
+    camp.phase = won ? 'bronze' : 'eliminated';
+    return camp.phase;
+  }
+  // 没有决赛且全部已踢完，若淘汰赛场次输球则标记已止步
+  const lastKo = related.filter((f) => f.played && f.result && !/group|league/.test(String(f.cupGroup || '')))
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
+  if (lastKo && !(lastKo.result.isWon || (lastKo.result.myGoals || 0) > (lastKo.result.oppGoals || 0))) {
+    camp.phase = 'eliminated';
+  }
+  return camp.phase;
+}
+
 // 国家队 / 国奥 / 国青 / 亚运 / 奥运大赛互斥锁 + 21 天赛后休整冷却期（彻底杜绝多大赛隔天交叉撞期！）
 const NAT_TOURNAMENT_GROUPS = new Set(['intl_group', 'intl_ko', 'olympic_group', 'olympic', 'youth_nat_group', 'youth_nat']);
 
@@ -6035,6 +6072,9 @@ export function commitMatchResult(state, fixture, result) {
     } else if (fixture.cupGroup === 'mega_cwc_group') {
       advanceMegaCwcCampaign(state, fixture, myGoals, oppGoals);
     } else if (!wonTie && !fixture.isCupFinal) {
+      if (fixture.cupGroup === 'euro' && state.euroCampaign) state.euroCampaign.phase = 'eliminated';
+      if (fixture.cupGroup === 'mega_cwc' && state.cwcCampaign) state.cwcCampaign.phase = 'eliminated';
+      if (fixture.cupGroup === 'intl_ko' && state.natCampaign) state.natCampaign.phase = 'eliminated';
       addLog(state, `💔 ${fixture.type}遗憾出局${aggTxt}！止步于【${fixture.oppName}】，本项杯赛之旅结束。`);
     } else if (wonTie && fixture.cupGroup === 'euro') {
       const cName = fixture.cupLabel || (state.club.tier >= 4 ? '欧冠' : '欧联杯');
@@ -6170,6 +6210,17 @@ export function commitMatchResult(state, fixture, result) {
     && !/半决赛|1\/4决赛|8强|16强|32强|三四名|铜牌战/.test(fixture.type || '');
 
   // 任意顶级杯赛/欧冠/国王杯/世俱杯/世界杯/超级杯决赛夺冠！
+  if (isTrueFinal) {
+    if (fixture.cupGroup === 'youth_nat' && state.youthNatCampaign) {
+      state.youthNatCampaign.phase = isWon ? 'champion' : 'runner_up';
+    } else if (fixture.cupGroup === 'intl_ko' && state.natCampaign) {
+      state.natCampaign.phase = isWon ? 'champion' : 'runner_up';
+    } else if (fixture.cupGroup === 'euro' && state.euroCampaign) {
+      state.euroCampaign.phase = isWon ? 'champion' : 'runner_up';
+    } else if (fixture.cupGroup === 'mega_cwc' && state.cwcCampaign) {
+      state.cwcCampaign.phase = isWon ? 'champion' : 'runner_up';
+    }
+  }
   if (isTrueFinal && isWon) {
     const tName = fixture.trophyName || `${fixture.type.replace(/决赛.*$/, '')}冠军`;
     const isMega = /超级大世俱杯/.test(tName);

@@ -31,7 +31,7 @@ import {
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad, syncNationalTeamMetrics,
-  getActiveNatTournamentLock,
+  getActiveNatTournamentLock, syncCampaignPhaseFromFixtures,
   getLiveWorldPlayer, syncOwnedHomeClubRoster, syncOwnedHomeClubRecords,
   ensureChildTalentMeta,
   getPregnancyInfo,
@@ -1346,12 +1346,13 @@ export function renderClubTab(state) {
       </div>
       ${state.euroCampaign ? (() => {
         const ec = state.euroCampaign;
+        syncCampaignPhaseFromFixtures(state, ec, ['euro'], ec.cupLabel);
         const zone = ec.estRank <= 8 ? '🟢 直通 16 强区' : ec.estRank <= 24 ? '🟡 淘汰赛附加赛区' : '🔴 淘汰区';
-        const pLabel = ec.phase === 'league' ? `瑞士轮 (${ec.played}/8)` : ec.phase === 'playoff' ? '附加赛激战中' : ec.phase === 'ko' ? '淘汰赛激战中' : '止步联赛阶段';
+        const pLabel = ec.phase === 'league' ? `瑞士轮 (${ec.played}/8)` : ec.phase === 'playoff' ? '附加赛激战中' : ec.phase === 'ko' ? '淘汰赛激战中' : ec.phase === 'champion' ? '🏆 已夺冠！' : ec.phase === 'runner_up' ? '🥈 屈居亚军' : '止步本季';
         return `<div class="card">
           <div class="card-head">
             <span class="badge-navy">🏆 ${esc(ec.cupLabel)} · 新赛制联赛阶段（36队瑞士轮）</span>
-            <span class="pill ${ec.phase === 'eliminated' ? 'pill-red' : ec.estRank <= 8 ? 'pill-green' : 'pill-gold'} tabular">${pLabel}</span>
+            <span class="pill ${ec.phase === 'eliminated' ? 'pill-red' : ec.phase === 'champion' ? 'pill-gold' : ec.phase === 'runner_up' ? 'pill-soft' : ec.estRank <= 8 ? 'pill-green' : 'pill-gold'} tabular">${pLabel}</span>
           </div>
           <div class="kv-row"><span class="kv-label">预计排名 / 分区</span><span class="kv-val tabular">第 ${ec.estRank} 名 / 36 · ${zone}</span></div>
           <div class="kv-row"><span class="kv-label">战绩 / 积分 / 净胜球</span><span class="kv-val tabular">${ec.won}胜 ${ec.draw}平 ${ec.loss}负 · <strong>${ec.pts} 分</strong>（${ec.gd >= 0 ? '+' : ''}${ec.gd}）</span></div>
@@ -1360,11 +1361,12 @@ export function renderClubTab(state) {
       })() : ''}
       ${state.cwcCampaign ? (() => {
         const cc = state.cwcCampaign;
-        const pLabel = cc.phase === 'group' ? `小组赛 (${cc.played}/3)` : cc.phase === 'ko' ? '淘汰赛激战中' : '止步小组赛';
+        syncCampaignPhaseFromFixtures(state, cc, ['mega_cwc'], '超级大世俱杯');
+        const pLabel = cc.phase === 'group' ? `小组赛 (${cc.played}/3)` : cc.phase === 'ko' ? '淘汰赛激战中' : cc.phase === 'champion' ? '🏆 已夺冠！' : cc.phase === 'runner_up' ? '🥈 屈居亚军' : '已止步';
         return `<div class="card">
           <div class="card-head">
             <span class="badge-navy">👑 ${cc.year} 超级大世俱杯（32队 · ${esc(cc.group)}）</span>
-            <span class="pill ${cc.phase === 'eliminated' ? 'pill-red' : cc.phase === 'ko' ? 'pill-green' : 'pill-gold'} tabular">${pLabel}</span>
+            <span class="pill ${cc.phase === 'eliminated' ? 'pill-red' : cc.phase === 'champion' ? 'pill-gold' : cc.phase === 'ko' ? 'pill-green' : 'pill-soft'} tabular">${pLabel}</span>
           </div>
           <div class="kv-row"><span class="kv-label">小组赛战绩</span><span class="kv-val tabular">${cc.won}胜 ${cc.draw}平 ${cc.loss}负 · <strong>${cc.pts} 分</strong>（净胜球 ${cc.gd >= 0 ? '+' : ''}${cc.gd}）</span></div>
           <p class="small muted mt-6 mb-0">完整赛制：3 场洲际小组赛 → 前 2 名晋级 16 强 → 8 强 → 半决赛 → 决赛！</p>
@@ -1770,9 +1772,10 @@ export function renderNationalTab(state) {
         })()}
         ${state.natCampaign ? (() => {
           const c = state.natCampaign;
-          const phaseTxt = c.phase === 'qual' ? `预选赛 (${c.qualPlayed}/4)` : c.phase === 'group' ? `小组赛 (${c.groupPlayed}/3)` : c.phase === 'ko' ? '淘汰赛激战中' : '遗憾出局';
+          syncCampaignPhaseFromFixtures(state, c, ['intl_ko'], c.intlName);
+          const phaseTxt = c.phase === 'qual' ? `预选赛 (${c.qualPlayed}/4)` : c.phase === 'group' ? `小组赛 (${c.groupPlayed}/3)` : c.phase === 'ko' ? '淘汰赛激战中' : c.phase === 'champion' ? '🏆 已夺冠！' : c.phase === 'runner_up' ? '🥈 屈居亚军' : '遗憾出局';
           return `<div class="card dashed compact mt-8" style="background:#fff9e6;border-color:var(--gold)">
-            <div class="flex-between"><span class="small" style="font-weight:900">🏆 ${c.year} ${esc(c.intlName)} 征程</span><span class="pill ${c.phase === 'eliminated' ? 'pill-red' : 'pill-gold'}">${phaseTxt}</span></div>
+            <div class="flex-between"><span class="small" style="font-weight:900">🏆 ${c.year} ${esc(c.intlName)} 征程</span><span class="pill ${c.phase === 'eliminated' ? 'pill-red' : c.phase === 'runner_up' ? 'pill-soft' : 'pill-gold'}">${phaseTxt}</span></div>
             <div class="small muted mt-6 tabular">预选赛：${c.qualWon}胜${c.qualDraw}平${c.qualLoss}负 · ${c.qualPts} 分${c.phase !== 'qual' ? ` ｜ 小组赛：${c.groupWon}胜${c.groupDraw}平${c.groupLoss}负 · ${c.groupPts} 分 (净胜${c.groupGd >= 0 ? '+' : ''}${c.groupGd})` : '（满 5 分出线踢小组赛）'}</div>
           </div>`;
         })() : ''}
@@ -1812,8 +1815,14 @@ export function renderNationalTab(state) {
               <strong>本届 3 个超龄名额：</strong>${overage.map((o) => `${o.isMe ? '★ ' : ''}${esc(o.name)}（${o.age ? `${o.age}岁·` : ''}${esc(o.tag)}${o.ovr ? `·${o.ovr}` : ''}）`).join(' · ')}
             </div>
             ${state.activeNatCamp ? `<div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(120,85,204,.12);border:1px solid rgba(120,85,204,.4)"><strong>✈️ 正在随队征战【${esc(state.activeNatCamp.label)}】</strong>（${state.activeNatCamp.startDate} ~ ${state.activeNatCamp.endDate}）· 期间撞期俱乐部比赛自动缺阵代踢！</div>` : ''}
-            ${olyCamp ? `<div class="small mt-6">🏅 <strong>${olyCamp.year} ${esc(olyCamp.intlName)}</strong>：${olyCamp.phase === 'group' ? `小组赛 (${olyCamp.groupPlayed}/3 · ${olyCamp.groupPts}分)` : olyCamp.phase === 'ko' ? '淘汰赛激战中' : olyCamp.phase === 'champion' ? '🥇 已夺金牌！' : olyCamp.phase === 'silver' ? '🥈 勇夺银牌！' : olyCamp.phase === 'bronze' ? '🥉 拼下铜牌！' : '已止步'}</div>` : ''}
-            ${yCamp ? `<div class="small mt-6">🌍 <strong>${esc(yCamp.intlName)}</strong>：${yCamp.phase === 'group' ? `小组赛 (${yCamp.groupPlayed}/3 · ${yCamp.groupPts}分)` : yCamp.phase === 'ko' ? '淘汰赛激战中' : '已结束'}</div>` : ''}
+            ${olyCamp ? (() => {
+              syncCampaignPhaseFromFixtures(state, olyCamp, ['olympic'], olyCamp.intlName);
+              return `<div class="small mt-6">🏅 <strong>${olyCamp.year} ${esc(olyCamp.intlName)}</strong>：${olyCamp.phase === 'group' ? `小组赛 (${olyCamp.groupPlayed}/3 · ${olyCamp.groupPts}分)` : olyCamp.phase === 'ko' ? '淘汰赛激战中' : olyCamp.phase === 'champion' ? '🥇 已夺金牌！' : olyCamp.phase === 'silver' ? '🥈 勇夺银牌！' : olyCamp.phase === 'bronze' ? '🥉 拼下铜牌！' : '已止步'}</div>`;
+            })() : ''}
+            ${yCamp ? (() => {
+              syncCampaignPhaseFromFixtures(state, yCamp, ['youth_nat'], yCamp.intlName);
+              return `<div class="small mt-6">🌍 <strong>${esc(yCamp.intlName)}</strong>：${yCamp.phase === 'group' ? `小组赛 (${yCamp.groupPlayed}/3 · ${yCamp.groupPts}分)` : yCamp.phase === 'ko' ? '淘汰赛激战中' : yCamp.phase === 'champion' ? '🏆 已夺冠！' : yCamp.phase === 'runner_up' ? '🥈 屈居亚军' : '已止步'}</div>`;
+            })() : ''}
             ${natLock.blocked ? `<div class="small mt-6" style="padding:6px 8px;border-radius:6px;background:rgba(217,119,6,.12);border:1px solid rgba(217,119,6,.45);color:#92400e"><strong>⏳ 赛事互斥 / 休整冷却中：</strong>${esc(natLock.message)}</div>` : ''}
             <div class="btn-row mt-8" style="flex-wrap:wrap;gap:6px">
               <button class="btn btn-sm ${lad.canPlayU20 && !natLock.blocked ? 'btn-navy' : 'btn-ghost'}" data-action="start-youth-nat" data-tier="u20_wc" type="button" ${!lad.canPlayU20 || natLock.blocked || state.lastU20WcSeason === state.seasonYear ? 'disabled' : ''}>🌍 报名 U20 世青赛</button>
