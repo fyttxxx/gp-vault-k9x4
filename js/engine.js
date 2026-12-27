@@ -8822,6 +8822,7 @@ export function meetWorldFriend(state, playerName) {
   state.friendProfiles[playerName] = { pos: wp.pos || 'CM', ovr, age: wp.age || 25, club: wp.club || '海外联赛', nat: wp.nat || '国际', metDate: state.date };
   state.player.followers += 15000;
   state.player.fame += ovr >= 85 ? 5 : 2;
+  clearNemesisIfFriendly(state, playerName, '不打不相识');
   addLog(state, `🤝 【扩圈社交】与【${playerName}】（${wp.club || '海外联赛'} · ${ovr}）一见如故，成为好友（友情 ${state.friendships[playerName]}）！`);
   return { ok: true, name: playerName, affinity: state.friendships[playerName], club: wp.club || '海外联赛', cost };
 }
@@ -8870,6 +8871,7 @@ export function interactDynamicFriend(state, friendName, kind = 'coffee') {
   [...(state.club?.squad || []), ...(state.club?.bench || [])].forEach((tm) => {
     if (tm && !tm.isMe && (tm.origName || tm.name) === friendName) tm.affinity = state.friendships[friendName];
   });
+  clearNemesisIfFriendly(state, friendName, '冰释前嫌');
   addLog(state, `${isGift ? '🎁' : '☕'} 与好友【${friendName}】${isGift ? '私下聚餐送礼' : '叙旧喝咖啡'}，友情 +${gain} → ${state.friendships[friendName]}！`);
   return { ok: true, name: friendName, affinity: state.friendships[friendName], gain };
 }
@@ -8946,6 +8948,7 @@ export function inviteBrotherToClub(state, brotherName, customPct = null) {
     addHighlight(state, '兄弟联合', `与好兄弟【${bro.name}】联手执掌【${oc.name}】（出让 ${pct}%），并肩当老板！`);
   }
   addLog(state, `🤝 【好兄弟${isTopUp ? '增持' : '联合执掌'}】${bro.name}（友情${bro.affinity}）按自定义比例出资 ${formatMoney(investAmt)} ${isTopUp ? '增持' : '入股'} ${pct}%（本人剩余 ${oc.myShare}%），俱乐部默契+2！`);
+  clearNemesisIfFriendly(state, bro.name, '化敌为友');
   return { ok: true, bro: { ...bro, sharePct: pct, investAmt }, pct, investAmt, isTopUp, myShare: oc.myShare };
 }
 
@@ -8985,6 +8988,7 @@ export function inviteMultipleBrothersToClub(state, entries = []) {
   state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + resolved.length * 5;
   const desc = resolved.map((x) => `${x.bro.name}(${x.pct}%)`).join('、');
   addHighlight(state, '兄弟财团', `携 ${resolved.length} 位好兄弟【${desc}】组团联合收购/增持【${oc.name}】，公账暴增 +${formatMoney(totalInject)}！`);
+  resolved.forEach(({ bro }) => clearNemesisIfFriendly(state, bro.name, '化敌为友'));
   addLog(state, `👑 【黄金兄弟团联合入股】${desc} 合计出资 ${formatMoney(totalInject)} 持股 ${totalPct}%（本人当前持股 ${oc.myShare}%）！`);
   return { ok: true, count: resolved.length, totalPct, totalInject, myShare: oc.myShare, items: resolved };
 }
@@ -9009,6 +9013,7 @@ export function startBrotherBusiness(state, brotherName) {
   state.player.fame += 12;
   state.player.followers += 120000;
   addHighlight(state, '兄弟合伙', `与好兄弟【${bro.name}】各出 ${formatMoney(bro.bizCostEach)} 合伙创办【${idea.label}】！`);
+  clearNemesisIfFriendly(state, bro.name, '化敌为友');
   addLog(state, `💼 与好兄弟【${bro.name}】合伙创业【${idea.label}】（个人出资 ${formatMoney(bro.bizCostEach)}，预计年分红 +${formatMoney(annualIncome)}）！`);
   return { ok: true, bro, bizName: idea.label, annualIncome };
 }
@@ -12078,6 +12083,61 @@ function decayRivalriesSeason(state) {
   }
 }
 
+function getFriendlyNamesSet(state) {
+  const friendly = new Set();
+  if (!state) return friendly;
+  // 1) 商业合伙人 & 私人俱乐部兄弟联合老板
+  (state.empire?.brotherBusinesses || []).forEach((b) => {
+    if (b?.partnerName) friendly.add(b.partnerName);
+  });
+  (state.empire?.ownedClubs || (state.empire?.ownedClub ? [state.empire.ownedClub] : [])).forEach((oc) => {
+    (oc?.partners || []).forEach((p) => {
+      if (p?.isBrother && p?.name) friendly.add(p.name);
+    });
+  });
+  // 2) 高友情好友（≥65）
+  Object.entries(state.friendships || {}).forEach(([nm, aff]) => {
+    if (nm && (Number(aff) || 0) >= 65) friendly.add(nm);
+  });
+  // 3) 当前俱乐部队友
+  [...(state.club?.squad || []), ...(state.club?.bench || [])].forEach((tm) => {
+    if (!tm || tm.isMe) return;
+    if (tm.origName) friendly.add(tm.origName);
+    if (tm.name) friendly.add(tm.name);
+  });
+  return friendly;
+}
+
+// 冰释前嫌：若某球星已成为商业合伙人/联合老板/好友/队友，自动解除「一生之敌」仇人身份！
+export function clearNemesisIfFriendly(state, targetName = null, reasonTag = '冰释前嫌') {
+  if (!state) return false;
+  let cleared = false;
+  const friendly = getFriendlyNamesSet(state);
+  const shouldClear = (nm) => {
+    if (!nm) return false;
+    if (targetName && nm === targetName) return true;
+    return friendly.has(nm);
+  };
+  const nem = state.rivals?.nemesis;
+  if (nem && shouldClear(nem.name)) {
+    const isPartner = (state.empire?.brotherBusinesses || []).some((b) => b?.partnerName === nem.name)
+      || (state.empire?.ownedClubs || []).some((oc) => (oc?.partners || []).some((p) => p?.isBrother && p?.name === nem.name));
+    if (nem.clubName && state.rivals.clubs?.[nem.clubName]) {
+      const entry = state.rivals.clubs[nem.clubName];
+      entry.heat = isPartner ? Math.min(entry.heat || 0, 35) : Math.max(0, (entry.heat || 0) - 25);
+    }
+    state.rivals.nemesis = null;
+    cleared = true;
+    addHighlight(state, reasonTag, `与【${nem.name}】从球场对手变成${isPartner ? '生意合伙人' : '场下好友'}，恩怨一笔勾销！`);
+    addLog(state, `🤝 【${reasonTag}】既然已与【${nem.name}】${isPartner ? '合伙做生意' : '成为好友'}，昔日宿命仇敌关系自动解除！`);
+  }
+  if (state.nemesis && shouldClear(state.nemesis.name)) {
+    state.nemesis = null;
+    cleared = true;
+  }
+  return cleared;
+}
+
 export function applyPreMatchPress(state, fixture, quoteId) {
   if (!state.rivals) state.rivals = { clubs: {}, nemesis: null };
   // 青年梯队（U15 / U17 / U19）、对手青年/B队以及非历史德比的弱旅均不开启恩怨与死敌！
@@ -12132,29 +12192,42 @@ export function applyPreMatchPress(state, fixture, quoteId) {
       : `🔥 狠话引爆热搜！粉丝 +3,800，${fixture.oppShort}仇恨值飙升至 ${clubRival.heat}${becameRival ? '（正式结为死敌！）' : ''}`;
     addLog(state, isBlood ? `赛前放话要与${fixture.oppShort}死干到底！仇恨值飙升至 ${clubRival.heat}/100。` : `赛前放狠话挑衅${fixture.oppShort}！仇恨值 ${clubRival.heat}/100。`);
 
-    // 仇恨值 ≥ 50 时自动激怒对手王牌，诞生「一生之敌」！
+    // 仇恨值 ≥ 50 时自动激怒对手王牌，诞生「一生之敌」（严格排除好友、生意合伙人、联合老板与队友！）
     if (becameRival && !state.rivals.nemesis) {
+      const friendly = getFriendlyNamesSet(state);
       const baseKey = Object.keys(REAL_CLUB_PLAYERS).find((k) => opp.includes(k));
       const realOppRoster = baseKey ? REAL_CLUB_PLAYERS[baseKey] : null;
       const isCn = /足校|泰山|申花|海港|国安|浙江|星海|江州/.test(opp);
-      const nemName = realOppRoster
-        ? realOppRoster[realOppRoster.length - 1]
-        : !isCn && Math.random() < 0.7
-          ? pick(REAL_STAR_POOL)
-          : isCn ? pick(CN_SURNAMES) + pick(CN_GIVEN) : pick(EURO_NAMES);
-      const nemOvr = clamp(calcOvr(state.player) + randInt(2, 7), 56, 94);
-      state.rivals.nemesis = {
-        name: nemName,
-        clubName: opp,
-        position: state.player.position === 'GK' ? 'ST' : state.player.position,
-        ovr: nemOvr,
-        grudge: isBlood ? 85 : 70,
-        myWins: 0,
-        myLosses: 0,
-        quote: isBlood ? `“疯子！那就球场上见血，谁怂谁孙子！”` : `“嘴炮谁不会？球场上我让你连球都摸不到！”`,
-      };
-      createdNemesis = state.rivals.nemesis;
-      addHighlight(state, '宿命仇敌', `因赛前狠话激怒${opp}王牌【${nemName}】，正式结下一生之敌！`);
+      let nemName = null;
+      if (realOppRoster) {
+        const oppCands = [...realOppRoster].reverse().filter((n) => n && n !== state.player.name && !friendly.has(n));
+        nemName = oppCands[0] || null;
+      } else {
+        const starCands = REAL_STAR_POOL.filter((n) => n && n !== state.player.name && !friendly.has(n));
+        if (!isCn && starCands.length && Math.random() < 0.7) {
+          nemName = pick(starCands);
+        } else {
+          for (let t = 0; t < 12; t += 1) {
+            const tryNm = isCn ? pick(CN_SURNAMES) + pick(CN_GIVEN) : pick(EURO_NAMES);
+            if (!friendly.has(tryNm) && tryNm !== state.player.name) { nemName = tryNm; break; }
+          }
+        }
+      }
+      if (nemName) {
+        const nemOvr = clamp(calcOvr(state.player) + randInt(2, 7), 56, 94);
+        state.rivals.nemesis = {
+          name: nemName,
+          clubName: opp,
+          position: state.player.position === 'GK' ? 'ST' : state.player.position,
+          ovr: nemOvr,
+          grudge: isBlood ? 85 : 70,
+          myWins: 0,
+          myLosses: 0,
+          quote: isBlood ? `“疯子！那就球场上见血，谁怂谁孙子！”` : `“嘴炮谁不会？球场上我让你连球都摸不到！”`,
+        };
+        createdNemesis = state.rivals.nemesis;
+        addHighlight(state, '宿命仇敌', `因赛前狠话激怒${opp}王牌【${nemName}】，正式结下一生之敌！`);
+      }
     } else if (state.rivals.nemesis && state.rivals.nemesis.clubName === opp) {
       state.rivals.nemesis.grudge = clamp(state.rivals.nemesis.grudge + (isBlood ? 25 : 12), 0, 100);
     }

@@ -33,7 +33,7 @@ import {
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad, syncNationalTeamMetrics,
   getActiveNatTournamentLock, syncCampaignPhaseFromFixtures,
   getLiveWorldPlayer, syncOwnedHomeClubRoster, syncOwnedHomeClubRecords,
-  syncOwnedClubProgressToDate, syncAllOwnedClubsProgress,
+  syncOwnedClubProgressToDate, syncAllOwnedClubsProgress, clearNemesisIfFriendly,
   ensureChildTalentMeta,
   getPregnancyInfo,
   getInvestmentSnapshot,
@@ -3143,6 +3143,7 @@ export function renderProfileTab(state) {
   }
 
   if (sub === 'rivals') {
+    clearNemesisIfFriendly(state, null, '冰释前嫌');
     const rivals = state.rivals || { clubs: {}, nemesis: null };
     const clubList = Object.entries(rivals.clubs || {}).sort((a, b) => b[1].heat - a[1].heat);
     const nem = rivals.nemesis;
