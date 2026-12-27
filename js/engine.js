@@ -4137,6 +4137,13 @@ export function refreshSquadRole(state) {
   state.club.squad = res.squad;
   state.club.roleStatus = res.roleStatus;
   state.club.assignedPos = res.assignedPos || state.player.position;
+  // 同步本人槽位的真实年龄与总评（防止顶替老将首发后仍显示原球员年龄！）
+  [...(state.club.squad || []), ...(state.club.bench || [])].forEach((tm) => {
+    if (tm && (tm.isMe || tm.name === state.player.name)) {
+      tm.age = state.player.age;
+      tm.ovr = ovr;
+    }
+  });
   return res;
 }
 
@@ -7475,6 +7482,20 @@ function normalizeOwnedClub(state, oc, idx = 0) {
     oc.roster.push(...generateOwnedClubLocalRoster(oc, 13 - oc.roster.length));
     oc.localSeeded = true;
   }
+  // 修复旧存档/母队收购后本人条目沿用了被顶替老将年龄的问题，始终同步玩家真实年龄与总评！
+  if (state?.player) {
+    const myOvr = calcOvr(state.player);
+    oc.roster.forEach((rp) => {
+      if (rp && (rp.isMe || rp.name === state.player.name)) {
+        rp.isMe = true;
+        rp.age = state.player.age;
+        rp.ovr = myOvr;
+        rp.pa = Math.max(rp.pa || myOvr, myOvr);
+        rp.pos = state.player.position;
+        rp.locked = true;
+      }
+    });
+  }
   return oc;
 }
 
@@ -7563,22 +7584,25 @@ export function acquireCurrentPlayingClub(state) {
     played: 0, wins: 0, draws: 0, losses: 0, pts: 0, estRank: 10,
   }, emp.ownedClubs.length);
 
-  // 直接吸纳当前效力球队的真实队友（含自己！）
+  // 直接吸纳当前效力球队的真实队友（含自己——严格使用本人真实年龄与总评，绝不继承被顶替老将年龄！）
   const seen = new Set();
+  const myOvrNow = calcOvr(state.player);
   [...(state.club?.squad || []), ...(state.club?.bench || [])].forEach((tm) => {
     if (!tm || !tm.name || seen.has(tm.name) || newOc.roster.length >= 22) return;
     seen.add(tm.name);
+    const isMeEntry = Boolean(tm.isMe || tm.name === state.player.name);
     newOc.roster.push({
       name: tm.name,
-      pos: tm.role || tm.pos || 'CM',
-      age: tm.age || 24,
-      ovr: tm.ovr || 72,
-      pa: Math.max(tm.ovr || 72, tm.pa || tm.ovr || 76),
+      pos: isMeEntry ? state.player.position : (tm.role || tm.pos || 'CM'),
+      age: isMeEntry ? state.player.age : (tm.age || 24),
+      ovr: isMeEntry ? myOvrNow : (tm.ovr || 72),
+      pa: isMeEntry ? Math.max(myOvrNow, 95) : Math.max(tm.ovr || 72, tm.pa || tm.ovr || 76),
       nat: state.nat?.name || '西班牙',
       originClub: info.clubName,
       real: true,
       isLocal: false,
-      locked: Boolean(tm.isMe),
+      isMe: isMeEntry,
+      locked: isMeEntry,
       buyPrice: 0,
       signedDate: '母队现役',
     });
@@ -8728,6 +8752,12 @@ export function finalizeSeason(state) {
       // 私人俱乐部球员跨赛季成长/衰老（低买妖人 → 暴涨翻倍卖！）
       let grownCount = 0;
       ownedClub.roster.forEach((rp) => {
+        if (rp.isMe || rp.name === state.player.name) {
+          rp.isMe = true;
+          rp.age = (state.player.age || 22) + 1;
+          rp.ovr = calcOvr(state.player);
+          return;
+        }
         rp.age = (rp.age || 22) + 1;
         const acadBonus = ownedClub.academyLv >= 6 ? 1 : 0;
         if (rp.age <= 22 && rp.ovr < (rp.pa || rp.ovr)) {
