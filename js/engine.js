@@ -3967,10 +3967,16 @@ export function refreshSquadRole(state) {
       }
     }
   });
-  // 旧存档兼容修复：按真实豪门标准上调偏低的旧违约金/买断费（西甲豪门新星/顶星 5亿~10亿！）
-  const realisticFloor = calcRealisticReleaseClause(state);
-  if (!state.club.releaseClause || state.club.releaseClause < realisticFloor * 0.65) {
-    state.club.releaseClause = realisticFloor;
+  // 旧存档兼容修复：按真实豪门标准上调偏低的旧违约金/买断费（若效力于自己控股的母队，保留免违约金特权！）
+  const playingOwnHome = Boolean(state.club?.isOwnedByMe || (state.empire?.ownedClubs || []).some((oc) => isPlayingForOwnedClub(state, oc)));
+  if (playingOwnHome) {
+    state.club.isOwnedByMe = true;
+    state.club.releaseClause = 0;
+  } else {
+    const realisticFloor = calcRealisticReleaseClause(state);
+    if (!state.club.releaseClause || state.club.releaseClause < realisticFloor * 0.65) {
+      state.club.releaseClause = realisticFloor;
+    }
   }
 
   // 旧存档兼容修复：若存在跳过预选赛和小组赛直接塞进来的「世界杯/欧洲杯/亚洲杯/美洲杯半决赛」，自动替换为真实 3 场小组赛！
@@ -5567,11 +5573,11 @@ export function commitMatchResult(state, fixture, result) {
     isWon,
     playerPos: state.player.position,
   });
-  if (fixture.isOwnerDerby || (state.empire?.ownedClub && fixture.oppName === state.empire.ownedClub.name)) {
+  if (fixture.isOwnerDerby || (state.empire?.ownedClubs || [state.empire?.ownedClub]).filter(Boolean).some((c) => c.name === fixture.oppName && c.name !== state.club.name)) {
     headline = `【足坛奇景·老板德比】${state.player.name}代表${state.club.shortName}在${fixture.type}中 ${myGoals}-${oppGoals} 对决自己控股的【${fixture.oppName}】，赛后笑称：“赢了心疼公账，输了心疼奖杯！”`;
     state.player.fame += 22;
     state.player.followers += 180000;
-    addHighlight(state, '老板德比', `在${fixture.type}中亲手对阵自己创立的俱乐部【${fixture.oppName}】（${myGoals}-${oppGoals}）！`);
+    addHighlight(state, '老板德比', `在${fixture.type}中亲手对阵自己创立/收购的俱乐部【${fixture.oppName}】（${myGoals}-${oppGoals}）！`);
   } else if (result.noMercyMode && myGoals - oppGoals >= 4) {
     headline = `【史诗惨案】${myGoals}-${oppGoals}！${state.player.name}打花${fixture.oppShort}仍不松油门，赛后一脸茫然：“合同写了踢满90分钟，不明白对面为什么哭了。”`;
   } else if (result.allOutRival && isWon && state.rivals?.clubs?.[fixture.oppName]?.heat >= 50) {
@@ -7433,6 +7439,188 @@ export const CO_INVESTOR_TIERS = [
   { id: 'sovereign_fund', name: '中东主权财团', sharePct: 25, inject: 450000000, minLeague: 2, minFame: 280, desc: '石油金元强力注资公账 4.5 亿，助你把俱乐部直接买进欧冠！' },
 ];
 
+export const MAX_OWNED_CLUBS = 5;
+
+function normalizeOwnedClub(state, oc, idx = 0) {
+  if (!oc) return null;
+  if (!oc.id) oc.id = `oc_${idx}_${oc.name || 'club'}`;
+  if (!Array.isArray(oc.roster)) oc.roster = [];
+  if (typeof oc.transferProfit !== 'number') oc.transferProfit = 0;
+  if (!Array.isArray(oc.trophies)) oc.trophies = [];
+  if (!oc.marketFilter) oc.marketFilter = 'wonderkid';
+  if (typeof oc.marketQuery !== 'string') oc.marketQuery = '';
+  if (typeof oc.myShare !== 'number') oc.myShare = 100;
+  if (typeof oc.clubBudget !== 'number') oc.clubBudget = 10000000;
+  if (!Array.isArray(oc.partners)) oc.partners = [];
+  if (!Array.isArray(oc.recentMatches)) oc.recentMatches = [];
+  if (!Array.isArray(oc.transferLog)) oc.transferLog = [];
+  if (!Array.isArray(oc.sponsors)) oc.sponsors = [];
+  if (typeof oc.autoTransfers !== 'boolean') oc.autoTransfers = true;
+  if (typeof oc.played !== 'number') oc.played = 0;
+  if (typeof oc.wins !== 'number') oc.wins = 0;
+  if (typeof oc.draws !== 'number') oc.draws = 0;
+  if (typeof oc.losses !== 'number') oc.losses = 0;
+  if (typeof oc.pts !== 'number') oc.pts = 0;
+  if (typeof oc.estRank !== 'number') oc.estRank = 10;
+  if (!oc.country) {
+    oc.country = inferClubCountry({ name: oc.originClubName || oc.name }, state.nat);
+  }
+  if (!oc.leaguePool || !LEAGUE_META_MAP[oc.leaguePool]) {
+    const cp = getCountryPyramid(oc.country);
+    const mapIdx = clamp(oc.leagueIdx || 0, 0, cp.chain.length - 1);
+    oc.leaguePool = cp.chain[mapIdx];
+  }
+  oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
+  if (!oc.localSeeded && oc.roster.length < 8) {
+    oc.roster.push(...generateOwnedClubLocalRoster(oc, 13 - oc.roster.length));
+    oc.localSeeded = true;
+  }
+  return oc;
+}
+
+export function isPlayingForOwnedClub(state, oc) {
+  if (!state?.club || !oc) return false;
+  const curName = state.club.baseName || state.club.name || '';
+  return oc.name === state.club.name || oc.name === curName || (Boolean(oc.originClubName) && (oc.originClubName === state.club.name || oc.originClubName === curName));
+}
+
+export function calcCurrentClubAcquireInfo(state) {
+  if (!state?.club) return null;
+  const baseName = String(state.club.baseName || state.club.name || '').replace(/(U15|U17|U19|U21|U23|二队\/B队|二队|B队)$/g, '').trim() || state.club.name;
+  const country = state.club.country || inferClubCountry(state.club, state.nat);
+  const cp = getCountryPyramid(country);
+  let poolKey = cp.chain[0];
+  for (const pk of cp.chain) {
+    if ((REAL_LEAGUE_POOLS[pk] || []).some((c) => c.name === baseName || c.name === state.club.name)) {
+      poolKey = pk;
+      break;
+    }
+  }
+  const str = getRealClubStrength(baseName, state.club.strength || LEAGUE_META_MAP[poolKey]?.baseStr || 68);
+  const price = calcAcquireClubCost(poolKey, str);
+  return {
+    clubName: baseName,
+    country: cp.country,
+    poolKey,
+    leagueLabel: LEAGUE_META_MAP[poolKey]?.name || state.club.league || poolKey,
+    strength: str,
+    price,
+    alreadyOwned: (state.empire?.ownedClubs || []).some((oc) => isPlayingForOwnedClub(state, oc)),
+  };
+}
+
+export function switchOwnedClub(state, idx) {
+  const emp = ensureEmpireState(state);
+  const targetIdx = clamp(Number(idx) || 0, 0, Math.max(0, emp.ownedClubs.length - 1));
+  if (!emp.ownedClubs[targetIdx]) return { ok: false, reason: '未找到该俱乐部' };
+  emp.activeOwnedClubIdx = targetIdx;
+  emp.ownedClub = emp.ownedClubs[targetIdx];
+  emp.showFoundNewClub = false;
+  return { ok: true, club: emp.ownedClub, idx: targetIdx };
+}
+
+export function acquireCurrentPlayingClub(state) {
+  const emp = ensureEmpireState(state);
+  if (emp.ownedClubs.length >= MAX_OWNED_CLUBS) {
+    return { ok: false, reason: `最多同时控股 ${MAX_OWNED_CLUBS} 家俱乐部！` };
+  }
+  const info = calcCurrentClubAcquireInfo(state);
+  if (!info) return { ok: false, reason: '当前未效力任何俱乐部' };
+  if (info.alreadyOwned) return { ok: false, reason: `你已经控股当前效力母队【${info.clubName}】了！` };
+  if (state.player.cash < info.price) {
+    return { ok: false, reason: `收购资金不足！收购当前母队【${info.clubName}】需 ${formatMoney(info.price)}` };
+  }
+  state.player.cash -= info.price;
+  const meta = LEAGUE_META_MAP[info.poolKey];
+  const squadLvInit = meta?.tierRank === 1 ? (info.strength >= 80 ? 8 : 6) : meta?.tierRank === 2 ? 4 : meta?.tierRank === 3 ? 2 : 1;
+  const newOc = normalizeOwnedClub(state, {
+    id: `oc_home_${Date.now()}_${randInt(10, 99)}`,
+    name: info.clubName,
+    originClubName: info.clubName,
+    isAcquired: true,
+    isPlayerHomeClub: true,
+    country: info.country,
+    leaguePool: info.poolKey,
+    leagueIdx: getPoolCommercialIdx(info.poolKey, info.strength),
+    stadiumLv: Math.max(1, 5 - (meta?.tierRank || 4)),
+    academyLv: Math.max(1, 4 - (meta?.tierRank || 4)),
+    squadLv: squadLvInit,
+    totalInvested: info.price,
+    lastDividend: 0,
+    roster: [],
+    transferProfit: 0,
+    trophies: [],
+    marketFilter: 'wonderkid',
+    marketQuery: '',
+    myShare: 100,
+    clubBudget: Math.max(1500000, Math.round(info.price * 0.25)),
+    partners: [],
+    recentMatches: [],
+    transferLog: [],
+    sponsors: [],
+    autoTransfers: true,
+    localSeeded: true,
+    played: 0, wins: 0, draws: 0, losses: 0, pts: 0, estRank: 10,
+  }, emp.ownedClubs.length);
+
+  // 直接吸纳当前效力球队的真实队友（含自己！）
+  const seen = new Set();
+  [...(state.club?.squad || []), ...(state.club?.bench || [])].forEach((tm) => {
+    if (!tm || !tm.name || seen.has(tm.name) || newOc.roster.length >= 22) return;
+    seen.add(tm.name);
+    newOc.roster.push({
+      name: tm.name,
+      pos: tm.role || tm.pos || 'CM',
+      age: tm.age || 24,
+      ovr: tm.ovr || 72,
+      pa: Math.max(tm.ovr || 72, tm.pa || tm.ovr || 76),
+      nat: state.nat?.name || '西班牙',
+      originClub: info.clubName,
+      real: true,
+      isLocal: false,
+      locked: Boolean(tm.isMe),
+      buyPrice: 0,
+      signedDate: '母队现役',
+    });
+  });
+  if (newOc.roster.length < 13) {
+    newOc.roster.push(...generateOwnedClubLocalRoster(newOc, 13 - newOc.roster.length));
+  }
+  emp.ownedClubs.push(newOc);
+  emp.activeOwnedClubIdx = emp.ownedClubs.length - 1;
+  emp.ownedClub = newOc;
+  emp.showFoundNewClub = false;
+  // 球员兼大老板专属特权：免除自身违约金！
+  state.club.isOwnedByMe = true;
+  state.club.releaseClause = 0;
+  state.player.fame += 50;
+  state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + 18;
+  addHighlight(state, '球员兼老板', `斥资 ${formatMoney(info.price)} 买下当前效力母队【${info.clubName}】，成为足坛最狠「球员兼大老板」！`);
+  addLog(state, `👑 震撼官宣！你收购了正在效力的母队【${info.clubName}】（${info.leagueLabel}），解锁「免违约金 · 球员兼大老板」特权！`);
+  return { ok: true, club: newOc, price: info.price, msg: `👑 收购成功！你已正式买下当前母队【${info.clubName}】并成为球员兼大老板！` };
+}
+
+export function transferPlayerBetweenOwnedClubs(state, fromIdx, toIdx, playerName) {
+  const emp = ensureEmpireState(state);
+  const from = emp.ownedClubs[Number(fromIdx)];
+  const to = emp.ownedClubs[Number(toIdx)];
+  if (!from || !to || from === to) return { ok: false, reason: '请选择两家不同的旗下俱乐部' };
+  const pIdx = (from.roster || []).findIndex((r) => r.name === playerName);
+  if (pIdx < 0) return { ok: false, reason: '未在来源俱乐部找到该球员' };
+  const rp = from.roster[pIdx];
+  if (rp.name === state.player.name) return { ok: false, reason: '你本人转会请走球员合同流程，不能用内部调拨' };
+  if ((to.roster || []).length >= 25) return { ok: false, reason: `目标俱乐部【${to.name}】已满 25 人` };
+  from.roster.splice(pIdx, 1);
+  const moved = { ...rp, buyPrice: 0, isInternalMove: true, originClub: from.name, signedDate: state.date };
+  to.roster.push(moved);
+  const logIn = { dir: 'in', tag: '集团调拨', name: moved.name, ovr: moved.ovr, otherClub: from.name, fee: 0 };
+  const logOut = { dir: 'out', tag: '集团调出', name: moved.name, ovr: moved.ovr, otherClub: to.name, fee: 0 };
+  to.transferLog = [logIn, ...(to.transferLog || [])].slice(0, 14);
+  from.transferLog = [logOut, ...(from.transferLog || [])].slice(0, 14);
+  addLog(state, `⇄ 集团内部调拨：【${moved.name}】(${moved.ovr}) 免转会费从【${from.name}】调至【${to.name}】！`);
+  return { ok: true, player: moved, from, to };
+}
+
 export function ensureEmpireState(state) {
   if (!state.empire) {
     state.empire = {
@@ -7440,50 +7628,33 @@ export function ensureEmpireState(state) {
       tacticsBought: 0,
       gigCooldowns: {},
       ownedClub: null,
+      ownedClubs: [],
+      activeOwnedClubIdx: 0,
     };
   }
-  if (!state.empire.levels) state.empire.levels = { med_lab: 0, personal_camp: 0, pr_empire: 0 };
-  if (!state.empire.gigCooldowns) state.empire.gigCooldowns = {};
-  if (state.empire.globalBusyUntil === undefined) state.empire.globalBusyUntil = null;
-  if (!Array.isArray(state.empire.brotherBusinesses)) state.empire.brotherBusinesses = [];
+  const emp = state.empire;
+  if (!emp.levels) emp.levels = { med_lab: 0, personal_camp: 0, pr_empire: 0 };
+  if (!emp.gigCooldowns) emp.gigCooldowns = {};
+  if (emp.globalBusyUntil === undefined) emp.globalBusyUntil = null;
+  if (!Array.isArray(emp.brotherBusinesses)) emp.brotherBusinesses = [];
   if (!Array.isArray(state.socialFeed)) state.socialFeed = [];
-  if (typeof state.empire.tacticsBought !== 'number') state.empire.tacticsBought = 0;
-  if (state.empire.ownedClub) {
-    const oc = state.empire.ownedClub;
-    if (!Array.isArray(oc.roster)) oc.roster = [];
-    if (typeof oc.transferProfit !== 'number') oc.transferProfit = 0;
-    if (!Array.isArray(oc.trophies)) oc.trophies = [];
-    if (!oc.marketFilter) oc.marketFilter = 'wonderkid';
-    if (typeof oc.marketQuery !== 'string') oc.marketQuery = '';
-    if (typeof oc.myShare !== 'number') oc.myShare = 100;
-    if (typeof oc.clubBudget !== 'number') oc.clubBudget = 10000000;
-    if (!Array.isArray(oc.partners)) oc.partners = [];
-    if (!Array.isArray(oc.recentMatches)) oc.recentMatches = [];
-    if (!Array.isArray(oc.transferLog)) oc.transferLog = [];
-    if (!Array.isArray(oc.sponsors)) oc.sponsors = [];
-    if (typeof oc.autoTransfers !== 'boolean') oc.autoTransfers = true;
-    if (typeof oc.played !== 'number') oc.played = 0;
-    if (typeof oc.wins !== 'number') oc.wins = 0;
-    if (typeof oc.draws !== 'number') oc.draws = 0;
-    if (typeof oc.losses !== 'number') oc.losses = 0;
-    if (typeof oc.pts !== 'number') oc.pts = 0;
-    if (typeof oc.estRank !== 'number') oc.estRank = 10;
-    if (!oc.country) {
-      oc.country = inferClubCountry({ name: oc.originClubName || oc.name }, state.nat);
-    }
-    if (!oc.leaguePool || !LEAGUE_META_MAP[oc.leaguePool]) {
-      const cp = getCountryPyramid(oc.country);
-      const mapIdx = clamp(oc.leagueIdx || 0, 0, cp.chain.length - 1);
-      oc.leaguePool = cp.chain[mapIdx];
-    }
-    oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
-    if (!Array.isArray(oc.sponsors)) oc.sponsors = [];
-    if (!oc.localSeeded && oc.roster.length < 8) {
-      oc.roster.push(...generateOwnedClubLocalRoster(oc, 13 - oc.roster.length));
-      oc.localSeeded = true;
-    }
+  if (typeof emp.tacticsBought !== 'number') emp.tacticsBought = 0;
+  // 旧单队存档无缝迁移到 ownedClubs[] 多队矩阵（最多 5 家）
+  if (!Array.isArray(emp.ownedClubs)) {
+    emp.ownedClubs = emp.ownedClub ? [emp.ownedClub] : [];
+  } else if (emp.ownedClub && !emp.ownedClubs.includes(emp.ownedClub) && !emp.ownedClubs.some((c) => c.name === emp.ownedClub.name)) {
+    emp.ownedClubs.unshift(emp.ownedClub);
   }
-  return state.empire;
+  emp.ownedClubs = emp.ownedClubs.filter(Boolean).slice(0, MAX_OWNED_CLUBS);
+  emp.ownedClubs.forEach((oc, i) => normalizeOwnedClub(state, oc, i));
+  if (emp.ownedClubs.length > 0) {
+    emp.activeOwnedClubIdx = clamp(Number(emp.activeOwnedClubIdx) || 0, 0, emp.ownedClubs.length - 1);
+    emp.ownedClub = emp.ownedClubs[emp.activeOwnedClubIdx];
+  } else {
+    emp.activeOwnedClubIdx = 0;
+    emp.ownedClub = null;
+  }
+  return emp;
 }
 
 // 为自创/收购俱乐部生成符合所在国家与联赛级别的本土随机球员班底（无数字自然姓名，可锁死留队也可出售套现！）
@@ -8258,7 +8429,9 @@ export function calcOwnedClubAnnualDividend(club) {
 export function actOwnedClub(state, kind, opts = {}) {
   const emp = ensureEmpireState(state);
   if (kind === 'found') {
-    if (emp.ownedClub) return { ok: false, reason: '你已控股私人足球俱乐部' };
+    if (emp.ownedClubs.length >= MAX_OWNED_CLUBS) {
+      return { ok: false, reason: `最多同时控股 ${MAX_OWNED_CLUBS} 家俱乐部！` };
+    }
     const cfg = typeof opts === 'string' ? { mode: 'found', customName: opts } : (opts || {});
     const mode = cfg.mode === 'acquire' ? 'acquire' : 'found';
     const defaultCountry = COUNTRY_PYRAMIDS.some((c) => c.country === state.nat?.name) ? state.nat.name : '英格兰';
@@ -8276,6 +8449,9 @@ export function actOwnedClub(state, kind, opts = {}) {
       const poolList = REAL_LEAGUE_POOLS[targetPool] || [];
       const realClub = poolList.find((c) => c.name === cfg.clubName);
       if (!realClub) return { ok: false, reason: '请选择要收购的真实俱乐部' };
+      if (emp.ownedClubs.some((x) => x.originClubName === realClub.name || x.name === realClub.name)) {
+        return { ok: false, reason: `你已控股【${realClub.name}】，请选择其他俱乐部！` };
+      }
       const meta = LEAGUE_META_MAP[targetPool];
       const str = getRealClubStrength(realClub.name, meta?.baseStr || 62);
       cost = calcAcquireClubCost(targetPool, str);
@@ -8294,7 +8470,8 @@ export function actOwnedClub(state, kind, opts = {}) {
 
     state.player.cash -= cost;
     const initMeta = LEAGUE_META_MAP[leaguePool];
-    emp.ownedClub = {
+    const createdOc = {
+      id: `oc_${Date.now()}_${randInt(10, 99)}`,
       name: clubName,
       originClubName,
       isAcquired,
@@ -8326,6 +8503,14 @@ export function actOwnedClub(state, kind, opts = {}) {
       pts: 0,
       estRank: 10,
     };
+    emp.ownedClubs.push(createdOc);
+    emp.activeOwnedClubIdx = emp.ownedClubs.length - 1;
+    emp.ownedClub = createdOc;
+    emp.showFoundNewClub = false;
+    if (isPlayingForOwnedClub(state, createdOc)) {
+      state.club.isOwnedByMe = true;
+      state.club.releaseClause = 0;
+    }
     if (cfg.crest && (cfg.crest.c1 || cfg.crest.c2)) {
       emp.ownedClub.crest = {
         c1: cfg.crest.c1 || '#4C1D95',
@@ -8535,70 +8720,73 @@ export function finalizeSeason(state) {
     passiveIncome += klRev;
     addLog(state, `👑 【${state.empire.kingsLeagueEmpire.name}】年度媒体/赞助分红入账 +${formatMoney(klRev)}！`);
   }
-  const ownedClub = state.empire?.ownedClub;
-  if (ownedClub) {
+  const allOwnedClubs = (state.empire?.ownedClubs || (state.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean);
+  if (allOwnedClubs.length) {
     ensureEmpireState(state);
-    if (ownedClub.autoTransfers) runOwnedClubAiTransfers(state, ownedClub, '夏窗');
-    // 私人俱乐部球员跨赛季成长/衰老（低买妖人 → 暴涨翻倍卖！）
-    let grownCount = 0;
-    ownedClub.roster.forEach((rp) => {
-      rp.age = (rp.age || 22) + 1;
-      const acadBonus = ownedClub.academyLv >= 6 ? 1 : 0;
-      if (rp.age <= 22 && rp.ovr < (rp.pa || rp.ovr)) {
-        const gain = Math.min((rp.pa || rp.ovr) - rp.ovr, randInt(1, 3) + acadBonus);
-        rp.ovr += gain;
-        if (gain > 0) grownCount += 1;
-      } else if (rp.age <= 26 && rp.ovr < (rp.pa || rp.ovr) && Math.random() < 0.6) {
-        rp.ovr += 1;
-        grownCount += 1;
-      } else if (rp.age >= 31 && Math.random() < 0.7) {
-        rp.ovr = Math.max(55, rp.ovr - (rp.age >= 34 ? 2 : 1));
+    allOwnedClubs.forEach((ownedClub) => {
+      if (ownedClub.autoTransfers) runOwnedClubAiTransfers(state, ownedClub, '夏窗');
+      // 私人俱乐部球员跨赛季成长/衰老（低买妖人 → 暴涨翻倍卖！）
+      let grownCount = 0;
+      ownedClub.roster.forEach((rp) => {
+        rp.age = (rp.age || 22) + 1;
+        const acadBonus = ownedClub.academyLv >= 6 ? 1 : 0;
+        if (rp.age <= 22 && rp.ovr < (rp.pa || rp.ovr)) {
+          const gain = Math.min((rp.pa || rp.ovr) - rp.ovr, randInt(1, 3) + acadBonus);
+          rp.ovr += gain;
+          if (gain > 0) grownCount += 1;
+        } else if (rp.age <= 26 && rp.ovr < (rp.pa || rp.ovr) && Math.random() < 0.6) {
+          rp.ovr += 1;
+          grownCount += 1;
+        } else if (rp.age >= 31 && Math.random() < 0.7) {
+          rp.ovr = Math.max(55, rp.ovr - (rp.age >= 34 ? 2 : 1));
+        }
+      });
+      const teamOvr = calcOwnedClubTeamOvr(ownedClub);
+      const ocMeta = LEAGUE_META_MAP[ownedClub.leaguePool];
+      const ocLeagueLabel = getOwnedClubLeagueLabel(ownedClub);
+      const contName = getOwnedClubContinentalName(ownedClub);
+      const leagueTarget = ocMeta?.baseStr || [63, 71, 78, 84][ownedClub.leagueIdx || 0];
+      const totalTeams = Math.min(20, getOwnedClubDomesticPool(ownedClub).length);
+      const wins = ownedClub.played >= 10
+        ? ownedClub.wins
+        : clamp(Math.round(15 + (teamOvr - leagueTarget) * 1.3 + (Math.random() - 0.5) * 6), 6, 32);
+      const isChamp = ownedClub.estRank === 1 || wins >= 25 || (ocMeta?.tierRank === 1 && teamOvr >= leagueTarget + 6 && Math.random() < 0.45);
+      const trophyPrize = isChamp ? [4000000, 12000000, 35000000, 85000000][ownedClub.leagueIdx || 0] : 0;
+      const sFee = (ownedClub.sponsors || []).reduce((s, sp) => s + (sp.annual || 0), 0);
+      if (sFee > 0) ownedClub.clubBudget = (ownedClub.clubBudget || 0) + sFee;
+      const totalDiv = calcOwnedClubAnnualDividend(ownedClub) + trophyPrize;
+      const myDiv = Math.round(totalDiv * ((ownedClub.myShare ?? 100) / 100));
+      const clubKeep = Math.max(0, totalDiv - myDiv);
+      ownedClub.lastDividend = myDiv;
+      ownedClub.clubBudget = (ownedClub.clubBudget || 0) + clubKeep;
+      let promo = '';
+      if (!isPlayingForOwnedClub(state, ownedClub)) {
+        if (ownedClub.played >= 10 && ocMeta?.down && ownedClub.estRank >= totalTeams - 2) {
+          ownedClub.leaguePool = ocMeta.down;
+          ownedClub.leagueIdx = getPoolCommercialIdx(ownedClub.leaguePool, teamOvr);
+          promo = ` · 📉 跌入【${ocMeta.downName}】`;
+          addHighlight(state, '老板降级', `旗下【${ownedClub.name}】保级失败跌入【${ocMeta.downName}】…`);
+        } else {
+          promo = checkOwnedClubPromotion(state, ownedClub, true);
+        }
       }
+      const uclNote = isOwnedClubInContinental(ownedClub) ? ` · 🌍获${contName}资格!` : '';
+      if (isChamp) {
+        ownedClub.trophies.push(`${state.seasonYear} ${ocLeagueLabel}冠军`);
+        addHighlight(state, '老板夺冠', `旗下【${ownedClub.name}】勇夺${ocLeagueLabel}冠军，奖金 +${formatMoney(trophyPrize)}！`);
+      }
+      ownedClub.lastSummary = `${state.seasonYear}季（${ocLeagueLabel}）：第${ownedClub.estRank}名 ${wins}胜（均分${teamOvr}）${isChamp ? ' · 🏆夺冠' : ''}${uclNote}${grownCount ? ` · ${grownCount}名球员涨分` : ''} · 你的分红+${formatMoney(myDiv)}${clubKeep ? `（公账留存+${formatMoney(clubKeep)}）` : ''}${promo}`;
+      ownedClub.played = 0;
+      ownedClub.wins = 0;
+      ownedClub.draws = 0;
+      ownedClub.losses = 0;
+      ownedClub.pts = 0;
+      ownedClub.estRank = 10;
+      ownedClub.recentMatches = [];
+      passiveIncome += myDiv;
+      addLog(state, `🏟️ 旗下俱乐部【${ownedClub.name}】年度结算：${ownedClub.lastSummary}`);
     });
-    const teamOvr = calcOwnedClubTeamOvr(ownedClub);
-    const ocMeta = LEAGUE_META_MAP[ownedClub.leaguePool];
-    const ocLeagueLabel = getOwnedClubLeagueLabel(ownedClub);
-    const contName = getOwnedClubContinentalName(ownedClub);
-    const leagueTarget = ocMeta?.baseStr || [63, 71, 78, 84][ownedClub.leagueIdx || 0];
-    const totalTeams = Math.min(20, getOwnedClubDomesticPool(ownedClub).length);
-    const wins = ownedClub.played >= 10
-      ? ownedClub.wins
-      : clamp(Math.round(15 + (teamOvr - leagueTarget) * 1.3 + (Math.random() - 0.5) * 6), 6, 32);
-    const isChamp = ownedClub.estRank === 1 || wins >= 25 || (ocMeta?.tierRank === 1 && teamOvr >= leagueTarget + 6 && Math.random() < 0.45);
-    const trophyPrize = isChamp ? [4000000, 12000000, 35000000, 85000000][ownedClub.leagueIdx || 0] : 0;
-    const sFee = (ownedClub.sponsors || []).reduce((s, sp) => s + (sp.annual || 0), 0);
-    if (sFee > 0) ownedClub.clubBudget = (ownedClub.clubBudget || 0) + sFee;
-    const totalDiv = calcOwnedClubAnnualDividend(ownedClub) + trophyPrize;
-    const myDiv = Math.round(totalDiv * ((ownedClub.myShare ?? 100) / 100));
-    const clubKeep = Math.max(0, totalDiv - myDiv);
-    ownedClub.lastDividend = myDiv;
-    ownedClub.clubBudget = (ownedClub.clubBudget || 0) + clubKeep;
-    let promo = '';
-    if (state.club.name !== ownedClub.name) {
-      if (ownedClub.played >= 10 && ocMeta?.down && ownedClub.estRank >= totalTeams - 2) {
-        ownedClub.leaguePool = ocMeta.down;
-        ownedClub.leagueIdx = getPoolCommercialIdx(ownedClub.leaguePool, teamOvr);
-        promo = ` · 📉 跌入【${ocMeta.downName}】`;
-        addHighlight(state, '老板降级', `旗下【${ownedClub.name}】保级失败跌入【${ocMeta.downName}】…`);
-      } else {
-        promo = checkOwnedClubPromotion(state, ownedClub, true);
-      }
-    }
-    const uclNote = isOwnedClubInContinental(ownedClub) ? ` · 🌍获${contName}资格!` : '';
-    if (isChamp) {
-      ownedClub.trophies.push(`${state.seasonYear} ${ocLeagueLabel}冠军`);
-      addHighlight(state, '老板夺冠', `旗下【${ownedClub.name}】勇夺${ocLeagueLabel}冠军，奖金 +${formatMoney(trophyPrize)}！`);
-    }
-    ownedClub.lastSummary = `${state.seasonYear}季（${ocLeagueLabel}）：第${ownedClub.estRank}名 ${wins}胜（均分${teamOvr}）${isChamp ? ' · 🏆夺冠' : ''}${uclNote}${grownCount ? ` · ${grownCount}名球员涨分` : ''} · 你的分红+${formatMoney(myDiv)}${clubKeep ? `（公账留存+${formatMoney(clubKeep)}）` : ''}${promo}`;
-    ownedClub.played = 0;
-    ownedClub.wins = 0;
-    ownedClub.draws = 0;
-    ownedClub.losses = 0;
-    ownedClub.pts = 0;
-    ownedClub.estRank = 10;
-    ownedClub.recentMatches = [];
-    passiveIncome += myDiv;
-    addLog(state, `🏟️ 私人俱乐部【${ownedClub.name}】年度结算：${ownedClub.lastSummary}`);
+    state.empire.ownedClub = state.empire.ownedClubs[state.empire.activeOwnedClubIdx] || state.empire.ownedClubs[0] || null;
   }
   const allInvMeta = ensureInvestmentMeta(state);
   let invProfit = 0;
@@ -8866,7 +9054,7 @@ export function finalizeSeason(state) {
         state.empire.ownedClub.leagueIdx = getPoolCommercialIdx(pyr.down, calcOwnedClubTeamOvr(state.empire.ownedClub));
       }
       state.club.wage = Math.max(3000, Math.round((state.club.wage || 20000) * 0.8));
-      state.club.releaseClause = Math.max(1000000, Math.round((state.club.releaseClause || 10000000) * 0.65));
+      state.club.releaseClause = isPlayingOwnClub ? 0 : Math.max(1000000, Math.round((state.club.releaseClause || 10000000) * 0.65));
       promoRelMsg = `💔 惨遭降级！本季第 ${myRank}/${totalTeams} 名跌入降级区，下季随【${state.club.name}】降入【${pyr.downName}】（降级条款周薪 -20%、违约金 -35%）！`;
       addHighlight(state, '惨遭降级', `随【${state.club.name}】排第 ${myRank} 名跌入【${pyr.downName}】，转会市场巨星风云再起！`);
       addLog(state, promoRelMsg);

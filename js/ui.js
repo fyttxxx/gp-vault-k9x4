@@ -16,6 +16,7 @@ import {
   ensureCallUpState, getHigherSquadTargets,
   ensureEmpireState, getEmpireUpgradeCost, getProServiceCost,
   getOwnedClubUpgradeCost, calcOwnedClubAnnualDividend, OWNED_CLUB_LEAGUES,
+  MAX_OWNED_CLUBS, isPlayingForOwnedClub, calcCurrentClubAcquireInfo,
   COUNTRY_PYRAMIDS, LEAGUE_META_MAP, getCountryPyramid,
   getOwnedClubLeagueLabel, getOwnedClubContinentalName, isOwnedClubInContinental,
   getOwnedClubRoundsCount, listAcquirableClubs,
@@ -1937,13 +1938,55 @@ export function renderNationalTab(state) {
 export function renderMyClubTab(state) {
   const p = state.player;
   const emp = ensureEmpireState(state);
-  const oc = emp.ownedClub;
+  const ownedClubs = emp.ownedClubs || [];
+  const activeIdx = emp.activeOwnedClubIdx || 0;
+  const oc = emp.showFoundNewClub ? null : emp.ownedClub;
+  const homeAcq = calcCurrentClubAcquireInfo(state);
   const ocDiv = oc ? calcOwnedClubAnnualDividend(oc) : 0;
   const ocStadCost = oc ? getOwnedClubUpgradeCost(oc, 'stadium') : null;
   const ocAcadCost = oc ? getOwnedClubUpgradeCost(oc, 'academy') : null;
   const ocSquadCost = oc ? getOwnedClubUpgradeCost(oc, 'squad') : null;
   const sub = state.subTabs?.myclub || 'overview';
   const klMeta = getKingsLeagueMeta(state);
+  const groupBar = ownedClubs.length ? `
+    <div class="card compact" style="background:linear-gradient(135deg,#fff8e8,#eef4fb);border-color:var(--navy)">
+      <div class="flex-between mb-6" style="gap:6px;flex-wrap:wrap">
+        <span class="small" style="font-weight:900;color:var(--navy)">🏢 我的足球集团（${ownedClubs.length}/${MAX_OWNED_CLUBS} 家）</span>
+        <div class="btn-row" style="gap:4px">
+          ${ownedClubs.length >= 2 ? `<span class="pill pill-gold tabular" style="font-size:10px">预估总分红 ${formatMoney(ownedClubs.reduce((s, c) => s + Math.round(calcOwnedClubAnnualDividend(c) * ((c.myShare ?? 100) / 100)), 0))}</span>` : ''}
+          ${emp.showFoundNewClub
+            ? `<button type="button" class="btn btn-sm" data-action="oc-cancel-new">↩ 返回当前队</button>`
+            : ownedClubs.length < MAX_OWNED_CLUBS
+              ? `<button type="button" class="btn btn-sm btn-orange" data-action="oc-open-new">➕ 再买/建一家</button>`
+              : `<span class="pill pill-soft" style="font-size:10px">已满5家</span>`
+          }
+        </div>
+      </div>
+      <div class="btn-row" style="flex-wrap:wrap;gap:5px">
+        ${ownedClubs.map((c, idx) => {
+          const isCur = !emp.showFoundNewClub && idx === activeIdx;
+          const isHome = isPlayingForOwnedClub(state, c);
+          return `<button type="button" class="btn btn-sm ${isCur ? 'btn-orange' : ''}" data-action="oc-switch" data-idx="${idx}">${isHome ? '👑 ' : ''}${esc(c.name)} <span style="opacity:.8;font-size:10px">${esc(LEAGUE_META_MAP[c.leaguePool]?.short || '')}</span></button>`;
+        }).join('')}
+      </div>
+      ${homeAcq && !homeAcq.alreadyOwned && ownedClubs.length < MAX_OWNED_CLUBS ? `
+        <div class="mt-6 flex-between" style="gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed rgba(24,52,82,0.18)">
+          <span class="small muted">💡 可收购当前效力母队 <strong>${esc(homeAcq.clubName)}</strong>（${esc(homeAcq.leagueLabel)} · 实力${homeAcq.strength}）</span>
+          <button type="button" class="btn btn-sm btn-navy" data-action="oc-acquire-home" ${p.cash < homeAcq.price ? 'disabled' : ''}>👑 买下母队(${formatMoney(homeAcq.price)})</button>
+        </div>
+      ` : ''}
+    </div>
+  ` : (homeAcq && !homeAcq.alreadyOwned ? `
+    <div class="card compact" style="background:linear-gradient(135deg,#fff8e8,#eef4fb);border-color:var(--navy)">
+      <div class="flex-between" style="gap:6px;flex-wrap:wrap">
+        <div class="small">
+          <strong>👑 一键收购当前效力母队【${esc(homeAcq.clubName)}】</strong>
+          <div class="muted">直接买下自己正在效力的球队当「球员兼大老板」，免除自身违约金，可同时再买最多 4 家卫星队！</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-orange" data-action="oc-acquire-home" ${p.cash < homeAcq.price ? 'disabled' : ''}>买下母队(${formatMoney(homeAcq.price)})</button>
+      </div>
+    </div>
+  ` : '');
   const tabs = oc ? `
     <div class="subtabs">
       ${[
@@ -2080,8 +2123,9 @@ export function renderMyClubTab(state) {
   }
   return `
     ${tabs}
+    ${groupBar}
       <div class="card">
-        <div class="card-head"><span class="badge-navy">🏟️ 我的私人足球俱乐部</span><span class="pill pill-diamond tabular">${oc ? esc(getOwnedClubLeagueLabel(oc)) : '待创立/收购'}</span></div>
+        <div class="card-head"><span class="badge-navy">${ownedClubs.length && emp.showFoundNewClub ? '➕ 拓展集团：再买/再建一家俱乐部' : '🏟️ 我的私人足球俱乐部'}</span><span class="pill pill-diamond tabular">${oc ? esc(getOwnedClubLeagueLabel(oc)) : '待创立/收购'}</span></div>
         ${oc ? (() => {
           const teamOvr = calcOwnedClubTeamOvr(oc);
           const rosterNames = new Set((oc.roster || []).map((r) => r.name));
@@ -2129,6 +2173,13 @@ export function renderMyClubTab(state) {
                               <button class="btn btn-sm btn-ghost" data-action="oc-sell-player" data-name="${esc(rp.name)}" type="button" ${rp.locked ? 'disabled' : ''}>出售</button>
                             </div>
                           </div>
+                          ${ownedClubs.length >= 2 && rp.name !== p.name ? `
+                            <div class="btn-row mt-4" style="gap:4px;flex-wrap:wrap">
+                              ${ownedClubs.map((dst, dIdx) => dIdx === activeIdx ? '' : `
+                                <button type="button" class="btn btn-sm btn-ghost" style="font-size:10.5px;padding:2px 6px" data-action="oc-move-player" data-from="${activeIdx}" data-to="${dIdx}" data-name="${esc(rp.name)}">⇄ 调至${esc(dst.name.slice(0, 6))}</button>
+                              `).join('')}
+                            </div>
+                          ` : ''}
                         </div>
                       `;
                     }).join('')}
@@ -2314,7 +2365,7 @@ export function renderMyClubTab(state) {
             `;
           }
           return `
-            <div class="kv-row"><span class="kv-label" style="white-space:nowrap">俱乐部 / 国家</span><span class="kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">${renderClubCrestSvg(oc.name, 26)} ${esc(oc.name)} ${oc.originClubName && oc.originClubName !== oc.name ? `<span class="small muted">(原${esc(oc.originClubName)})</span>` : ''} · ${renderFlagSvg(ocCp.flag, 18)} <strong class="gold">OVR ${teamOvr}</strong>（${(oc.roster || []).length}/25人）</span></div>
+            <div class="kv-row"><span class="kv-label" style="white-space:nowrap">俱乐部 / 国家</span><span class="kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">${isPlayingForOwnedClub(state, oc) ? `<span class="pill pill-diamond" style="font-size:10px">👑 球员兼老板</span>` : ''}${renderClubCrestSvg(oc.name, 26)} ${esc(oc.name)} ${oc.originClubName && oc.originClubName !== oc.name ? `<span class="small muted">(原${esc(oc.originClubName)})</span>` : ''} · ${renderFlagSvg(ocCp.flag, 18)} <strong class="gold">OVR ${teamOvr}</strong>（${(oc.roster || []).length}/25人）</span></div>
             <details class="mt-6 mb-6">
               <summary class="small" style="cursor:pointer;font-weight:800;color:var(--navy)">🎨 自定义队徽颜色 / 纹样 / 更名</summary>
               <div class="crest-picker-grid mt-6">

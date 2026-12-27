@@ -10,6 +10,7 @@ import {
   negotiateRenewal, investNationalFootball, signEndorsement, buyAsset,
   investMoney, redeemInvestment, takeAllProfitInvestments, upgradeEmpire, buyProService, actOwnedClub,
   doCommercialGig, buyOwnedClubPlayer, sellOwnedClubPlayer, ensureEmpireState,
+  switchOwnedClub, acquireCurrentPlayingClub, transferPlayerBetweenOwnedClubs,
   recruitOwnedClubPartner, buyBackOwnedClubShare,
   toggleOwnedClubPlayerLock, toggleOwnedClubAutoTransfers,
   inviteBrotherToClub, inviteMultipleBrothersToClub, startBrotherBusiness,
@@ -1658,6 +1659,38 @@ function handleAction(action, target) {
     state.ocDraft.keepOriginalName = target.dataset.keep === '1';
     persist();
     render();
+    return;
+  }
+  if (action === 'oc-switch') {
+    const res = switchOwnedClub(state, Number(target.dataset.idx || 0));
+    if (res.ok) { SFX.click(); toast(`🏢 已切换管理【${res.club.name}】`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'oc-open-new') {
+    const emp = ensureEmpireState(state);
+    emp.showFoundNewClub = true;
+    SFX.click();
+    render();
+    return;
+  }
+  if (action === 'oc-cancel-new') {
+    const emp = ensureEmpireState(state);
+    emp.showFoundNewClub = false;
+    SFX.click();
+    render();
+    return;
+  }
+  if (action === 'oc-acquire-home') {
+    const res = acquireCurrentPlayingClub(state);
+    if (res.ok) { SFX.champion(); triggerFxBanner('PLAYER-OWNER!!', 'gold', true, true); toast(res.msg, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
+    return;
+  }
+  if (action === 'oc-move-player') {
+    const res = transferPlayerBetweenOwnedClubs(state, target.dataset.from, target.dataset.to, target.dataset.name);
+    if (res.ok) { SFX.upgrade(); toast(`⇄ 【${res.player.name}】已免转会费调至【${res.to.name}】！`, 'gold'); persist(); render(); }
+    else toast(res.reason, 'bad');
     return;
   }
   if (action === 'owned-club-act') {
