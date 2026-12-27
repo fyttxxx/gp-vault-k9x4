@@ -33,6 +33,7 @@ import {
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad, syncNationalTeamMetrics,
   getActiveNatTournamentLock, syncCampaignPhaseFromFixtures,
   getLiveWorldPlayer, syncOwnedHomeClubRoster, syncOwnedHomeClubRecords,
+  syncOwnedClubProgressToDate, syncAllOwnedClubsProgress,
   ensureChildTalentMeta,
   getPregnancyInfo,
   getInvestmentSnapshot,
@@ -2043,6 +2044,7 @@ export function renderNationalTab(state) {
 
 // ==================== 5.5 独立「我的私人足球俱乐部」专页 ====================
 export function renderMyClubTab(state) {
+  syncAllOwnedClubsProgress(state);
   const p = state.player;
   const emp = ensureEmpireState(state);
   const ownedClubs = emp.ownedClubs || [];

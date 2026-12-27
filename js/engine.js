@@ -5344,12 +5344,18 @@ export function advanceDays(state, days, opts = {}) {
     const medStam = Math.floor(medLv * 0.8);
     state.player.stamina = clamp(state.player.stamina + modeStamDelta + medStam, 25, 100);
 
-    // 每 7 天发放周薪、品牌公关自然涨粉 & 并行推进自营俱乐部比赛！
+    // 每 7 天发放周薪、品牌公关自然涨粉
     if (dd % 7 === 0) {
       state.player.cash += state.club.wage;
       if (prLv > 0) state.player.followers += prLv * 18000;
-      if (state.empire?.ownedClub) tickOwnedClubMatchday(state, state.empire.ownedClub);
       weeksPaid += 1;
+    }
+    // 独立累计天数并遍历推进名下【全部】私人俱乐部（绝不因只推进 3~5 天或切换了当前俱乐部而停摆！）
+    state.ownedClubDayTick = (state.ownedClubDayTick || 0) + 1;
+    if (state.ownedClubDayTick >= 7) {
+      state.ownedClubDayTick = 0;
+      const allOwned = (state.empire?.ownedClubs || (state.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean);
+      allOwned.forEach((oc) => tickOwnedClubMatchday(state, oc));
     }
   }
 
@@ -9078,7 +9084,7 @@ export function buyBackOwnedClubShare(state, pct = 10, partnerId = null) {
 }
 
 // 模拟自营俱乐部实时推进一轮真实所在国家联赛/洲际杯赛（同国同级对手，绝不再错配皇马巴萨！）
-function tickOwnedClubMatchday(state, oc) {
+function tickOwnedClubMatchday(state, oc, matchDate = null) {
   if (!oc) return;
   // 若玩家本人就在这家俱乐部踢球，直接镜像真实联赛积分榜与战绩，严禁独立掷骰子另造假战绩！
   if (isPlayingForOwnedClub(state, oc)) {
@@ -9122,7 +9128,7 @@ function tickOwnedClubMatchday(state, oc) {
   const compLabel = isContMatch ? contName : (meta?.short || '联赛');
   const resTag = gf > ga ? '胜' : gf === ga ? '平' : '负';
   oc.recentMatches.unshift({
-    date: state.date,
+    date: matchDate || state.date,
     comp: compLabel,
     opp: opp.name,
     score: `${gf}-${ga}`,
@@ -9134,6 +9140,41 @@ function tickOwnedClubMatchday(state, oc) {
   if (oc.autoTransfers && oc.played % 5 === 0) {
     runOwnedClubAiTransfers(state, oc, '赛季中窗');
   }
+}
+
+// 按所在国家联赛赛历补齐私人俱乐部缺踢轮次（修复旧存档威灵联 0 场、张若飞竞技 11 月仅 4 场的问题！）
+export function syncOwnedClubProgressToDate(state, oc) {
+  if (!state || !oc) return 0;
+  if (isPlayingForOwnedClub(state, oc)) {
+    syncOwnedHomeClubRecords(state, oc);
+    return 0;
+  }
+  const sched = getLeagueScheduleMeta(oc.country || '西班牙');
+  const ctx = getActiveSeasonContext(state.date || '2026-08-01', sched.isCalendarYear);
+  if (!ctx.inSeason) return 0;
+  const maxRounds = getOwnedClubRoundsCount(oc);
+  const expected = clamp(Math.round(ctx.progress * maxRounds), 0, maxRounds);
+  const curPlayed = Number(oc.played) || 0;
+  if (curPlayed >= expected) return 0;
+  let caughtUp = 0;
+  const spanDays = sched.isCalendarYear ? 266 : 274;
+  while ((Number(oc.played) || 0) < expected && caughtUp < maxRounds) {
+    const nextRound = (Number(oc.played) || 0) + 1;
+    const estDate = addDays(ctx.startDate, Math.max(0, Math.round((nextRound / Math.max(1, maxRounds)) * spanDays) - 3));
+    const safeDate = estDate <= state.date ? estDate : state.date;
+    tickOwnedClubMatchday(state, oc, safeDate);
+    caughtUp += 1;
+  }
+  return caughtUp;
+}
+
+export function syncAllOwnedClubsProgress(state) {
+  const allOwned = (state?.empire?.ownedClubs || (state?.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean);
+  let total = 0;
+  allOwned.forEach((oc) => {
+    total += syncOwnedClubProgressToDate(state, oc);
+  });
+  return total;
 }
 
 // 真实世界球员市场估值（统一复用 2025/2026 Transfermarkt 校准曲线）
@@ -10024,7 +10065,8 @@ export function finalizeSeason(state) {
   let promoRelMsg = '';
   const curLeagueInfo = getRealLeagueInfo(state.club, state.nat);
   const pyr = LEAGUE_PYRAMID[curLeagueInfo.pool];
-  const isPlayingOwnClub = Boolean(state.empire?.ownedClub && state.club.name === state.empire.ownedClub.name);
+  const playingOwnClubObj = (state.empire?.ownedClubs || (state.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean).find((oc) => isPlayingForOwnedClub(state, oc)) || null;
+  const isPlayingOwnClub = Boolean(playingOwnClubObj);
   if (state.club.squadLevel === '二队/B队' && !executedTransfer && state.standings?.length >= 8 && myRank <= 3 && curLeagueInfo.isReserveLeague) {
     promoRelMsg = `🏅 本季随【${state.club.name}】夺得【${curLeagueInfo.league}】第 ${myRank} 名（按真实足坛规则，预备队/B队不可升入母队所在顶级联赛，争取个人升入一线队！）`;
     addLog(state, promoRelMsg);
@@ -10037,9 +10079,9 @@ export function finalizeSeason(state) {
       state.club.leaguePoolOverride = pyr.down;
       state.club.league = pyr.downName;
       state.club.tier = downMeta?.tier || 1;
-      if (isPlayingOwnClub) {
-        state.empire.ownedClub.leaguePool = pyr.down;
-        state.empire.ownedClub.leagueIdx = getPoolCommercialIdx(pyr.down, calcOwnedClubTeamOvr(state.empire.ownedClub));
+      if (isPlayingOwnClub && playingOwnClubObj) {
+        playingOwnClubObj.leaguePool = pyr.down;
+        playingOwnClubObj.leagueIdx = getPoolCommercialIdx(pyr.down, calcOwnedClubTeamOvr(playingOwnClubObj));
       }
       state.club.wage = Math.max(3000, Math.round((state.club.wage || 20000) * 0.8));
       state.club.releaseClause = isPlayingOwnClub ? 0 : Math.max(1000000, Math.round((state.club.releaseClause || 10000000) * 0.65));
@@ -10051,9 +10093,9 @@ export function finalizeSeason(state) {
       state.club.leaguePoolOverride = pyr.up;
       state.club.league = pyr.upName;
       state.club.tier = upMeta?.tier || 2;
-      if (isPlayingOwnClub) {
-        state.empire.ownedClub.leaguePool = pyr.up;
-        state.empire.ownedClub.leagueIdx = getPoolCommercialIdx(pyr.up, calcOwnedClubTeamOvr(state.empire.ownedClub));
+      if (isPlayingOwnClub && playingOwnClubObj) {
+        playingOwnClubObj.leaguePool = pyr.up;
+        playingOwnClubObj.leagueIdx = getPoolCommercialIdx(pyr.up, calcOwnedClubTeamOvr(playingOwnClubObj));
       }
       state.club.wage = Math.round((state.club.wage || 15000) * 1.25);
       grantAward(`🚀 ${pyr.name}升级成功（升入${pyr.upName}）`, true);
