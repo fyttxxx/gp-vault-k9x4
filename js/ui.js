@@ -3215,7 +3215,8 @@ export function renderProfileTab(state) {
               : isSpouse
                 ? `<button class="btn btn-sm" data-action="marriage-action" data-kind="family_dinner" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🍽️ 家庭晚餐(2万)</button>
                    <button class="btn btn-sm" data-action="marriage-action" data-kind="anniversary" type="button" ${p.cash < 100000 ? 'disabled' : ''}>🎁 纪念日(10万)</button>
-                   <button class="btn btn-sm" data-action="marriage-action" data-kind="try_baby" type="button" ${p.cash < 50000 ? 'disabled' : ''}>👶 备孕(5万)</button>`
+                   <button class="btn btn-sm" data-action="marriage-action" data-kind="try_baby" type="button" ${p.cash < 50000 ? 'disabled' : ''}>👶 备孕(5万)</button>
+                   <button class="btn btn-sm ${state.marriage?.noDivorce ? 'btn-orange' : 'btn-ghost'}" data-action="toggle-no-divorce" type="button">🔒 永不离婚：${state.marriage?.noDivorce ? '开' : '关'}</button>`
                 : `<button class="btn btn-sm" data-action="partner-date" data-id="${focusPartner.id}" type="button" ${p.cash < 50000 ? 'disabled' : ''}>💕 约会(5万)</button>
                    <button class="btn btn-sm btn-orange" data-action="open-propose" data-id="${focusPartner.id}" type="button" ${focusPartner.affinity < 75 ? 'disabled' : ''}>${focusPartner.affinity >= 75 ? '💍 求婚' : `求婚需好感75`}</button>`
             }
@@ -3404,7 +3405,7 @@ export function renderProfileTab(state) {
         </div>
         ${m && spouse ? `
           <div class="kv-row"><span class="kv-label">合法妻子 / 性格</span><span class="kv-val"><strong>${esc(spouse.name)}</strong> · ${esc(spouse.role)} · <span class="pill pill-soft" style="font-size:10px">${esc(spouse.temperLabel || '温婉贤惠')}</span></span></div>
-          <div class="kv-row"><span class="kv-label">婚礼规模 / 婚前协议</span><span class="kv-val">${esc(m.tierName || '婚礼')} · ${m.hasPrenup ? '<strong style="color:#1f6430">已签婚前协议</strong>' : '<strong style="color:#c62828">无协议（离婚最高42%）</strong>'}</span></div>
+          <div class="kv-row"><span class="kv-label">婚礼规模 / 婚前协议</span><span class="kv-val">${esc(m.tierName || '婚礼')} · ${m.hasPrenup ? '<strong style="color:#1f6430">已签婚前协议</strong>' : '<strong style="color:#c62828">无协议（离婚最高42%）</strong>'}${m.noDivorce ? ' · <span class="pill pill-diamond" style="font-size:10px">🔒 永不离婚</span>' : ''}</span></div>
           <div class="kv-row"><span class="kv-label">婚姻感情 / 怀疑度</span><span class="kv-val tabular">好感 <strong>${spouse.affinity}</strong> · 怀疑 <strong style="color:${susp >= 70 ? '#dc2626' : susp >= 35 ? '#d97706' : '#16a34a'}">${susp}%</strong></span></div>
           <div class="progress-track mt-6 mb-6"><div class="progress-fill ${susp >= 70 ? 'red' : susp >= 35 ? '' : 'green'}" style="width:${susp}%"></div></div>
           <div class="small muted mb-6">
@@ -3433,7 +3434,8 @@ export function renderProfileTab(state) {
             <button class="btn btn-sm" data-action="marriage-action" data-kind="anniversary" type="button" ${p.cash < 100000 ? 'disabled' : ''}>💐 纪念日(10万)</button>
             <button class="btn btn-sm" data-action="marriage-action" data-kind="buy_bag" type="button" ${p.cash < 180000 ? 'disabled' : ''}>👜 买包(18万)</button>
             <button class="btn btn-sm" data-action="marriage-action" data-kind="family_dinner" type="button" ${p.cash < 20000 ? 'disabled' : ''}>🍽️ 晚餐(2万)</button>
-            <button class="btn btn-sm btn-danger" data-action="prompt-divorce" type="button">💔 协议离婚(${formatMoney(calcDivorceCost(state, false))})</button>
+            <button class="btn btn-sm ${m.noDivorce ? 'btn-orange' : ''}" data-action="toggle-no-divorce" type="button">🔒 永不离婚：${m.noDivorce ? '开' : '关'}</button>
+            <button class="btn btn-sm btn-danger" data-action="prompt-divorce" type="button" ${m.noDivorce ? 'disabled title="已开启永不离婚保护"' : ''}>${m.noDivorce ? '🔒 已保护不离婚' : `💔 协议离婚(${formatMoney(calcDivorceCost(state, false))})`}</button>
           </div>
         ` : `
           <p class="small muted mb-0">你可以同时交往<strong>无限多位女友</strong>，但法律上<strong>只能娶 1 位妻子</strong>（离婚后可再娶）。切到「👑 女友」标签页，把任意女友好感升至 <strong>≥75</strong> 点击「💍 求婚」即可办婚礼！</p>
@@ -4316,9 +4318,13 @@ export function renderProposeModal(state, partner) {
       </div>
       <div class="modal-body">
         <div class="small muted mb-6">性格：<strong>${esc(partner.temperLabel || '温婉贤惠')}</strong> · 职业：${esc(partner.role)} · 当前好感 <strong>${partner.affinity}</strong><br/>法律只能拥有 <strong>1 位合法妻子</strong>（婚礼后仍可结识女友，但出轨暴露将触发天价离婚案！）。</div>
-        <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px dashed var(--line);border-radius:8px;margin-bottom:10px;font-size:12.5px;cursor:pointer">
+        <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px dashed var(--line);border-radius:8px;margin-bottom:8px;font-size:12.5px;cursor:pointer">
           <input type="checkbox" id="propose-prenup" checked />
           <span><strong>签署婚前财产协议</strong>（离婚仅割 8%～15%，不签则最高 42%！但醋坛/大女主型有 28% 拒婚率）</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px dashed var(--navy);border-radius:8px;margin-bottom:10px;font-size:12.5px;cursor:pointer;background:rgba(24,52,82,0.04)">
+          <input type="checkbox" id="propose-no-divorce" />
+          <span><strong>🔒 签下「永不离婚」誓约</strong>（开启后无论触发什么风波都不会被动离婚，也不会误点离婚；婚后可随时开关）</span>
         </label>
         <div class="choice-list">
           ${WEDDING_TIERS.map((w) => {

@@ -9648,39 +9648,49 @@ function queueBabyDrama(state, mother, isMarital = false) {
 
 function triggerCheatingCaught(state, spouse, mistress, sourceText = '被狗仔拍到深夜同框') {
   const splitEst = calcDivorceCost(state, true);
+  const locked = Boolean(state.marriage?.noDivorce);
   state.scandalLevel = clamp((state.scandalLevel || 0) + 32, 0, 100);
-  state.marriage.suspicion = 100;
+  state.marriage.suspicion = locked ? 75 : 100;
   state.pendingDrama = {
     type: 'cheating_caught',
     title: '🚨 世纪狗血大瓜！婚内出轨被抓现行！',
-    desc: `你与【${mistress.name}】${sourceText}！太阳报连夜发头版，妻子【${spouse.name}】拿着手机堵在门口质问你！（若离婚且${state.marriage.hasPrenup ? '有婚前协议' : '无婚前协议'}，预计分割 ${formatMoney(splitEst)}！）`,
+    desc: locked
+      ? `你与【${mistress.name}】${sourceText}！但你们曾签下「永不离婚」誓约，妻子【${spouse.name}】虽气得摔门，依然不会提出离婚：`
+      : `你与【${mistress.name}】${sourceText}！太阳报连夜发头版，妻子【${spouse.name}】拿着手机堵在门口质问你！（若离婚且${state.marriage.hasPrenup ? '有婚前协议' : '无婚前协议'}，预计分割 ${formatMoney(splitEst)}！）`,
     mistressId: mistress.id,
     mistressName: mistress.name,
     choices: [
-      { id: 'beg_forgive', label: '砸 50万 道歉赔礼跪求原谅', sub: '55% 留住婚姻（好感大跌）；45% 老婆仍坚决离婚！', cost: 500000 },
-      { id: 'divorce_split', label: `认账协议离婚（预计分割 ${formatMoney(splitEst)}）`, sub: '恢复单身可再娶他人，【' + mistress.name + '】可随时转正！', cost: splitEst },
-      { id: 'deny_pr', label: '砸 120万 公关甩锅“表弟借车/AI合成”', sub: '压住热搜暂不离婚，但怀疑度拉高至 85（再犯必离！）', cost: 1200000 },
+      { id: 'beg_forgive', label: '砸 50万 道歉赔礼跪求原谅', sub: locked ? '🔒 永不离婚保护生效：100% 留住婚姻（好感下降但不分开）' : '55% 留住婚姻（好感大跌）；45% 老婆仍坚决离婚！', cost: 500000 },
+      locked
+        ? { id: 'keep_marriage', label: '🔒 搬出「永不离婚」誓约冷处理（零分割）', sub: '绝不离婚！妻子好感微降，风波慢慢平息', cost: 0 }
+        : { id: 'divorce_split', label: `认账协议离婚（预计分割 ${formatMoney(splitEst)}）`, sub: '恢复单身可再娶他人，【' + mistress.name + '】可随时转正！', cost: splitEst },
+      { id: 'deny_pr', label: '砸 120万 公关甩锅“表弟借车/AI合成”', sub: '压住热搜暂不离婚，但怀疑度拉高至 85', cost: 1200000 },
     ],
   };
   addHighlight(state, '出轨风波', `与【${mistress.name}】${sourceText}，登上全球花边头版！`);
 }
 
 function triggerWifeUltimatum(state, spouse, mistress) {
+  const locked = Boolean(state.marriage?.noDivorce);
   state.pendingDrama = {
     type: 'wife_ultimatum',
-    title: `💔 妻子【${spouse.name}】下达最后通牒！`,
-    desc: `“账单和行程我都查过了！今天必须在我和【${mistress.name}】之间选一个！”`,
+    title: locked ? `😤 妻子【${spouse.name}】摊牌谈心（不离婚保护）` : `💔 妻子【${spouse.name}】下达最后通牒！`,
+    desc: locked
+      ? `“账单和行程我都查过了！我们说好了永不离婚，但你得给我个态度怎么处理【${mistress.name}】！”`
+      : `“账单和行程我都查过了！今天必须在我和【${mistress.name}】之间选一个！”`,
     mistressId: mistress.id,
     mistressName: mistress.name,
     choices: [
       { id: 'cut_mistress', label: `忍痛断联【${mistress.name}】，回归家庭`, sub: '妻子好感 +15，怀疑度降至 25，花边 -10', cost: 0 },
-      { id: 'refuse_divorce', label: `硬刚护住【${mistress.name}】，直接离婚！`, sub: `触发财产分割约 ${formatMoney(calcDivorceCost(state, true))}，并将她升为正牌女友`, cost: 0 },
+      locked
+        ? { id: 'refuse_divorce', label: `🔒 坚守不离婚誓约，安抚妻子保留【${mistress.name}】`, sub: '绝不离婚、零财产分割，双方慢慢磨合', cost: 0 }
+        : { id: 'refuse_divorce', label: `硬刚护住【${mistress.name}】，直接离婚！`, sub: `触发财产分割约 ${formatMoney(calcDivorceCost(state, true))}，并将她升为正牌女友`, cost: 0 },
       { id: 'lie_hide', label: '嘴上答应，私下转成地下情人', sub: '暂时稳住妻子，但埋下更高爆雷风险（怀疑度 +10）', cost: 0 },
     ],
   };
 }
 
-export function proposeMarriage(state, partnerId, weddingTierId = 'low_key', hasPrenup = false) {
+export function proposeMarriage(state, partnerId, weddingTierId = 'low_key', hasPrenup = false, noDivorce = false) {
   ensureFamilyState(state);
   if (state.marriage) return { ok: false, reason: `你已与【${state.marriage.spouseName}】合法结婚！只能有一位合法配偶，想再娶须先离婚。` };
   const pt = state.partners.find((x) => x.id === partnerId);
@@ -9709,6 +9719,7 @@ export function proposeMarriage(state, partnerId, weddingTierId = 'low_key', has
     marriedDate: state.date,
     years: 0,
     hasPrenup: Boolean(hasPrenup),
+    noDivorce: Boolean(noDivorce),
     suspicion: 0,
     endorseMult: tier.endorseMult || 0,
   };
@@ -9717,14 +9728,32 @@ export function proposeMarriage(state, partnerId, weddingTierId = 'low_key', has
   state.player.followers += tier.followers;
   state.scandalLevel = Math.max(0, (state.scandalLevel || 0) - tier.scandalDrop);
   if (tier.teamChem && state.relations) state.relations.teammates = clamp(state.relations.teammates + tier.teamChem, 10, 100);
-  addHighlight(state, '喜结连理', `斥资 ${formatMoney(tier.cost)} 与【${pt.name}】举办【${tier.name}】${hasPrenup ? '（已签婚前协议）' : '（无婚前协议·全网盛赞真爱）'}！`);
-  addLog(state, `💍 恭喜完婚！与【${pt.name}】举办【${tier.name}】，粉丝+${tier.followers.toLocaleString('zh-CN')}，绯闻-${tier.scandalDrop}！`);
-  return { ok: true, tier, spouse: pt, hasPrenup: Boolean(hasPrenup) };
+  addHighlight(state, '喜结连理', `斥资 ${formatMoney(tier.cost)} 与【${pt.name}】举办【${tier.name}】${hasPrenup ? '（已签婚前协议）' : '（无婚前协议·全网盛赞真爱）'}${noDivorce ? ' · 🔒永不离婚誓约' : ''}！`);
+  addLog(state, `💍 恭喜完婚！与【${pt.name}】举办【${tier.name}】，粉丝+${tier.followers.toLocaleString('zh-CN')}，绯闻-${tier.scandalDrop}${noDivorce ? '，并签下【永不离婚誓约】' : ''}！`);
+  return { ok: true, tier, spouse: pt, hasPrenup: Boolean(hasPrenup), noDivorce: Boolean(noDivorce) };
 }
 
-export function divorceSpouse(state, { isCheating = false, reason = '感情破裂协议离婚' } = {}) {
+export function toggleNoDivorce(state) {
+  ensureFamilyState(state);
+  if (!state.marriage) return { ok: false, reason: '需先结婚后才能设置「永不离婚」誓约' };
+  state.marriage.noDivorce = !state.marriage.noDivorce;
+  const sp = getSpouse(state);
+  if (state.marriage.noDivorce) {
+    if (sp) sp.affinity = clamp((sp.affinity || 70) + 6, 0, 100);
+    if (state.homeLife) state.homeLife.happiness = clamp((state.homeLife.happiness || 70) + 5, 10, 100);
+    addLog(state, `🔒 已开启【永不离婚】誓约！与【${state.marriage.spouseName}】的婚姻牢不可破，不会被动离婚或误点离婚。`);
+  } else {
+    addLog(state, `🔓 已关闭【永不离婚】誓约，恢复正常婚姻与离婚规则。`);
+  }
+  return { ok: true, noDivorce: state.marriage.noDivorce };
+}
+
+export function divorceSpouse(state, { isCheating = false, reason = '感情破裂协议离婚', force = false } = {}) {
   ensureFamilyState(state);
   if (!state.marriage) return { ok: false, reason: '你当前处于未婚状态' };
+  if (state.marriage.noDivorce && !force) {
+    return { ok: false, blocked: true, reason: '已开启「永不离婚」誓约保护！如需离婚请先关闭该选项。' };
+  }
   const sp = getSpouse(state);
   const exName = state.marriage.spouseName;
   const cost = calcDivorceCost(state, isCheating);
@@ -10414,17 +10443,24 @@ export function resolveDramaChoice(state, choiceId) {
     }
   } else if (d.type === 'cheating_caught') {
     const sp = getSpouse(state);
+    const locked = Boolean(state.marriage?.noDivorce);
     if (choiceId === 'beg_forgive' && sp) {
       const pay = Math.min(state.player.cash, 500000);
       state.player.cash -= pay;
-      if (Math.random() < 0.55) {
-        sp.affinity = clamp(sp.affinity - 26, 20, 100);
-        state.marriage.suspicion = 65;
-        msg = `砸 ${formatMoney(pay)} 发长文诚恳道歉，妻子【${sp.name}】含泪原谅但好感大跌（${sp.affinity}）！`;
+      if (locked || Math.random() < 0.55) {
+        sp.affinity = clamp(sp.affinity - (locked ? 16 : 26), 20, 100);
+        state.marriage.suspicion = locked ? 58 : 65;
+        msg = locked
+          ? `🔒 永不离婚保护生效！砸 ${formatMoney(pay)} 赔礼道歉后，妻子【${sp.name}】虽然生气但绝不离婚（好感 ${sp.affinity}）！`
+          : `砸 ${formatMoney(pay)} 发长文诚恳道歉，妻子【${sp.name}】含泪原谅但好感大跌（${sp.affinity}）！`;
       } else {
         const dv = divorceSpouse(state, { isCheating: true, reason: '出轨求饶失败被起诉离婚' });
         msg = `虽砸 ${formatMoney(pay)} 求原谅仍被拒！【${dv.exName}】坚决离婚，分割 ${formatMoney(dv.cost)}！`;
       }
+    } else if (choiceId === 'keep_marriage' || (choiceId === 'divorce_split' && locked)) {
+      if (sp) sp.affinity = clamp(sp.affinity - 10, 20, 100);
+      if (state.marriage) state.marriage.suspicion = 55;
+      msg = `🔒 已凭「永不离婚」誓约强行保住婚姻，零财产分割，风波逐步平息！`;
     } else if (choiceId === 'divorce_split') {
       const dv = divorceSpouse(state, { isCheating: true, reason: '婚内出轨曝光离婚' });
       const m = state.partners.find((x) => x.id === d.mistressId);
@@ -10434,17 +10470,23 @@ export function resolveDramaChoice(state, choiceId) {
       const pay = Math.min(state.player.cash, 1200000);
       state.player.cash -= pay;
       state.scandalLevel = Math.max(0, (state.scandalLevel || 0) - 20);
-      if (state.marriage) state.marriage.suspicion = 85;
-      msg = `砸 ${formatMoney(pay)} 公关强压热搜，暂保婚姻，但妻子怀疑度高达 85%！`;
+      if (state.marriage) state.marriage.suspicion = locked ? 65 : 85;
+      msg = `砸 ${formatMoney(pay)} 公关强压热搜，暂保婚姻，但妻子怀疑度高达 ${state.marriage?.suspicion ?? 85}%！`;
     }
   } else if (d.type === 'wife_ultimatum') {
     const sp = getSpouse(state);
+    const locked = Boolean(state.marriage?.noDivorce);
     if (choiceId === 'cut_mistress') {
       state.partners = state.partners.filter((x) => x.id !== d.mistressId);
       if (sp) sp.affinity = clamp(sp.affinity + 15, 0, 100);
       if (state.marriage) state.marriage.suspicion = 25;
       state.scandalLevel = Math.max(0, (state.scandalLevel || 0) - 10);
       msg = `已忍痛与【${d.mistressName}】断联，妻子【${sp?.name || ''}】态度软化！`;
+    } else if (choiceId === 'refuse_divorce' && locked) {
+      if (sp) sp.affinity = clamp(sp.affinity - 6, 20, 100);
+      if (state.marriage) state.marriage.suspicion = 52;
+      state.scandalLevel = clamp((state.scandalLevel || 0) + 10, 0, 100);
+      msg = `🔒 已开启「永不离婚」誓约！零分割保住婚姻，同时保留了与【${d.mistressName}】的关系！`;
     } else if (choiceId === 'refuse_divorce') {
       const dv = divorceSpouse(state, { isCheating: true, reason: '拒绝断联第三者' });
       const m = state.partners.find((x) => x.id === d.mistressId);

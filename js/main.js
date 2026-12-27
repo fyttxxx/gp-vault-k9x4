@@ -20,7 +20,7 @@ import {
   maybePushSocialPost, respondSocialPost,
   finalizeSeason, retirePlayer, maybeGenerateTransferOffers,
   doNightlifeActivity, resolveDramaChoice, hostHaremParty, hostPropertyParty, runPrCleanup, managePartner,
-  ensureFamilyState, getSpouse, calcDivorceCost, proposeMarriage, divorceSpouse, doMarriageAction,
+  ensureFamilyState, getSpouse, calcDivorceCost, proposeMarriage, divorceSpouse, toggleNoDivorce, doMarriageAction,
   ensureHomeLifeState, setFamilyAutoRate, depositFamilyFund, withdrawFamilyFund,
   givePartnerFromFund, requestPartnerFundContribution, investPartnerCareer, togglePartnerFullTime,
   spendFamilyFundExpense, spendChildFromFund, meetWholesomePartner,
@@ -2150,13 +2150,14 @@ function handleAction(action, target) {
   }
   if (action === 'confirm-propose') {
     const hasPrenup = Boolean(document.getElementById('propose-prenup')?.checked);
-    const res = proposeMarriage(state, target.dataset.partner, target.dataset.tier, hasPrenup);
+    const noDivorce = Boolean(document.getElementById('propose-no-divorce')?.checked);
+    const res = proposeMarriage(state, target.dataset.partner, target.dataset.tier, hasPrenup, noDivorce);
     if (res.ok) {
       modalMode = null;
       proposePartnerId = null;
       SFX.champion();
       triggerFxBanner('JUST MARRIED!!', 'gold', true, true);
-      toast(`💍 恭喜与【${res.spouse.name}】喜结连理（${res.tier.name}）！`, 'gold');
+      toast(`💍 恭喜与【${res.spouse.name}】喜结连理（${res.tier.name}${res.noDivorce ? ' · 🔒永不离婚' : ''}）！`, 'gold');
       persist();
       render();
     } else {
@@ -2278,7 +2279,21 @@ function handleAction(action, target) {
     } else toast(res.reason, 'bad');
     return;
   }
+  if (action === 'toggle-no-divorce') {
+    const res = toggleNoDivorce(state);
+    if (res.ok) {
+      SFX.upgrade();
+      toast(res.noDivorce ? '🔒 已开启「永不离婚」誓约保护！' : '🔓 已关闭「永不离婚」保护', res.noDivorce ? 'gold' : 'good');
+      persist();
+      render();
+    } else toast(res.reason, 'bad');
+    return;
+  }
   if (action === 'prompt-divorce') {
+    if (state.marriage?.noDivorce) {
+      toast('🔒 已开启「永不离婚」誓约保护！如需离婚请先关闭该选项。', 'gold');
+      return;
+    }
     const sp = getSpouse(state);
     const est = calcDivorceCost(state, false);
     openConfirmModal({
