@@ -7843,25 +7843,77 @@ export function getSuggestedWorldFriends(state, limit = 6) {
   have.add(state.player.name);
   const natName = state.nat?.name || '中国';
   const myOvr = calcOvr(state.player);
+  const clubCountry = state.club?.country || inferClubCountry(state.club || {}, state.nat);
+  const seed = Math.max(1, state.friendPoolSeed || 1);
   const db = getWorldPlayerDb();
   const cands = db.filter((wp) => wp && wp.name && !have.has(wp.name));
-  // 优先同国籍国脚与同档位球星，配合 seed 可刷新切换
-  const scored = cands.map((wp, idx) => {
-    const sameNat = wp.nat && (wp.nat === natName || wp.nat.includes(natName) || natName.includes(wp.nat)) ? 45 : 0;
+  const isSameNat = (wp) => Boolean(wp.nat && (wp.nat === natName || wp.nat.includes(natName) || natName.includes(wp.nat)));
+  const isLeaguePeer = (wp) => {
+    const lc = `${wp.league || ''} ${wp.club || ''}`;
+    if (clubCountry === '中国') return /中超|中甲|亚冠/.test(lc);
+    if (clubCountry === '西班牙') return /西甲|巴塞罗那|皇家马德里|马竞|塞维利亚|毕尔巴鄂|皇家社会/.test(lc);
+    if (clubCountry === '英格兰') return /英超|曼彻斯特|利物浦|阿森纳|切尔西|热刺|纽卡/.test(lc);
+    if (clubCountry === '意大利') return /意甲|米兰|尤文|那不勒斯|罗马|拉齐奥|亚特兰大/.test(lc);
+    if (clubCountry === '德国') return /德甲|拜仁|多特|勒沃库森|莱比锡|法兰克福/.test(lc);
+    if (clubCountry === '法国') return /法甲|巴黎|摩纳哥|马赛|里昂/.test(lc);
+    return false;
+  };
+  const hashScore = (wp, idx, bonus = 0) => {
     const ovrDiff = Math.abs((wp.ovr || 72) - myOvr);
-    const peerBonus = Math.max(0, 22 - ovrDiff * 1.4);
-    const realBonus = wp.real ? 14 : 0;
-    const wave = ((idx * 37 + (state.friendPoolSeed || 1) * 97) % 53);
-    return { wp, score: sameNat + peerBonus + realBonus + wave };
+    const peerBonus = Math.max(0, 24 - ovrDiff * 1.2);
+    const realBonus = wp.real ? 18 : 0;
+    const wave = ((idx * 37 + seed * 97 + (String(wp.name).charCodeAt(0) || 0) * 13) % 47);
+    return peerBonus + realBonus + bonus + wave;
+  };
+  const sameNatPool = [];
+  const leaguePool = [];
+  const globalStarsPool = [];
+  const wildGlobalPool = [];
+  cands.forEach((wp, idx) => {
+    const same = isSameNat(wp);
+    const sc = hashScore(wp, idx);
+    if (same) sameNatPool.push({ wp, score: sc });
+    if (!same && isLeaguePeer(wp)) leaguePool.push({ wp, score: hashScore(wp, idx, 10) });
+    if (!same && wp.real) globalStarsPool.push({ wp, score: hashScore(wp, idx, 8) });
+    if (!same) wildGlobalPool.push({ wp, score: ((idx * 53 + seed * 131) % 100) + (wp.real ? 12 : 0) });
   });
-  scored.sort((a, b) => b.score - a.score);
-  const sliceStart = ((state.friendPoolSeed || 1) - 1) * limit;
-  const pickPool = scored.slice(sliceStart % Math.max(1, Math.min(60, scored.length)), sliceStart % Math.max(1, Math.min(60, scored.length)) + limit);
-  const finalRaw = pickPool.length >= limit ? pickPool : scored.slice(0, limit);
-  return finalRaw.map(({ wp }) => {
+  [sameNatPool, leaguePool, globalStarsPool, wildGlobalPool].forEach((arr) => arr.sort((a, b) => b.score - a.score));
+
+  // 多元国际化配比（避免全是中国人！）：同联赛劲敌 + 全球真实球星 + 仅 1 位国家队同袍 + 跨洲球友
+  const picked = [];
+  const pickedNames = new Set();
+  const natCount = {};
+  const maxSameNat = Math.max(1, Math.floor(limit / 4));
+  const takeFrom = (pool, count, allowSameNat = true) => {
+    let added = 0;
+    const offset = ((seed - 1) * 3) % Math.max(1, Math.min(24, pool.length || 1));
+    const rotated = [...pool.slice(offset), ...pool.slice(0, offset)];
+    for (const item of rotated) {
+      if (added >= count || picked.length >= limit) break;
+      const wp = item.wp;
+      if (!wp || pickedNames.has(wp.name)) continue;
+      const nKey = wp.nat || '国际';
+      if (!allowSameNat && isSameNat(wp)) continue;
+      if (isSameNat(wp) && (natCount[nKey] || 0) >= maxSameNat) continue;
+      if (!isSameNat(wp) && (natCount[nKey] || 0) >= 2 && picked.length < limit - 1) continue;
+      picked.push(wp);
+      pickedNames.add(wp.name);
+      natCount[nKey] = (natCount[nKey] || 0) + 1;
+      added += 1;
+    }
+  };
+  takeFrom(leaguePool, Math.min(2, limit), false);
+  takeFrom(globalStarsPool, Math.min(2, limit), false);
+  takeFrom(sameNatPool, 1, true);
+  takeFrom(wildGlobalPool, limit, false);
+  if (picked.length < limit) takeFrom(globalStarsPool, limit, false);
+  if (picked.length < limit) takeFrom(sameNatPool, limit, true);
+
+  return picked.slice(0, limit).map((wp) => {
     const ovr = wp.ovr || 72;
     const meetCost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
-    const sameNat = wp.nat && (wp.nat === natName || wp.nat.includes(natName) || natName.includes(wp.nat));
+    const sameNat = isSameNat(wp);
+    const leaguePeer = !sameNat && isLeaguePeer(wp);
     return {
       name: wp.name,
       pos: wp.pos || 'CM',
@@ -7870,7 +7922,7 @@ export function getSuggestedWorldFriends(state, limit = 6) {
       club: wp.club || '海外联赛',
       nat: wp.nat || '国际',
       meetCost,
-      relationHint: sameNat ? '国家队同袍' : wp.real ? '足坛同行' : '新生代球友',
+      relationHint: sameNat ? '国家队同袍' : leaguePeer ? '同联赛劲敌' : wp.real ? '全球同行球星' : '跨洲球友',
     };
   });
 }
