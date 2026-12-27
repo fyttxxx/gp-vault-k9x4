@@ -31,6 +31,7 @@ import {
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad, syncNationalTeamMetrics,
+  getLiveWorldPlayer, syncOwnedHomeClubRoster,
   ensureChildTalentMeta,
   getPregnancyInfo,
   getInvestmentSnapshot,
@@ -1158,7 +1159,10 @@ export function renderClubTab(state) {
     const dbQuery = state.dbQuery || '';
     const myOvr = calcOvr(state.player);
     const myRank = getPlayerWorldRank(myOvr);
-    const list = searchWorldPlayers({ query: dbQuery, filter: dbFilter }, 45);
+    const list = searchWorldPlayers({ query: dbQuery, filter: dbFilter }, 45).map((wp) => getLiveWorldPlayer(state, wp));
+    if (!dbQuery && (dbFilter === 'top' || dbFilter === 'real')) {
+      list.sort((a, b) => (b.ovr || 0) - (a.ovr || 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
+    }
     // 把玩家本人也真正合并进「世界前45」榜单中并高亮！
     const mergedList = [...list];
     if (dbFilter === 'top' && !dbQuery && !mergedList.some((w) => w.name === state.player.name && w.isMe)) {
@@ -2207,6 +2211,7 @@ export function renderMyClubTab(state) {
       <div class="card">
         <div class="card-head"><span class="badge-navy">${ownedClubs.length && emp.showFoundNewClub ? '➕ 拓展集团：再买/再建一家俱乐部' : '🏟️ 我的私人足球俱乐部'}</span><span class="pill pill-diamond tabular">${oc ? esc(getOwnedClubLeagueLabel(oc)) : '待创立/收购'}</span></div>
         ${oc ? (() => {
+          if (isPlayingForOwnedClub(state, oc)) syncOwnedHomeClubRoster(state, oc);
           const teamOvr = calcOwnedClubTeamOvr(oc);
           const rosterNames = new Set((oc.roster || []).map((r) => r.name));
           const inUcl = isOwnedClubInContinental(oc);
@@ -2217,7 +2222,7 @@ export function renderMyClubTab(state) {
           const mktPlayers = searchWorldPlayers({
             query: oc.marketQuery || '',
             filter: oc.marketFilter || 'wonderkid',
-          }, 12);
+          }, 12).map((wp) => getLiveWorldPlayer(state, wp));
           const myShare = oc.myShare ?? 100;
           const myEstDiv = Math.round(ocDiv * (myShare / 100));
           const canBuyBack = myShare < 100 && (oc.partners || []).length > 0;

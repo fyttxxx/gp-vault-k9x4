@@ -1325,7 +1325,7 @@ function getSquadLineGroup(pos = 'CM') {
 }
 
 // 实时解析球员当前效力俱乐部/年龄/基础评分（优先：现效力俱乐部 → 名下私人俱乐部 → 世界转会账本 → 老存档转会日志兜底 → 静态球员库）
-function resolveLiveWorldPlayer(state, wp) {
+export function resolveLiveWorldPlayer(state, wp) {
   if (!wp || !wp.name) return null;
   const name = wp.name;
   const myName = state?.player?.name || '';
@@ -1431,6 +1431,60 @@ function resolveLiveWorldPlayer(state, wp) {
     isOwnedClubMate: false,
     isClubMate: false,
   };
+}
+
+// 返回合并实时俱乐部 / 年龄 / OVR / PA 后的世界球员对象（全站市场、榜单、买人单源一致！）
+export function getLiveWorldPlayer(state, wp) {
+  if (!wp) return null;
+  const live = resolveLiveWorldPlayer(state, wp);
+  if (!live) return wp;
+  return {
+    ...wp,
+    club: live.club || wp.club,
+    league: live.league || wp.league || '',
+    age: live.age || wp.age,
+    ovr: live.ovr || wp.ovr,
+    pa: Math.max(live.ovr || wp.ovr, live.pa || wp.pa || wp.ovr),
+    isOwnedClubMate: Boolean(live.isOwnedClubMate),
+    isClubMate: Boolean(live.isClubMate),
+    liveSource: live.source,
+  };
+}
+
+// 同步玩家所效力母队与对应私队阵容（彻底消除「队友页 84/89、私队页 78/86」两张皮！）
+export function syncOwnedHomeClubRoster(state, oc) {
+  if (!state?.club || !oc || !isPlayingForOwnedClub(state, oc) || !Array.isArray(oc.roster)) return new Set();
+  const synced = new Set();
+  const mateMap = new Map();
+  [...(state.club.squad || []), ...(state.club.bench || [])].forEach((tm) => {
+    if (!tm || tm.isMe) return;
+    const key = tm.origName || tm.name;
+    if (key) mateMap.set(key, tm);
+    if (tm.name) mateMap.set(tm.name, tm);
+  });
+  const myOvr = state.player ? calcOvr(state.player) : 70;
+  oc.roster.forEach((rp) => {
+    if (!rp) return;
+    if (rp.isMe || rp.name === state.player?.name) {
+      rp.isMe = true;
+      rp.age = state.player.age;
+      rp.ovr = myOvr;
+      rp.pa = Math.max(rp.pa || myOvr, myOvr);
+      rp.pos = state.player.position;
+      rp.locked = true;
+      synced.add(rp.name);
+      return;
+    }
+    const mate = mateMap.get(rp.name);
+    if (mate) {
+      rp.ovr = mate.ovr || rp.ovr;
+      rp.pa = Math.max(rp.ovr, mate.pa || rp.pa || rp.ovr);
+      rp.age = mate.age || rp.age;
+      rp.pos = mate.role || mate.pos || rp.pos;
+      synced.add(rp.name);
+    }
+  });
+  return synced;
 }
 
 // 获取当前国家队 23 人大名单（真实/数据库同国籍国脚 + 玩家本人）
@@ -7847,7 +7901,7 @@ function normalizeOwnedClub(state, oc, idx = 0) {
     oc.roster.push(...generateOwnedClubLocalRoster(oc, 13 - oc.roster.length));
     oc.localSeeded = true;
   }
-  // 修复旧存档/母队收购后本人条目沿用了被顶替老将年龄的问题，始终同步玩家真实年龄与总评！
+  // 修复旧存档/母队收购后本人与母队现役队友能力/年龄脱节的问题，始终与当前效力俱乐部同源！
   if (state?.player) {
     const myOvr = calcOvr(state.player);
     oc.roster.forEach((rp) => {
@@ -7860,6 +7914,9 @@ function normalizeOwnedClub(state, oc, idx = 0) {
         rp.locked = true;
       }
     });
+    if (isPlayingForOwnedClub(state, oc)) {
+      syncOwnedHomeClubRoster(state, oc);
+    }
   }
   return oc;
 }
@@ -8672,8 +8729,9 @@ export function buyOwnedClubPlayer(state, playerName) {
   if (!oc) return { ok: false, reason: '请先收购私人足球俱乐部' };
   if (oc.roster.length >= 25) return { ok: false, reason: '俱乐部一线队已满 25 人，请先出售部分球员' };
   if (oc.roster.some((r) => r.name === playerName)) return { ok: false, reason: `【${playerName}】已在你的俱乐部阵中` };
-  const wp = getWorldPlayerDb().find((x) => x.name === playerName);
-  if (!wp) return { ok: false, reason: '球员库中未找到该球员' };
+  const rawWp = getWorldPlayerDb().find((x) => x.name === playerName);
+  if (!rawWp) return { ok: false, reason: '球员库中未找到该球员' };
+  const wp = getLiveWorldPlayer(state, rawWp);
   const price = calcWorldPlayerMarketPrice(wp);
   const pay = spendOwnedClubFunds(state, oc, price);
   if (!pay.ok) {
@@ -9187,6 +9245,8 @@ export function finalizeSeason(state) {
     ensureEmpireState(state);
     allOwnedClubs.forEach((ownedClub) => {
       if (ownedClub.autoTransfers) runOwnedClubAiTransfers(state, ownedClub, '夏窗');
+      // 若为玩家当前效力的母队，先同步一线队/替补最新真实能力与年龄，防止重复涨岁或两张皮！
+      const homeSyncedNames = isPlayingForOwnedClub(state, ownedClub) ? syncOwnedHomeClubRoster(state, ownedClub) : new Set();
       // 私人俱乐部球员跨赛季成长/衰老（低买妖人 → 暴涨翻倍卖！）
       let grownCount = 0;
       ownedClub.roster.forEach((rp) => {
@@ -9196,6 +9256,7 @@ export function finalizeSeason(state) {
           rp.ovr = calcOvr(state.player);
           return;
         }
+        if (homeSyncedNames.has(rp.name)) return;
         rp.age = (rp.age || 22) + 1;
         const acadBonus = ownedClub.academyLv >= 6 ? 1 : 0;
         if (rp.age <= 22 && rp.ovr < (rp.pa || rp.ovr)) {
