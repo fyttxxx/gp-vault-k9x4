@@ -7,7 +7,7 @@ import {
   PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
   RARITY_META, NATIONALITIES, POSITIONS, ALL_STAT_KEYS,
   STAT_CATEGORIES, STAT_META, TRAIT_POOL, MATCH_SKILLS, SKILL_TIER_BY_LV, TRAINERS,
-  CLUB_TIERS, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, FORMATIONS, resolveRealPlayerPos, GOAT_LEGENDS,
+  CLUB_TIERS, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, FORMATIONS, resolveRealPlayerPos, calibrateRealPlayerOvr, GOAT_LEGENDS,
   CN_SURNAMES, CN_GIVEN, EURO_NAMES, OPPONENT_POOLS, LICENSE_LEVELS,
 } from './config.js';
 import { REAL_SQUADS_FULL } from './realPlayersData.js';
@@ -505,8 +505,9 @@ function buildSquad(clubName, teamStrength, formation, playerPos, playerName, pl
   const squad = slots.map((slot, idx) => {
     let name, ovr, pa, age = randInt(17, 31);
     if (fullRoster && fullRoster[idx]) {
-      const [rName, , rAge, rOvr, rPa] = fullRoster[idx];
-      name = rName; age = rAge; ovr = rOvr; pa = rPa;
+      const [rName, , rAge, rOvr, rPa, rNat] = fullRoster[idx];
+      const cal = calibrateRealPlayerOvr(rOvr, rPa, rNat);
+      name = rName; age = rAge; ovr = cal.ovr; pa = cal.pa;
     } else {
       do {
         name = isCn ? pick(CN_SURNAMES) + pick(CN_GIVEN) : pick(EURO_NAMES);
@@ -1358,7 +1359,13 @@ export function getNationalTeamSquad(state) {
     });
   }
 
-  const allCands = [...dedup.values()].sort((a, b) => (b.ovr || 0) - (a.ovr || 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
+  const allCands = [...dedup.values()].sort((a, b) => {
+    const ar = a.real ? 1 : 0;
+    const br = b.real ? 1 : 0;
+    // 优先征召真实国脚（除非随机新星比真实国脚高 >= 5 分）
+    if (ar !== br && Math.abs((b.ovr || 0) - (a.ovr || 0)) < 5) return br - ar;
+    return (b.ovr || 0) - (a.ovr || 0) || br - ar;
+  });
   const pools = { GK: [], DEF: [], MID: [], ATT: [] };
   allCands.forEach((wp) => {
     pools[getSquadLineGroup(wp.pos)].push(wp);
@@ -1455,17 +1462,30 @@ export function getNationalTeamSquad(state) {
     return clubC !== natName;
   };
 
+  const natCfg = NATIONALITIES.find((x) => x.code === state?.nat?.code || x.name === natName);
+  const rawNatBase = Number(natCfg?.baseOvr ?? state?.nat?.rawBaseOvr ?? 66);
+  let investBonus = 0;
+  if (typeof state?.nat?.investOvrBonus === 'number' && Number.isFinite(state.nat.investOvrBonus)) {
+    investBonus = clamp(state.nat.investOvrBonus, 0, 22);
+  } else if ((state?.nat?.investmentTotal || 0) > 0 || (state?.empire?.homeAcademyLv || 0) > 0) {
+    investBonus = clamp(Number(((state?.nat?.baseOvr ?? rawNatBase) - rawNatBase).toFixed(2)), 0, 22);
+  }
+  const intBoost = Math.round(investBonus);
+
   const formatEntry = (wp, line, inDb) => {
-    const ovr = wp.ovr || baseOvr;
+    const baseOvrVal = wp.ovr || baseOvr;
+    const ovr = clamp(baseOvrVal + intBoost, 40, 99);
     const aff = friendships[wp.name] || 0;
-    const meetCost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
+    const meetCost = Math.round((baseOvrVal >= 88 ? 120000 : baseOvrVal >= 82 ? 60000 : baseOvrVal >= 76 ? 30000 : 12000) / 1000) * 1000;
     return {
       name: wp.name,
       pos: wp.pos || 'CM',
       line,
       age: wp.age || 25,
+      baseOvr: baseOvrVal,
       ovr,
-      pa: wp.pa || Math.max(ovr, ovr + 2),
+      boost: ovr - baseOvrVal,
+      pa: Math.max(ovr, wp.pa || baseOvrVal + 2),
       club: wp.club || `${natName}联赛俱乐部`,
       league: wp.league || '',
       real: Boolean(wp.real),
@@ -1484,7 +1504,9 @@ export function getNationalTeamSquad(state) {
     pos: myPos,
     line: myLine,
     age: state?.player?.age || 18,
+    baseOvr: myOvr,
     ovr: myOvr,
+    boost: 0,
     pa: state?.player?.pa || Math.max(myOvr, 85),
     club: myClubName,
     league: state?.club?.league || '',
@@ -1507,17 +1529,40 @@ export function getNationalTeamSquad(state) {
     arr.sort((a, b) => b.ovr - a.ovr || (b.isMe ? 1 : 0) - (a.isMe ? 1 : 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
   });
   const ordered = [...groups.GK, ...groups.DEF, ...groups.MID, ...groups.ATT];
+  const nonMe = ordered.filter((x) => !x.isMe);
   const avgOvr = ordered.length ? Math.round((ordered.reduce((s, x) => s + (x.ovr || 0), 0) / ordered.length) * 10) / 10 : myOvr;
+  const teammateAvgOvr = nonMe.length ? Math.round((nonMe.reduce((s, x) => s + (x.ovr || 0), 0) / nonMe.length) * 10) / 10 : myOvr;
+  // 主力 11 人（按真实 4-3-3：1门将 + 4后卫 + 3中场 + 3前锋），综合强度 = 主力65% + 阵容厚度35%
+  const xi = [...groups.GK.slice(0, 1), ...groups.DEF.slice(0, 4), ...groups.MID.slice(0, 3), ...groups.ATT.slice(0, 3)];
+  const starterAvgOvr = xi.length ? Math.round((xi.reduce((s, x) => s + (x.ovr || 0), 0) / xi.length) * 10) / 10 : avgOvr;
+  const derivedStrength = clamp(Math.round(starterAvgOvr * 0.65 + avgOvr * 0.35), 40, 99);
   return {
     natName,
     players: ordered,
     groups,
     avgOvr,
+    teammateAvgOvr,
+    starterAvgOvr,
+    derivedStrength,
+    investBonus: Number(investBonus.toFixed(1)),
     abroadCount: ordered.filter((x) => x.isAbroad).length,
     friendCount: ordered.filter((x) => !x.isMe && x.isFriend).length,
     clubMateCount: ordered.filter((x) => x.isClubMate).length,
     realCount: ordered.filter((x) => x.real).length,
   };
+}
+
+// 实时同步国家队 23 人大名单的均评、主力11人均评与综合强度到 state.nat（单源一致！）
+export function syncNationalTeamMetrics(state) {
+  if (!state?.nat) return null;
+  const sq = getNationalTeamSquad(state);
+  if (typeof state.nat.investOvrBonus !== 'number' || !Number.isFinite(state.nat.investOvrBonus)) {
+    state.nat.investOvrBonus = sq.investBonus || 0;
+  }
+  state.nat.baseOvr = sq.avgOvr;
+  state.nat.starterOvr = sq.starterAvgOvr;
+  state.nat.strength = sq.derivedStrength;
+  return sq;
 }
 
 function getYouthNatOppPool(nat, tier = 'u20') {
@@ -1807,39 +1852,39 @@ export function advanceYouthOrOlympicCampaign(state, fixture, myGoals, oppGoals)
 const INTL_TOURNAMENT_POOLS = {
   世界杯: [
     { name: '巴西国家队', short: '巴西', strength: 85 },
-    { name: '阿根廷国家队', short: '阿根廷', strength: 87 },
-    { name: '法国国家队', short: '法国', strength: 87 },
-    { name: '西班牙国家队', short: '西班牙', strength: 86 },
-    { name: '英格兰国家队', short: '英格兰', strength: 84 },
-    { name: '德国国家队', short: '德国', strength: 83 },
+    { name: '阿根廷国家队', short: '阿根廷', strength: 84 },
+    { name: '法国国家队', short: '法国', strength: 85 },
+    { name: '西班牙国家队', short: '西班牙', strength: 85 },
+    { name: '英格兰国家队', short: '英格兰', strength: 86 },
+    { name: '德国国家队', short: '德国', strength: 85 },
     { name: '葡萄牙国家队', short: '葡萄牙', strength: 84 },
-    { name: '荷兰国家队', short: '荷兰', strength: 82 },
-    { name: '比利时国家队', short: '比利时', strength: 80 },
-    { name: '克罗地亚国家队', short: '克罗地亚', strength: 79 },
+    { name: '荷兰国家队', short: '荷兰', strength: 83 },
+    { name: '比利时国家队', short: '比利时', strength: 81 },
+    { name: '克罗地亚国家队', short: '克罗地亚', strength: 80 },
     { name: '乌拉圭国家队', short: '乌拉圭', strength: 80 },
     { name: '日本国家队', short: '日本', strength: 77 },
-    { name: '韩国国家队', short: '韩国', strength: 75 },
-    { name: '摩洛哥国家队', short: '摩洛哥', strength: 78 },
-    { name: '美国国家队', short: '美国', strength: 75 },
-    { name: '墨西哥国家队', short: '墨西哥', strength: 74 },
+    { name: '韩国国家队', short: '韩国', strength: 76 },
+    { name: '摩洛哥国家队', short: '摩洛哥', strength: 79 },
+    { name: '美国国家队', short: '美国', strength: 77 },
+    { name: '墨西哥国家队', short: '墨西哥', strength: 75 },
   ],
   欧洲杯: [
-    { name: '法国国家队', short: '法国', strength: 87 },
-    { name: '西班牙国家队', short: '西班牙', strength: 86 },
-    { name: '英格兰国家队', short: '英格兰', strength: 84 },
-    { name: '德国国家队', short: '德国', strength: 83 },
+    { name: '法国国家队', short: '法国', strength: 85 },
+    { name: '西班牙国家队', short: '西班牙', strength: 85 },
+    { name: '英格兰国家队', short: '英格兰', strength: 86 },
+    { name: '德国国家队', short: '德国', strength: 85 },
     { name: '葡萄牙国家队', short: '葡萄牙', strength: 84 },
-    { name: '荷兰国家队', short: '荷兰', strength: 82 },
-    { name: '意大利国家队', short: '意大利', strength: 81 },
-    { name: '比利时国家队', short: '比利时', strength: 80 },
-    { name: '克罗地亚国家队', short: '克罗地亚', strength: 79 },
+    { name: '荷兰国家队', short: '荷兰', strength: 83 },
+    { name: '意大利国家队', short: '意大利', strength: 83 },
+    { name: '比利时国家队', short: '比利时', strength: 81 },
+    { name: '克罗地亚国家队', short: '克罗地亚', strength: 80 },
     { name: '丹麦国家队', short: '丹麦', strength: 77 },
     { name: '瑞士国家队', short: '瑞士', strength: 77 },
     { name: '奥地利国家队', short: '奥地利', strength: 76 },
   ],
   亚洲杯: [
     { name: '日本国家队', short: '日本', strength: 77 },
-    { name: '韩国国家队', short: '韩国', strength: 75 },
+    { name: '韩国国家队', short: '韩国', strength: 76 },
     { name: '伊朗国家队', short: '伊朗', strength: 74 },
     { name: '澳大利亚国家队', short: '袋鼠', strength: 73 },
     { name: '沙特阿拉伯国家队', short: '沙特', strength: 72 },
@@ -1847,21 +1892,21 @@ const INTL_TOURNAMENT_POOLS = {
     { name: '乌兹别克斯坦国家队', short: '乌兹别克', strength: 69 },
     { name: '伊拉克国家队', short: '伊拉克', strength: 68 },
     { name: '阿联酋国家队', short: '阿联酋', strength: 66 },
-    { name: '中国国家队', short: '国足', strength: 64 },
+    { name: '中国国家队', short: '国足', strength: 67 },
     { name: '约旦国家队', short: '约旦', strength: 66 },
     { name: '泰国国家队', short: '泰国', strength: 62 },
   ],
   美洲杯: [
-    { name: '阿根廷国家队', short: '阿根廷', strength: 87 },
+    { name: '阿根廷国家队', short: '阿根廷', strength: 84 },
     { name: '巴西国家队', short: '巴西', strength: 85 },
     { name: '乌拉圭国家队', short: '乌拉圭', strength: 80 },
-    { name: '哥伦比亚国家队', short: '哥伦比亚', strength: 79 },
+    { name: '哥伦比亚国家队', short: '哥伦比亚', strength: 78 },
     { name: '智利国家队', short: '智利', strength: 75 },
     { name: '厄瓜多尔国家队', short: '厄瓜多尔', strength: 76 },
     { name: '秘鲁国家队', short: '秘鲁', strength: 72 },
     { name: '巴拉圭国家队', short: '巴拉圭', strength: 73 },
-    { name: '美国国家队', short: '美国', strength: 75 },
-    { name: '墨西哥国家队', short: '墨西哥', strength: 74 },
+    { name: '美国国家队', short: '美国', strength: 77 },
+    { name: '墨西哥国家队', short: '墨西哥', strength: 75 },
     { name: '加拿大国家队', short: '加拿大', strength: 74 },
     { name: '委内瑞拉国家队', short: '委内瑞拉', strength: 72 },
   ],
@@ -2897,7 +2942,7 @@ export function createNewCareer({ name, natCode, secondNatCode = '', position, s
     club,
     standings,
     fixtures,
-    nat: { ...nat, caps: 0, goals: 0, assists: 0, investmentTotal: 0 },
+    nat: { ...nat, caps: 0, goals: 0, assists: 0, investmentTotal: 0, investOvrBonus: 0 },
     trainers: { fitness: 0, finishing: 0, physio: 0, analyst: 0, psychologist: 0 },
     personality: {
       discipline: clamp(54 + (fam.personality?.discipline || 0), 15, 95),
@@ -3017,10 +3062,10 @@ export function applyNationalMatchRankUpdate(state, fixture, myGoals, oppGoals) 
     if (/世界杯决赛/.test(type)) {
       climb = 28 + upsetBonus;
       n.fifaRank = Math.min(8, Math.max(1, oldRank - climb));
-      n.strength = clamp((n.strength || 70) + 6, 40, 95);
-      n.baseOvr = Number(((n.baseOvr || 60) + 3.0).toFixed(2));
+      n.investOvrBonus = clamp(Number(((n.investOvrBonus || 0) + 3.0).toFixed(2)), 0, 22);
       n.regPlayers = Number(((n.regPlayers || 5) + 8.0).toFixed(1));
       n.interest = 100;
+      syncNationalTeamMetrics(state);
     } else if (/世界杯半决赛/.test(type)) {
       climb = 12 + upsetBonus;
       n.fifaRank = Math.max(1, oldRank - climb);
@@ -3033,10 +3078,10 @@ export function applyNationalMatchRankUpdate(state, fixture, myGoals, oppGoals) 
     } else if (/(欧洲杯|亚洲杯|美洲杯)决赛/.test(type)) {
       climb = 15 + upsetBonus;
       n.fifaRank = Math.max(1, oldRank - climb);
-      n.strength = clamp((n.strength || 70) + 3, 40, 95);
-      n.baseOvr = Number(((n.baseOvr || 60) + 1.5).toFixed(2));
+      n.investOvrBonus = clamp(Number(((n.investOvrBonus || 0) + 1.5).toFixed(2)), 0, 22);
       n.regPlayers = Number(((n.regPlayers || 5) + 3.5).toFixed(1));
       n.interest = clamp((n.interest || 50) + 15, 0, 100);
+      syncNationalTeamMetrics(state);
     } else if (/(欧洲杯|亚洲杯|美洲杯)(半决赛|1\/4|16强)/.test(type)) {
       climb = 6 + upsetBonus;
       n.fifaRank = Math.max(1, oldRank - climb);
@@ -3997,16 +4042,17 @@ export function refreshSquadRole(state) {
     const wonCont = (state.honors || []).some((h) => h.club === natName && /(亚洲杯|欧洲杯|美洲杯)冠军/.test(h.title || ''));
     if (wonWc && state.nat.fifaRank > 10) {
       state.nat.fifaRank = 8;
-      state.nat.strength = Math.max(state.nat.strength || 70, 82);
+      state.nat.investOvrBonus = Math.max(state.nat.investOvrBonus || 0, 3.0);
       state.nat.interest = 100;
       addLog(state, `👑 已补发【${natName}】世界杯夺冠积分红利：FIFA 排名跃升至第 8 位！`);
     } else if (wonCont && state.nat.label === '亚洲' && state.nat.fifaRank > 30) {
       state.nat.fifaRank = 24;
-      state.nat.strength = Math.max(state.nat.strength || 70, 76);
+      state.nat.investOvrBonus = Math.max(state.nat.investOvrBonus || 0, 1.5);
       addLog(state, `🏆 已补发【${natName}】亚洲杯夺冠积分红利：FIFA 排名跃升至第 24 位！`);
     } else if (wonCont && state.nat.fifaRank > 12) {
       state.nat.fifaRank = 10;
     }
+    syncNationalTeamMetrics(state);
     syncConfedRank(state.nat);
   }
   const fullKey = Object.keys(ALL_REAL_SQUADS).find((k) => state.club.name === k || (state.club.name.includes(k) && !/(U15|U17|U19|B队|二队)/.test(state.club.name)));
@@ -6323,8 +6369,8 @@ export function investNationalFootball(state, type) {
   state.player.cash -= cfg.cost;
   state.nat.interest = clamp(state.nat.interest + cfg.interest, 0, 100);
   state.nat.regPlayers = Number(((state.nat.regPlayers ?? 0) + cfg.players).toFixed(1));
-  state.nat.baseOvr = Number(((state.nat.baseOvr ?? state.nat.strength ?? 60) + cfg.ovr).toFixed(2));
-  state.nat.strength = clamp(Math.round((state.nat.strength ?? 60) + cfg.ovr * 1.1), 40, 99);
+  state.nat.investOvrBonus = clamp(Number(((state.nat.investOvrBonus || 0) + cfg.ovr).toFixed(2)), 0, 22);
+  syncNationalTeamMetrics(state);
   state.nat.fifaRank = Math.max(1, state.nat.fifaRank - (cfg.rankCut || 1));
   syncConfedRank(state.nat);
   state.nat.investmentTotal += cfg.cost;
@@ -9124,9 +9170,9 @@ export function finalizeSeason(state) {
     const regGain = Number((haLv * 0.65).toFixed(1));
     state.nat.regPlayers = Number(((state.nat.regPlayers || 2) + regGain).toFixed(1));
     if (Math.random() < Math.min(0.95, 0.25 + haLv * 0.08)) {
-      state.nat.baseOvr = Number(Math.min(86, (state.nat.baseOvr || 68) + 0.5).toFixed(1));
-      state.nat.strength = Math.min(88, (state.nat.strength || 68) + (haLv >= 6 ? 1 : 0));
+      state.nat.investOvrBonus = clamp(Number(((state.nat.investOvrBonus || 0) + 0.5).toFixed(2)), 0, 22);
     }
+    syncNationalTeamMetrics(state);
     const rankDrop = Math.max(1, Math.round(haLv * 0.55));
     state.nat.fifaRank = Math.max(1, (state.nat.fifaRank || 60) - rankDrop);
     addLog(state, `🏫 家乡青训足校(Lv.${haLv})本季输出 ${Math.max(1, Math.ceil(haLv / 2))} 名新星登陆欧洲！【${state.nat.name}】注册球员+${regGain}万，FIFA排名升至第 ${state.nat.fifaRank} 位！`);
@@ -10461,8 +10507,8 @@ export function upgradeHomeAcademy(state) {
   state.player.cash -= cost;
   emp.homeAcademyLv = lv + 1;
   state.nat.regPlayers = Number(((state.nat.regPlayers || 2) + 1.5 + lv * 0.4).toFixed(1));
-  state.nat.baseOvr = Number(Math.min(86, (state.nat.baseOvr || 68) + 0.8).toFixed(1));
-  state.nat.strength = Math.min(88, (state.nat.strength || 68) + 1);
+  state.nat.investOvrBonus = clamp(Number(((state.nat.investOvrBonus || 0) + 0.8).toFixed(2)), 0, 22);
+  syncNationalTeamMetrics(state);
   state.nat.fifaRank = Math.max(1, (state.nat.fifaRank || 60) - 2);
   state.player.fame += 18;
   addLog(state, `🏫 耗资 ${formatMoney(cost)} 扩建【${state.nat.name}家乡青训足校】至 Lv.${emp.homeAcademyLv}！国足实力+1、FIFA升至第 ${state.nat.fifaRank} 位！`);
@@ -11553,7 +11599,9 @@ export function switchNationality(state, natCode) {
     goals: 0,
     assists: 0,
     investmentTotal: state.nat.investmentTotal || 0,
+    investOvrBonus: 0,
   };
+  syncNationalTeamMetrics(state);
   addHighlight(state, '国籍抉择', `确定放弃【${oldName}】代表权，正式选择为【${target.name}】国家队效力！`);
   addLog(state, `🌍 已切换唯一效力国家队：${oldName} → ${target.name}（FIFA第 ${target.fifaRank} 位）。`);
   state.player.fame += 14;

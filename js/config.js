@@ -417,15 +417,16 @@ export const ACADEMIES = [
   },
 ];
 
+// 基准均评与综合战力均与世界球员库 23 人真实大名单（含 calibrateRealPlayerOvr）严格对齐
 export const NATIONALITIES = [
-  { code: 'CN', name: '中国', fifaRank: 78, confedRank: 15, interest: 40, regPlayers: 5.4, baseOvr: 59.6, strength: 64, label: '亚洲' },
-  { code: 'ES', name: '西班牙', fifaRank: 3, confedRank: 2, interest: 88, regPlayers: 112.0, baseOvr: 78.2, strength: 85, label: '欧洲' },
-  { code: 'FR', name: '法国', fifaRank: 2, confedRank: 1, interest: 84, regPlayers: 215.0, baseOvr: 79.0, strength: 86, label: '欧洲' },
-  { code: 'AR', name: '阿根廷', fifaRank: 1, confedRank: 1, interest: 95, regPlayers: 145.0, baseOvr: 78.6, strength: 85, label: '南美' },
-  { code: 'BR', name: '巴西', fifaRank: 5, confedRank: 2, interest: 93, regPlayers: 210.0, baseOvr: 77.8, strength: 84, label: '南美' },
-  { code: 'EN', name: '英格兰', fifaRank: 4, confedRank: 3, interest: 90, regPlayers: 156.0, baseOvr: 77.4, strength: 83, label: '欧洲' },
-  { code: 'DE', name: '德国', fifaRank: 10, confedRank: 6, interest: 86, regPlayers: 228.0, baseOvr: 76.8, strength: 82, label: '欧洲' },
-  { code: 'JP', name: '日本', fifaRank: 15, confedRank: 1, interest: 76, regPlayers: 82.0, baseOvr: 72.1, strength: 76, label: '亚洲' },
+  { code: 'CN', name: '中国', fifaRank: 78, confedRank: 15, interest: 40, regPlayers: 5.4, baseOvr: 66.1, strength: 67, label: '亚洲' },
+  { code: 'ES', name: '西班牙', fifaRank: 3, confedRank: 2, interest: 88, regPlayers: 112.0, baseOvr: 83.7, strength: 85, label: '欧洲' },
+  { code: 'FR', name: '法国', fifaRank: 2, confedRank: 1, interest: 84, regPlayers: 215.0, baseOvr: 84.2, strength: 85, label: '欧洲' },
+  { code: 'AR', name: '阿根廷', fifaRank: 1, confedRank: 1, interest: 95, regPlayers: 145.0, baseOvr: 82.5, strength: 84, label: '南美' },
+  { code: 'BR', name: '巴西', fifaRank: 5, confedRank: 2, interest: 93, regPlayers: 210.0, baseOvr: 83.8, strength: 85, label: '南美' },
+  { code: 'EN', name: '英格兰', fifaRank: 4, confedRank: 3, interest: 90, regPlayers: 156.0, baseOvr: 84.2, strength: 86, label: '欧洲' },
+  { code: 'DE', name: '德国', fifaRank: 10, confedRank: 6, interest: 86, regPlayers: 228.0, baseOvr: 83.3, strength: 85, label: '欧洲' },
+  { code: 'JP', name: '日本', fifaRank: 15, confedRank: 1, interest: 76, regPlayers: 82.0, baseOvr: 76.0, strength: 77, label: '亚洲' },
 ];
 
 // 位置与核心属性定义（★ 核心属性升级半价）
@@ -1596,6 +1597,19 @@ export const REAL_CLUB_PLAYERS = {
 };
 
 // 参考 FM / EA FC 校准的真实球员当前能力(ovr)与潜力上限(pa)单一数据源
+// 单一真实能力校准函数：对齐 EA FC / FM 现实尺度（中国本土国脚真实战力约 63~70，避免与日本/欧洲/南美混算时虚高）
+export function calibrateRealPlayerOvr(ovr, pa, nat = '') {
+  const rawOvr = Number(ovr) || 60;
+  const rawPa = Number(pa) || rawOvr;
+  if (nat === '中国') {
+    const calOvr = Math.max(56, rawOvr - 4);
+    const calPa = Math.max(calOvr, rawPa - 4);
+    return { ovr: calOvr, pa: calPa };
+  }
+  return { ovr: rawOvr, pa: Math.max(rawOvr, rawPa) };
+}
+
+// 中超 / 国家队基准（已与 calibrateRealPlayerOvr 对齐）
 export const REAL_PLAYER_RATINGS = {
   // 巴塞罗那
   '特尔施特根': { ovr: 86, pa: 88 }, '巴尔德': { ovr: 82, pa: 90 }, '库巴西': { ovr: 78, pa: 91 },
@@ -1642,11 +1656,11 @@ export const REAL_PLAYER_RATINGS = {
   '聚勒': { ovr: 81, pa: 82 }, '莱尔森': { ovr: 79, pa: 82 }, '恩梅查': { ovr: 78, pa: 84 },
   '布兰特': { ovr: 84, pa: 85 }, '萨比策': { ovr: 82, pa: 82 }, '阿德耶米': { ovr: 81, pa: 87 },
   '吉拉西': { ovr: 84, pa: 85 }, '吉滕斯': { ovr: 78, pa: 89 },
-  // 中超
-  '武磊': { ovr: 74, pa: 74 }, '颜骏凌': { ovr: 71, pa: 71 }, '蒋光太': { ovr: 72, pa: 73 },
-  '王大雷': { ovr: 72, pa: 72 }, '克雷桑': { ovr: 75, pa: 76 }, '谢文能': { ovr: 70, pa: 78 },
-  '张玉宁': { ovr: 72, pa: 74 }, '韩佳奇': { ovr: 70, pa: 76 }, '林良铭': { ovr: 70, pa: 74 },
-  '李磊': { ovr: 68, pa: 68 }, '朱辰杰': { ovr: 73, pa: 79 }, '韦世豪': { ovr: 72, pa: 73 },
+  // 中超（中国本土国脚已按 EA FC/FM 真实战力校准，外援保持原值）
+  '武磊': { ovr: 70, pa: 70 }, '颜骏凌': { ovr: 67, pa: 67 }, '蒋光太': { ovr: 69, pa: 69 },
+  '王大雷': { ovr: 68, pa: 68 }, '克雷桑': { ovr: 75, pa: 76 }, '谢文能': { ovr: 66, pa: 74 },
+  '张玉宁': { ovr: 68, pa: 70 }, '韩佳奇': { ovr: 66, pa: 72 }, '林良铭': { ovr: 66, pa: 70 },
+  '李磊': { ovr: 64, pa: 64 }, '朱辰杰': { ovr: 69, pa: 75 }, '韦世豪': { ovr: 68, pa: 69 },
 };
 
 export const REAL_STAR_POOL = [

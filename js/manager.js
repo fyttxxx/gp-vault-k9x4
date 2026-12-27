@@ -9,7 +9,7 @@ import { REAL_SQUADS_BATCH4 } from './realPlayersDataBatch4.js';
 import { REAL_SQUADS_COMPLETE_A } from './realPlayersDataCompleteA.js';
 import { REAL_SQUADS_COMPLETE_B } from './realPlayersDataCompleteB.js';
 import { REAL_SQUADS_WORLD_C } from './realPlayersDataWorldC.js';
-import { POSITIONS } from './config.js';
+import { POSITIONS, calibrateRealPlayerOvr } from './config.js';
 import { WORLD_LEAGUES } from './leagues.js';
 import { LEAGUE_META_MAP, getCountryPyramid } from './leaguePyramids.js';
 import { randInt, pick, clamp, formatMoney, getRealClubStrength } from './engine.js';
@@ -109,18 +109,18 @@ export function getRequiredLicenseForClub(meta) {
 
 // ==================== 12支可执教真实国家队（支持与俱乐部双职位兼任！） ====================
 export const FM_NATIONAL_TEAMS = [
-  { name: '中国', conf: '亚洲', cup: '亚洲杯', fifaRank: 78, str: 68, minRep: 0, minLic: 1 },
-  { name: '日本', conf: '亚洲', cup: '亚洲杯', fifaRank: 15, str: 79, minRep: 18, minLic: 2 },
-  { name: '韩国', conf: '亚洲', cup: '亚洲杯', fifaRank: 23, str: 77, minRep: 16, minLic: 2 },
+  { name: '中国', conf: '亚洲', cup: '亚洲杯', fifaRank: 78, str: 67, minRep: 0, minLic: 1 },
+  { name: '日本', conf: '亚洲', cup: '亚洲杯', fifaRank: 15, str: 77, minRep: 18, minLic: 2 },
+  { name: '韩国', conf: '亚洲', cup: '亚洲杯', fifaRank: 23, str: 76, minRep: 16, minLic: 2 },
   { name: '葡萄牙', conf: '欧洲', cup: '欧洲杯', fifaRank: 7, str: 84, minRep: 35, minLic: 3 },
   { name: '荷兰', conf: '欧洲', cup: '欧洲杯', fifaRank: 8, str: 83, minRep: 32, minLic: 3 },
-  { name: '意大利', conf: '欧洲', cup: '欧洲杯', fifaRank: 9, str: 82, minRep: 32, minLic: 3 },
-  { name: '德国', conf: '欧洲', cup: '欧洲杯', fifaRank: 10, str: 84, minRep: 40, minLic: 3 },
-  { name: '英格兰', conf: '欧洲', cup: '欧洲杯', fifaRank: 4, str: 85, minRep: 45, minLic: 4 },
+  { name: '意大利', conf: '欧洲', cup: '欧洲杯', fifaRank: 9, str: 83, minRep: 32, minLic: 3 },
+  { name: '德国', conf: '欧洲', cup: '欧洲杯', fifaRank: 10, str: 85, minRep: 40, minLic: 3 },
+  { name: '英格兰', conf: '欧洲', cup: '欧洲杯', fifaRank: 4, str: 86, minRep: 45, minLic: 4 },
   { name: '巴西', conf: '南美', cup: '美洲杯', fifaRank: 5, str: 85, minRep: 45, minLic: 4 },
-  { name: '法国', conf: '欧洲', cup: '欧洲杯', fifaRank: 2, str: 87, minRep: 50, minLic: 4 },
-  { name: '阿根廷', conf: '南美', cup: '美洲杯', fifaRank: 1, str: 87, minRep: 52, minLic: 4 },
-  { name: '西班牙', conf: '欧洲', cup: '欧洲杯', fifaRank: 3, str: 86, minRep: 50, minLic: 4 },
+  { name: '法国', conf: '欧洲', cup: '欧洲杯', fifaRank: 2, str: 85, minRep: 50, minLic: 4 },
+  { name: '阿根廷', conf: '南美', cup: '美洲杯', fifaRank: 1, str: 84, minRep: 52, minLic: 4 },
+  { name: '西班牙', conf: '欧洲', cup: '欧洲杯', fifaRank: 3, str: 85, minRep: 50, minLic: 4 },
 ];
 
 export function buildFmNatSquad(natName, fm = null) {
@@ -137,7 +137,8 @@ export function buildFmNatSquad(natName, fm = null) {
     roster.forEach(([name, pos, age, ovr, pa, nat]) => {
       if (nat === natName && !seen.has(name)) {
         seen.add(name);
-        fromWorld.push({ name, pos, age, ovr, pa: Math.max(ovr, pa), club, starter: false });
+        const cal = calibrateRealPlayerOvr(ovr, pa, nat);
+        fromWorld.push({ name, pos, age, ovr: cal.ovr, pa: cal.pa, club, starter: false });
       }
     });
   });
@@ -939,34 +940,37 @@ function migrateFmSave(fm) {
 function buildFmSquad(clubName, meta) {
   const raw = FM_ALL_SQUADS[clubName];
   if (raw && raw.length) {
-    const players = raw.map(([name, pos, age, ovr, pa, nat], idx) => ({
-      id: `fm_${clubName}_${idx}_${name}`,
-      name,
-      pos,
-      age,
-      ovr,
-      pa: Math.max(ovr, pa),
-      nat: nat || meta.country || '未知',
-      originClub: clubName,
-      starter: false,
-      captain: false,
-      morale: 76,
-      stamina: 96,
-      injuryDays: 0,
+    const players = raw.map(([name, pos, age, ovr, pa, nat], idx) => {
+      const cal = calibrateRealPlayerOvr(ovr, pa, nat);
+      return {
+        id: `fm_${clubName}_${idx}_${name}`,
+        name,
+        pos,
+        age,
+        ovr: cal.ovr,
+        pa: cal.pa,
+        nat: nat || meta.country || '未知',
+        originClub: clubName,
+        starter: false,
+        captain: false,
+        morale: 76,
+        stamina: 96,
+        injuryDays: 0,
       suspGames: 0,
-      wage: estimatePlayerWage(ovr, age),
-      contractYears: randInt(2, 5),
-      value: estimatePlayerFee(ovr, age),
-      releaseClause: Math.round(estimatePlayerFee(ovr, age) * (ovr >= 85 ? 2.4 : 1.9)),
-      goals: 0,
-      assists: 0,
-      apps: 0,
-      ratingSum: 0,
-      yellow: 0,
-      red: 0,
-      demand: null,
-      real: true,
-    }));
+        wage: estimatePlayerWage(cal.ovr, age),
+        contractYears: randInt(2, 5),
+        value: estimatePlayerFee(cal.ovr, age),
+        releaseClause: Math.round(estimatePlayerFee(cal.ovr, age) * (cal.ovr >= 85 ? 2.4 : 1.9)),
+        goals: 0,
+        assists: 0,
+        apps: 0,
+        ratingSum: 0,
+        yellow: 0,
+        red: 0,
+        demand: null,
+        real: true,
+      };
+    });
     // 若该俱乐部真实收录名单不足 16 人（如横滨水手/帕尔梅拉斯/博卡青年/河床等），自动补齐本土无数字真实感轮换球员（含至少 1 名门将）！
     const baseStr = getRealClubStrength(clubName, 74);
     const localPool = {
@@ -1535,11 +1539,12 @@ export function getFmAllWorldPlayers(excludeClub = '') {
   Object.entries(FM_ALL_SQUADS).forEach(([club, roster]) => {
     if (club === excludeClub) return;
     roster.forEach(([name, pos, age, ovr, pa, nat]) => {
+      const cal = calibrateRealPlayerOvr(ovr, pa, nat);
       list.push({
         id: `mkt_${club}_${name}`,
-        name, club, pos, age, ovr, pa: Math.max(ovr, pa), nat: nat || '未知',
-        fee: estimatePlayerFee(ovr, age),
-        wage: estimatePlayerWage(ovr, age),
+        name, club, pos, age, ovr: cal.ovr, pa: cal.pa, nat: nat || '未知',
+        fee: estimatePlayerFee(cal.ovr, age),
+        wage: estimatePlayerWage(cal.ovr, age),
         isFree: false,
         real: true,
       });

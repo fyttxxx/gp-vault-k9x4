@@ -1,6 +1,6 @@
 // 世界 10,000 人规模球员数据库（真实顶星 + 分国别写实随机球员，毫秒级生成、支持检索与世界排名）
 
-import { REAL_PLAYER_RATINGS, CLUB_TIERS, resolveRealPlayerPos } from './config.js';
+import { REAL_PLAYER_RATINGS, CLUB_TIERS, resolveRealPlayerPos, calibrateRealPlayerOvr } from './config.js';
 import { WORLD_CLUBS_FLAT } from './leagues.js';
 import { REAL_SQUADS_FULL, EXTRA_REAL_PLAYERS_FULL } from './realPlayersData.js';
 import { REAL_SQUADS_EXTRA } from './realPlayersDataMore.js';
@@ -64,7 +64,7 @@ const STAR_OVR_OVERRIDE = {
   '莱万多夫斯基': 88, '劳塔罗': 88, '萨卡': 88, '穆西亚拉': 88, '佩德里': 88,
   '福登': 88, '厄德高': 88, '赖斯': 87, '巴尔韦德': 88, '库尔图瓦': 89,
   '阿利松': 89, '特尔施特根': 88, '诺伊尔': 87, '拉菲尼亚': 87, '基米希': 87,
-  '登贝莱': 86, '巴雷拉': 87, '萨利巴': 87, '武磊': 74, '王大雷': 73, '张玉宁': 72,
+  '登贝莱': 86, '巴雷拉': 87, '萨利巴': 87, '武磊': 70, '王大雷': 68, '张玉宁': 68,
 };
 
 const POS_LIST = ['ST', 'LW', 'RW', 'CAM', 'CM', 'CDM', 'CB', 'GK'];
@@ -97,14 +97,15 @@ export function getWorldPlayerDb() {
       const key = `${name}_${clubName}`;
       if (usedReal.has(key)) return;
       usedReal.add(key);
+      const cal = calibrateRealPlayerOvr(ovr, pa, nat);
       db.push({
         id: db.length + 1,
         name,
         nat,
         club: clubName,
         pos: resolveRealPlayerPos(name, pos),
-        ovr,
-        pa: Math.max(ovr, pa),
+        ovr: cal.ovr,
+        pa: cal.pa,
         age,
         real: true,
       });
@@ -116,14 +117,15 @@ export function getWorldPlayerDb() {
     const key = `${name}_${club}`;
     if (usedReal.has(key)) return;
     usedReal.add(key);
+    const cal = calibrateRealPlayerOvr(ovr, pa, nat);
     db.push({
       id: db.length + 1,
       name,
       nat,
       club,
       pos,
-      ovr,
-      pa: Math.max(ovr, pa),
+      ovr: cal.ovr,
+      pa: cal.pa,
       age,
       real: true,
     });

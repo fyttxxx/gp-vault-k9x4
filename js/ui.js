@@ -30,7 +30,7 @@ import {
   getWagTargets, getActiveAgent, getHomeAcademyCost, ensureEraRival, getClubPyramidMeta,
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
-  ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad,
+  ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad, syncNationalTeamMetrics,
   ensureChildTalentMeta,
   getPregnancyInfo,
   getInvestmentSnapshot,
@@ -1713,6 +1713,7 @@ export function renderCalendarTab(state) {
 
 // ==================== 5. 国家队页（参考截图 #7） ====================
 export function renderNationalTab(state) {
+  const sqLive = syncNationalTeamMetrics(state) || getNationalTeamSquad(state);
   const sub = state.subTabs.national;
   const n = state.nat;
   const p = state.player;
@@ -1768,8 +1769,9 @@ export function renderNationalTab(state) {
             <div class="small muted mt-6 tabular">预选赛：${c.qualWon}胜${c.qualDraw}平${c.qualLoss}负 · ${c.qualPts} 分${c.phase !== 'qual' ? ` ｜ 小组赛：${c.groupWon}胜${c.groupDraw}平${c.groupLoss}负 · ${c.groupPts} 分 (净胜${c.groupGd >= 0 ? '+' : ''}${c.groupGd})` : '（满 5 分出线踢小组赛）'}</div>
           </div>`;
         })() : ''}
-        <div class="kv-row mt-8"><span class="kv-label">名单基准 OVR</span><span class="kv-val tabular">${Number(n.baseOvr ?? n.strength ?? 68).toFixed(1)}</span></div>
-        <div class="kv-row"><span class="kv-label">国家队强度</span><span class="kv-val tabular">${n.strength}</span></div>
+        <div class="kv-row mt-8"><span class="kv-label">23人名单均评</span><span class="kv-val tabular">${sqLive.avgOvr.toFixed(1)}${sqLive.investBonus > 0 ? ` <span class="small muted">(青训+${sqLive.investBonus})</span>` : ''}</span></div>
+        <div class="kv-row"><span class="kv-label">主力11人均评</span><span class="kv-val tabular">${sqLive.starterAvgOvr.toFixed(1)}</span></div>
+        <div class="kv-row"><span class="kv-label">国家队综合强度</span><span class="kv-val tabular">${sqLive.derivedStrength} <span class="small muted">(主力65%+厚度35%)</span></span></div>
         <div class="kv-row"><span class="kv-label">个人累计投入</span><span class="kv-val gold tabular">${formatMoney(n.investmentTotal)}</span></div>
       </div>
 
@@ -1852,7 +1854,7 @@ export function renderNationalTab(state) {
   }
 
   if (sub === 'squad') {
-    const sq = getNationalTeamSquad(state);
+    const sq = sqLive;
     const lineMeta = [
       ['GK', '🧤 门将', 'GK'],
       ['DEF', '🛡️ 后卫', 'DEF'],
@@ -1864,25 +1866,25 @@ export function renderNationalTab(state) {
       <div class="card">
         <div class="card-head">
           <span class="badge-navy">${renderFlagSvg(n.name, 18)} ${esc(n.name)} · 23人国家队大名单</span>
-          <span class="pill pill-gold tabular">均评 ${sq.avgOvr}</span>
+          <span class="pill pill-gold tabular">综合强度 ${sq.derivedStrength}</span>
         </div>
-        <div class="small muted mb-6">根据世界球员库实时遴选的【${esc(n.name)}】最强 23 人阵容（你在自己位置组内）。可直接结交真实国脚为好友，或喝咖啡/送礼提升默契！</div>
+        <div class="small muted mb-6">实力与本名单实时同源（<strong>综合强度 = 主力11人×65% + 23人厚度×35%</strong>）${sq.investBonus > 0 ? ` · 青训/荣誉已为全队提升 <strong>+${sq.investBonus}</strong>` : ''}。可直接结交真实国脚为好友，或喝咖啡/送礼提升默契！</div>
         <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center">
           <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
-            <div class="tabular" style="font-weight:900;font-size:15px">${sq.players.length}</div>
-            <div class="small muted">名单</div>
+            <div class="tabular" style="font-weight:900;font-size:15px">${sq.avgOvr.toFixed(1)}</div>
+            <div class="small muted">23人均评</div>
+          </div>
+          <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
+            <div class="tabular" style="font-weight:900;font-size:15px">${sq.starterAvgOvr.toFixed(1)}</div>
+            <div class="small muted">主力11人</div>
           </div>
           <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
             <div class="tabular" style="font-weight:900;font-size:15px">${sq.abroadCount}</div>
             <div class="small muted">留洋</div>
           </div>
           <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
-            <div class="tabular" style="font-weight:900;font-size:15px">${sq.friendCount}</div>
-            <div class="small muted">好友</div>
-          </div>
-          <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
-            <div class="tabular" style="font-weight:900;font-size:15px">${sq.clubMateCount}</div>
-            <div class="small muted">同队</div>
+            <div class="tabular" style="font-weight:900;font-size:15px">${sq.friendCount}/${sq.clubMateCount}</div>
+            <div class="small muted">好友/同队</div>
           </div>
         </div>
       </div>
@@ -1900,7 +1902,7 @@ export function renderNationalTab(state) {
                   <div style="font-size:12px;min-width:0;flex:1 1 160px">
                     <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
                       <strong>${esc(tm.name)}</strong>
-                      <span class="pill ${tm.isMe ? 'pill-gold' : 'pill-soft'} tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}</span>
+                      <span class="pill ${tm.isMe ? 'pill-gold' : 'pill-soft'} tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}${tm.boost > 0 ? `(+${tm.boost})` : ''}</span>
                       ${tm.isMe ? '<span class="pill pill-gold" style="font-size:10px">★ 我</span>' : ''}
                       ${tm.isClubMate ? '<span class="pill pill-diamond" style="font-size:10px">🔗 俱乐部队友</span>' : ''}
                       ${tm.isFriend ? `<span class="pill ${tm.affinity >= 75 ? 'pill-green' : 'pill-gold'} tabular" style="font-size:10px">🤝 ${tm.affinity}</span>` : ''}
