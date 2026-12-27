@@ -31,7 +31,7 @@ import {
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
   ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad, syncNationalTeamMetrics,
-  getLiveWorldPlayer, syncOwnedHomeClubRoster,
+  getLiveWorldPlayer, syncOwnedHomeClubRoster, syncOwnedHomeClubRecords,
   ensureChildTalentMeta,
   getPregnancyInfo,
   getInvestmentSnapshot,
@@ -2216,7 +2216,11 @@ export function renderMyClubTab(state) {
       <div class="card">
         <div class="card-head"><span class="badge-navy">${ownedClubs.length && emp.showFoundNewClub ? '➕ 拓展集团：再买/再建一家俱乐部' : '🏟️ 我的私人足球俱乐部'}</span><span class="pill pill-diamond tabular">${oc ? esc(getOwnedClubLeagueLabel(oc)) : '待创立/收购'}</span></div>
         ${oc ? (() => {
-          if (isPlayingForOwnedClub(state, oc)) syncOwnedHomeClubRoster(state, oc);
+          const isHomeOwned = isPlayingForOwnedClub(state, oc);
+          if (isHomeOwned) {
+            syncOwnedHomeClubRoster(state, oc);
+            syncOwnedHomeClubRecords(state, oc);
+          }
           const teamOvr = calcOwnedClubTeamOvr(oc);
           const rosterNames = new Set((oc.roster || []).map((r) => r.name));
           const inUcl = isOwnedClubInContinental(oc);
@@ -2491,7 +2495,7 @@ export function renderMyClubTab(state) {
                 const active = pk === oc.leaguePool;
                 return active ? `<strong style="color:var(--orange)">[${esc(m?.short || pk)}]</strong>` : esc(m?.short || pk);
               }).join(' → ')} <span style="color:var(--purple)">（顶级达标可兼战 🌍${esc(ocContName)} · 并行杯赛，非升级；赛季末结算升降级）</span></div>
-              <div class="small muted">本季战绩：<strong>${oc.wins || 0}胜 ${oc.draws || 0}平 ${oc.losses || 0}负 · ${oc.pts || 0}分</strong>${inUcl ? ` · <strong style="color:var(--purple)">已获${esc(ocContName)}资格，与国内顶级联赛同步双线作战，同洲强强相遇可触发「老板德比」！</strong>` : `（赛季末排名前3升入上级联赛；达顶级联赛并提升阵容可同步兼战${esc(ocContName)}！）`}</div>
+              <div class="small muted">本季战绩：<strong>${oc.wins || 0}胜 ${oc.draws || 0}平 ${oc.losses || 0}负 · ${oc.pts || 0}分</strong>${isHomeOwned ? ` · <span class="pill pill-green" style="font-size:10px;padding:0 5px">🔗 与当前效力战绩同步</span>` : ''}${inUcl ? ` · <strong style="color:var(--purple)">已获${esc(ocContName)}资格，与国内顶级联赛同步双线作战，同洲强强相遇可触发「老板德比」！</strong>` : isHomeOwned ? '' : `（赛季末排名前3升入上级联赛；达顶级联赛并提升阵容可同步兼战${esc(ocContName)}！）`}</div>
               ${(oc.recentMatches || []).length ? `
                 <div class="small mt-6" style="line-height:1.55">
                   ${oc.recentMatches.slice(0, 5).map((m) => `<div><span class="pill ${m.tag === '胜' ? 'pill-green' : m.tag === '平' ? 'pill-soft' : 'pill-red'}" style="font-size:10px;padding:0 5px">${esc(m.comp)}·${m.tag}</span> ${esc(m.score)} vs ${esc(m.opp)}${m.scorer ? ` <span class="muted">(${esc(m.scorer)}破门)</span>` : ''}</div>`).join('')}
@@ -2499,12 +2503,12 @@ export function renderMyClubTab(state) {
               ` : `<div class="small muted mt-6">推进日常赛程时，你的俱乐部每周会自动踢一轮联赛/欧冠并刷新战报。</div>`}
               ${oc.lastSummary ? `<div class="small muted mt-6">上季回顾：${esc(oc.lastSummary)}</div>` : ''}
               <details class="mt-6">
-                <summary class="small" style="cursor:pointer;font-weight:800;color:var(--navy)">📊 展开查看完整 20 队积分榜</summary>
+                <summary class="small" style="cursor:pointer;font-weight:800;color:var(--navy)">📊 展开查看完整 ${isHomeOwned && state.standings?.length ? state.standings.length : 20} 队积分榜</summary>
                 <div class="table-wrap mt-6">
                   <table class="mini-table">
                     <thead><tr><th>#</th><th>球队</th><th>赛</th><th>胜/平/负</th><th>分</th></tr></thead>
                     <tbody>
-                      ${buildOwnedClubLeagueTable(oc).map((t, idx) => `
+                      ${buildOwnedClubLeagueTable(oc, state).map((t, idx) => `
                         <tr class="${t.isMe ? 'me' : ''}"><td>${idx + 1}</td><td>${esc(t.name)}</td><td>${t.played}</td><td>${t.w}/${t.d}/${t.l}</td><td><strong>${t.pts}</strong></td></tr>
                       `).join('')}
                     </tbody>

@@ -1671,6 +1671,47 @@ export function syncOwnedHomeClubRoster(state, oc) {
   return synced;
 }
 
+// 同步玩家所效力母队的真实联赛积分榜与近期比赛战绩到对应私人俱乐部（彻底杜绝「两套假战绩」）
+export function syncOwnedHomeClubRecords(state, oc) {
+  if (!state || !oc || !isPlayingForOwnedClub(state, oc)) return false;
+  if (Array.isArray(state.standings) && state.standings.length >= 2) {
+    const sorted = [...state.standings].sort((a, b) => (b.pts || 0) - (a.pts || 0) || ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) || (b.gf || 0) - (a.gf || 0));
+    const idx = sorted.findIndex((r) => r.isMe);
+    const meRow = idx >= 0 ? sorted[idx] : null;
+    if (meRow) {
+      oc.played = Number(meRow.p) || 0;
+      oc.wins = Number(meRow.w) || 0;
+      oc.draws = Number(meRow.d) || 0;
+      oc.losses = Number(meRow.l) || 0;
+      oc.pts = Number(meRow.pts) || 0;
+      oc.estRank = idx + 1;
+    }
+  }
+  const doneFixtures = (state.fixtures || [])
+    .filter((f) => f && f.played && f.result && !f.isNationalMatch && !f.isYouthNatMatch && !f.isOlympicMatch && !f.isAsianGamesMatch)
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  if (doneFixtures.length) {
+    oc.recentMatches = doneFixtures.slice(0, 6).map((f) => {
+      const res = f.result || {};
+      const gf = Number(res.myGoals) || 0;
+      const ga = Number(res.oppGoals) || 0;
+      const tag = res.isWon || gf > ga ? '胜' : (res.isDraw || gf === ga ? '平' : '负');
+      const pg = Number(res.pGoals) || 0;
+      return {
+        date: f.date || state.date,
+        comp: f.type || '联赛',
+        opp: f.oppName || '对手',
+        score: `${gf}-${ga}`,
+        tag,
+        scorer: pg > 0 ? `${state.player?.name || '你'}${pg > 1 ? `×${pg}` : ''}` : '',
+      };
+    });
+  } else {
+    oc.recentMatches = [];
+  }
+  return true;
+}
+
 // 获取当前国家队 23 人大名单（真实/数据库同国籍国脚 + 玩家本人）
 export function getNationalTeamSquad(state) {
   ensureFriendMeta(state);
@@ -7154,8 +7195,23 @@ export function signOwnedClubSponsor(state, sponsorId) {
   return { ok: true, cfg, upfront };
 }
 
-export function buildOwnedClubLeagueTable(oc) {
+export function buildOwnedClubLeagueTable(oc, state = null) {
   if (!oc) return [];
+  // 若该私队就是玩家当前正在效力的俱乐部，直接返回真实联赛积分榜，绝不另编假榜！
+  if (state && isPlayingForOwnedClub(state, oc) && Array.isArray(state.standings) && state.standings.length >= 2) {
+    const sorted = [...state.standings].sort((a, b) => (b.pts || 0) - (a.pts || 0) || ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) || (b.gf || 0) - (a.gf || 0));
+    const realRank = sorted.findIndex((r) => r.isMe) + 1;
+    if (realRank > 0) oc.estRank = realRank;
+    return sorted.map((r) => ({
+      name: r.name || (r.isMe ? oc.name : '对手'),
+      played: Number(r.p) || 0,
+      w: Number(r.w) || 0,
+      d: Number(r.d) || 0,
+      l: Number(r.l) || 0,
+      pts: Number(r.pts) || 0,
+      isMe: Boolean(r.isMe),
+    }));
+  }
   const pool = getOwnedClubDomesticPool(oc);
   const exclude = new Set([oc.name, oc.originClubName].filter(Boolean));
   const peers = pool.filter((o) => !exclude.has(o.name)).slice(0, 19);
@@ -8130,6 +8186,7 @@ function normalizeOwnedClub(state, oc, idx = 0) {
     });
     if (isPlayingForOwnedClub(state, oc)) {
       syncOwnedHomeClubRoster(state, oc);
+      syncOwnedHomeClubRecords(state, oc);
     }
   }
   return oc;
@@ -8246,6 +8303,8 @@ export function acquireCurrentPlayingClub(state) {
   if (newOc.roster.length < 13) {
     newOc.roster.push(...generateOwnedClubLocalRoster(newOc, 13 - newOc.roster.length));
   }
+  // 若买下的是当前正在效力的俱乐部，立刻同步真实积分榜与已完成赛程，绝不出现 0 场或假战绩
+  syncOwnedHomeClubRecords(state, newOc);
   emp.ownedClubs.push(newOc);
   emp.activeOwnedClubIdx = emp.ownedClubs.length - 1;
   emp.ownedClub = newOc;
@@ -8846,8 +8905,14 @@ export function buyBackOwnedClubShare(state, pct = 10, partnerId = null) {
 
 // 模拟自营俱乐部实时推进一轮真实所在国家联赛/洲际杯赛（同国同级对手，绝不再错配皇马巴萨！）
 function tickOwnedClubMatchday(state, oc) {
+  if (!oc) return;
+  // 若玩家本人就在这家俱乐部踢球，直接镜像真实联赛积分榜与战绩，严禁独立掷骰子另造假战绩！
+  if (isPlayingForOwnedClub(state, oc)) {
+    syncOwnedHomeClubRecords(state, oc);
+    return;
+  }
   const maxRounds = getOwnedClubRoundsCount(oc);
-  if (!oc || oc.played >= maxRounds) return;
+  if (oc.played >= maxRounds) return;
   const teamOvr = calcOwnedClubTeamOvr(oc);
   const meta = LEAGUE_META_MAP[oc.leaguePool] || null;
   const cp = getCountryPyramid(oc.country || '西班牙');
@@ -9461,8 +9526,10 @@ export function finalizeSeason(state) {
     ensureEmpireState(state);
     allOwnedClubs.forEach((ownedClub) => {
       if (ownedClub.autoTransfers) runOwnedClubAiTransfers(state, ownedClub, '夏窗');
-      // 若为玩家当前效力的母队，先同步一线队/替补最新真实能力与年龄，防止重复涨岁或两张皮！
-      const homeSyncedNames = isPlayingForOwnedClub(state, ownedClub) ? syncOwnedHomeClubRoster(state, ownedClub) : new Set();
+      // 若为玩家当前效力的母队，先同步一线队/替补最新真实能力、年龄与本季真实战绩，防止重复涨岁或假战绩！
+      const playingHomeNow = isPlayingForOwnedClub(state, ownedClub);
+      const homeSyncedNames = playingHomeNow ? syncOwnedHomeClubRoster(state, ownedClub) : new Set();
+      if (playingHomeNow) syncOwnedHomeClubRecords(state, ownedClub);
       // 私人俱乐部球员跨赛季成长/衰老（低买妖人 → 暴涨翻倍卖！）
       let grownCount = 0;
       ownedClub.roster.forEach((rp) => {
@@ -9492,10 +9559,12 @@ export function finalizeSeason(state) {
       const contName = getOwnedClubContinentalName(ownedClub);
       const leagueTarget = ocMeta?.baseStr || [63, 71, 78, 84][ownedClub.leagueIdx || 0];
       const totalTeams = Math.min(20, getOwnedClubDomesticPool(ownedClub).length);
-      const wins = ownedClub.played >= 10
+      const wins = (playingHomeNow || ownedClub.played >= 10)
         ? ownedClub.wins
         : clamp(Math.round(15 + (teamOvr - leagueTarget) * 1.3 + (Math.random() - 0.5) * 6), 6, 32);
-      const isChamp = ownedClub.estRank === 1 || wins >= 25 || (ocMeta?.tierRank === 1 && teamOvr >= leagueTarget + 6 && Math.random() < 0.45);
+      const isChamp = playingHomeNow
+        ? (ownedClub.played >= 10 && ownedClub.estRank === 1)
+        : (ownedClub.estRank === 1 || wins >= 25 || (ocMeta?.tierRank === 1 && teamOvr >= leagueTarget + 6 && Math.random() < 0.45));
       const trophyPrize = isChamp ? [4000000, 12000000, 35000000, 85000000][ownedClub.leagueIdx || 0] : 0;
       const sFee = (ownedClub.sponsors || []).reduce((s, sp) => s + (sp.annual || 0), 0);
       if (sFee > 0) ownedClub.clubBudget = (ownedClub.clubBudget || 0) + sFee;
