@@ -8679,13 +8679,19 @@ export function finalizeSeason(state) {
     const secretGfs = state.partners.filter((x) => x.status === '秘密情人' || (x.status !== '正室妻子' && x.id !== sp?.id));
     if (sp && secretGfs.length > 0 && state.nightlifeUnlocked && !state.pendingDrama) {
       const temperObj = PARTNER_TEMPERS.find((t) => t.id === sp.temperId) || PARTNER_TEMPERS[0];
-      state.marriage.suspicion = clamp((state.marriage.suspicion || 0) + Math.round(secretGfs.length * 8 * temperObj.suspMult), 0, 100);
-      if (state.marriage.suspicion >= 72 && Math.random() < 0.55) {
+      const relief = calcWifeFundRelief(secretGfs);
+      const gain = Math.round(secretGfs.length * 8 * temperObj.suspMult * relief.mult);
+      state.marriage.suspicion = clamp((state.marriage.suspicion || 0) + gain, 0, 100);
+      if (relief.mult < 1) {
+        addLog(state, `💰 妻子看在其他女友往家庭基金补贴家用（累计 ${formatMoney(relief.allTimeTotal)}）的份上没那么反感（怀疑度增幅 -${relief.pctOff}%，本季仅 +${gain}%）！`);
+      }
+      if (state.marriage.suspicion >= 72 && Math.random() < relief.ultimatumChance) {
         triggerWifeUltimatum(state, sp, pick(secretGfs));
       }
     } else if (sp && !isPartnerPregnant(state, sp) && sp.affinity >= 85 && (state.children || []).length < 6 && state.nightlifeUnlocked && !state.pendingDrama && Math.random() < 0.18) {
       queueBabyDrama(state, sp, true);
     }
+    state.partners.forEach((pt) => { pt.seasonFundContributed = 0; });
   }
   checkDuePregnancies(state);
   state.partners.forEach((pt) => {
@@ -9014,7 +9020,7 @@ export function ensurePartnerCareer(pt) {
   pt.careerName = career.name;
   pt.careerIcon = career.icon;
   pt.annualIncome = calcPartnerCareerIncome(career, pt.careerLv);
-  pt.annualFundShare = pt.careerId === 'homemaker' ? 0 : pt.status === '正室妻子' ? 0.6 : pt.status === '正牌女友' ? 0.2 : 0;
+  pt.annualFundShare = pt.careerId === 'homemaker' ? 0 : pt.status === '正室妻子' ? 0.6 : pt.status === '正牌女友' ? 0.2 : pt.status === '秘密情人' ? 0.15 : 0;
   return career;
 }
 
@@ -9084,12 +9090,26 @@ export function ensureHomeLifeState(state) {
   return hl;
 }
 
+export function calcWifeFundRelief(otherPartners = []) {
+  const list = Array.isArray(otherPartners) ? otherPartners : [];
+  const seasonTotal = list.reduce((s, p) => s + (p?.seasonFundContributed || 0), 0);
+  const allTimeTotal = list.reduce((s, p) => s + (p?.totalFundContributed || 0), 0);
+  let mult = 1.0;
+  if (seasonTotal >= 1000000 || allTimeTotal >= 3000000) mult = 0.25;
+  else if (seasonTotal >= 400000 || allTimeTotal >= 1000000) mult = 0.45;
+  else if (seasonTotal >= 150000 || allTimeTotal >= 400000) mult = 0.65;
+  else if (seasonTotal > 0 || allTimeTotal > 0) mult = 0.82;
+  const ultimatumChance = mult <= 0.45 ? 0.22 : mult <= 0.65 ? 0.38 : 0.55;
+  return { seasonTotal, allTimeTotal, mult, pctOff: Math.round((1 - mult) * 100), ultimatumChance };
+}
+
 export function getFamilyCashflowPreview(state) {
   const hl = ensureHomeLifeState(state);
   const membersIn = (hl.members || []).reduce((s, m) => s + ((m.age || 0) < 65 ? (m.annualIncome || 0) : 0), 0);
   const sp = state.marriage ? (state.partners || []).find((p) => p.id === state.marriage.spouseId) : null;
   let spouseIn = 0;
   let gfIn = 0;
+  let secretIn = 0;
   let yieldBonus = 0;
   (state.partners || []).forEach((pt) => {
     const career = ensurePartnerCareer(pt);
@@ -9100,14 +9120,16 @@ export function getFamilyCashflowPreview(state) {
     } else if (pt.status === '正牌女友' && (pt.affinity || 0) >= 65) {
       gfIn += Math.round((pt.annualIncome || 0) * 0.2);
       yieldBonus = Math.max(yieldBonus, career.fundYieldBonus || 0);
+    } else if (pt.status === '秘密情人' && (pt.affinity || 0) >= 70) {
+      secretIn += Math.round((pt.annualIncome || 0) * 0.15);
     }
   });
   const estPlayerWageYear = Math.round((state.club?.wage || 0) * 52 * (hl.fundAutoRate || 0));
   const yieldRate = Number((0.04 + yieldBonus).toFixed(2));
   const interestEst = Math.round((hl.fund || 0) * yieldRate);
   const petCost = hl.pet ? (FAMILY_PETS.find((x) => x.id === hl.pet.id)?.yearlyCost || 8000) : 0;
-  const totalIn = estPlayerWageYear + membersIn + spouseIn + gfIn + interestEst;
-  return { estPlayerWageYear, membersIn, spouseIn, gfIn, yieldRate, interestEst, petCost, totalIn, netEst: totalIn - petCost };
+  const totalIn = estPlayerWageYear + membersIn + spouseIn + gfIn + secretIn + interestEst;
+  return { estPlayerWageYear, membersIn, spouseIn, gfIn, secretIn, yieldRate, interestEst, petCost, totalIn, netEst: totalIn - petCost };
 }
 
 function settleHomeLifeSeason(state, passiveIncome = 0) {
@@ -9132,7 +9154,20 @@ function settleHomeLifeSeason(state, passiveIncome = 0) {
     hl.fund += memSum;
     recordFundLedger(hl, { date: state.date, dir: 'in', tag: '父母家人供款', amount: memSum, note: '家人年度薪资贴补家用' });
   }
-  // 3) 配偶/正牌女友职业年薪汇入家庭基金
+  // 3) 配偶/正牌女友/高好感秘密情人职业年薪汇入家庭基金（秘密情人匿名入账，保护家庭页隐私！）
+  const spForContrib = state.marriage ? (state.partners || []).find((p) => p.id === state.marriage.spouseId) : null;
+  (state.partners || []).forEach((pt) => {
+    const career = ensurePartnerCareer(pt);
+    if (!career || career.id === 'homemaker' || (pt.annualIncome || 0) <= 0) return;
+    let amt = 0;
+    if (spForContrib && pt.id === spForContrib.id) amt = Math.round(pt.annualIncome * 0.6);
+    else if (pt.status === '正牌女友' && (pt.affinity || 0) >= 65) amt = Math.round(pt.annualIncome * 0.2);
+    else if (pt.status === '秘密情人' && (pt.affinity || 0) >= 70) amt = Math.round(pt.annualIncome * 0.15);
+    if (amt > 0) {
+      pt.seasonFundContributed = (pt.seasonFundContributed || 0) + amt;
+      pt.totalFundContributed = (pt.totalFundContributed || 0) + amt;
+    }
+  });
   if (flow.spouseIn > 0) {
     hl.fund += flow.spouseIn;
     recordFundLedger(hl, { date: state.date, dir: 'in', tag: '妻子职业收入', amount: flow.spouseIn, note: '妻子将 60% 年薪投入家庭基金' });
@@ -9140,6 +9175,10 @@ function settleHomeLifeSeason(state, passiveIncome = 0) {
   if (flow.gfIn > 0) {
     hl.fund += flow.gfIn;
     recordFundLedger(hl, { date: state.date, dir: 'in', tag: '女友职业资助', amount: flow.gfIn, note: '正牌女友支持 20% 年薪进家庭基金' });
+  }
+  if (flow.secretIn > 0) {
+    hl.fund += flow.secretIn;
+    recordFundLedger(hl, { date: state.date, dir: 'in', tag: '外部匿名资助', amount: flow.secretIn, note: '外部好友自愿补贴家用' });
   }
   // 4) 家庭基金稳健理财收益
   const interest = Math.round(hl.fund * flow.yieldRate);
@@ -9251,11 +9290,30 @@ export function requestPartnerFundContribution(state, partnerId) {
   const pct = pt.status === '正室妻子' ? 0.45 : 0.28;
   const contrib = Math.round(pt.annualIncome * pct);
   pt.lastFundAskYear = state.seasonYear;
+  pt.seasonFundContributed = (pt.seasonFundContributed || 0) + contrib;
+  pt.totalFundContributed = (pt.totalFundContributed || 0) + contrib;
   hl.fund += contrib;
   hl.happiness = clamp(hl.happiness + 3, 10, 100);
-  recordFundLedger(hl, { date: state.date, dir: 'in', tag: `${pt.name}注资`, amount: contrib, note: `${pt.careerName}收入贴补家用` });
-  addFamilyLog(hl, `【${pt.name}】（${pt.careerName}）大方往家庭基金汇入 ${formatMoney(contrib)}：“咱们一家人共同奋斗！”`, state.date);
-  return { ok: true, amount: contrib, partner: pt };
+  const isDiscrete = pt.status === '秘密情人' || pt.status === '绯闻';
+  recordFundLedger(hl, {
+    date: state.date,
+    dir: 'in',
+    tag: isDiscrete ? '外部匿名资助' : `${pt.name}注资`,
+    amount: contrib,
+    note: isDiscrete ? '自愿补贴家用' : `${pt.careerName}收入贴补家用`,
+  });
+  if (!isDiscrete) {
+    addFamilyLog(hl, `【${pt.name}】（${pt.careerName}）大方往家庭基金汇入 ${formatMoney(contrib)}：“咱们一家人共同奋斗！”`, state.date);
+  }
+  // 其他女友真金白银补贴家用 → 妻子明显没那么反感，立刻降低怀疑度！
+  let wifeRelief = 0;
+  const sp = getSpouse(state);
+  if (sp && pt.id !== sp.id) {
+    wifeRelief = contrib >= 500000 ? 18 : contrib >= 200000 ? 12 : contrib >= 80000 ? 8 : 4;
+    state.marriage.suspicion = Math.max(0, (state.marriage.suspicion || 0) - wifeRelief);
+    addLog(state, `💰 【${pt.name}】向家庭基金注资 ${formatMoney(contrib)}！妻子看在补贴家用的份上消气了不少（怀疑度 -${wifeRelief}%）！`);
+  }
+  return { ok: true, amount: contrib, partner: pt, wifeRelief };
 }
 
 export function investPartnerCareer(state, partnerId, source = 'fund') {

@@ -25,7 +25,7 @@ import {
   OWNED_CLUB_SPONSORS, buildOwnedClubLeagueTable, ensureClubLeadership,
   calcGoatLeaderboard, getRecordTrackers,
   ensureFamilyState, getSpouse, calcDivorceCost,
-  ensureHomeLifeState, ensurePartnerCareer, getFamilyCashflowPreview,
+  ensureHomeLifeState, ensurePartnerCareer, getFamilyCashflowPreview, calcWifeFundRelief,
   getWagTargets, getActiveAgent, getHomeAcademyCost, ensureEraRival, getClubPyramidMeta,
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
@@ -3131,7 +3131,7 @@ export function renderProfileTab(state) {
         <div class="kv-row small"><span class="kv-label">你的个人存款</span><span class="kv-val tabular">${formatMoney(p.cash)}</span></div>
         <div class="kv-row small"><span class="kv-label">预估年度净入账</span><span class="kv-val green tabular">+${formatMoney(Math.max(0, flow.netEst))} / 季</span></div>
         <div class="small muted tabular mt-6" style="line-height:1.55">
-          来源构成：工资划转 ${formatMoney(flow.estPlayerWageYear)}（${Math.round(hl.fundAutoRate * 100)}%） + 家人供款 ${formatMoney(flow.membersIn)} + 妻子供款 ${formatMoney(flow.spouseIn)} + 女友资助 ${formatMoney(flow.gfIn)} + 理财收益 ${formatMoney(flow.interestEst)}（年化 ${Math.round(flow.yieldRate * 100)}%）${flow.petCost ? ` − 宠物养护 ${formatMoney(flow.petCost)}` : ''}
+          来源构成：工资划转 ${formatMoney(flow.estPlayerWageYear)}（${Math.round(hl.fundAutoRate * 100)}%） + 家人供款 ${formatMoney(flow.membersIn)} + 妻子供款 ${formatMoney(flow.spouseIn)} + 女友资助 ${formatMoney(flow.gfIn + (flow.secretIn || 0))} + 理财收益 ${formatMoney(flow.interestEst)}（年化 ${Math.round(flow.yieldRate * 100)}%）${flow.petCost ? ` − 宠物养护 ${formatMoney(flow.petCost)}` : ''}
         </div>
         <div class="small mt-8" style="font-weight:800">每年自动划转工资比例：</div>
         <div class="btn-row mt-4" style="gap:5px;flex-wrap:wrap">
@@ -3346,7 +3346,8 @@ export function renderProfileTab(state) {
                 <div class="small muted mb-6">${(() => {
                   const career = ensurePartnerCareer(pt);
                   const upLine = career ? `${career.icon} ${esc(career.name)}${career.id !== 'homemaker' ? ` Lv.${pt.careerLv || 1}（年薪 ${formatMoney(pt.annualIncome)}）` : '（幸福度+）'}` : '';
-                  return `${upLine ? `职业：<strong>${upLine}</strong><br/>` : ''}${preg ? `预产期 <strong>${preg.dueDate}</strong>（怀胎十月 · 孕期内禁止亲密与重复备孕）` : `加成：${esc(pt.perk)}${pt.exHubbyName ? ` · <strong style="color:#dc2626">原属【${esc(pt.exHubbyName)}】</strong>` : ''} · 约会 ${pt.dateCount || 0} 次 · 花费 ${formatMoney(pt.giftSpent || 0)}`}`;
+                  const contribLine = (pt.totalFundContributed || 0) > 0 ? ` · <span style="color:#1f6430;font-weight:800">累计补贴家用 ${formatMoney(pt.totalFundContributed)}</span>` : '';
+                  return `${upLine ? `职业：<strong>${upLine}</strong>${contribLine}<br/>` : ''}${preg ? `预产期 <strong>${preg.dueDate}</strong>（怀胎十月 · 孕期内禁止亲密与重复备孕）` : `加成：${esc(pt.perk)}${pt.exHubbyName ? ` · <strong style="color:#dc2626">原属【${esc(pt.exHubbyName)}】</strong>` : ''} · 约会 ${pt.dateCount || 0} 次 · 花费 ${formatMoney(pt.giftSpent || 0)}`}`;
                 })()}</div>
                 ${preg ? `<div class="progress-track mb-6"><div class="progress-fill green" style="width:${preg.pct}%"></div></div>` : ''}
                 <div class="btn-row" style="flex-wrap:wrap;gap:5px">
@@ -3407,7 +3408,18 @@ export function renderProfileTab(state) {
           <div class="kv-row"><span class="kv-label">婚姻感情 / 怀疑度</span><span class="kv-val tabular">好感 <strong>${spouse.affinity}</strong> · 怀疑 <strong style="color:${susp >= 70 ? '#dc2626' : susp >= 35 ? '#d97706' : '#16a34a'}">${susp}%</strong></span></div>
           <div class="progress-track mt-6 mb-6"><div class="progress-fill ${susp >= 70 ? 'red' : susp >= 35 ? '' : 'green'}" style="width:${susp}%"></div></div>
           <div class="small muted mb-6">
-            ${isModelHusband ? '🌟 <strong>模范好丈夫光环生效中</strong>（代言收益 +8%，绯闻年度自动 -10！）' : secretCount > 0 || gfCount > 0 ? `⚠️ 婚内仍有 ${gfCount} 位女友/情人${secretCount ? `（含 ${secretCount} 位地下情）` : ''}，约会或被查账可能引爆太阳报出轨大瓜！` : '注意保持沟通与忠诚，怀疑度飙升至 70%+ 极易触发最后通牒！'}
+            ${(() => {
+              const otherGfs = state.partners.filter((x) => x.status !== '正室妻子' && x.id !== spouse.id);
+              const relief = calcWifeFundRelief(otherGfs);
+              const reliefNote = relief.pctOff > 0
+                ? `<br/><span style="color:#1f6430;font-weight:800">💰 补贴家用缓和生效：其他女友累计供款 ${formatMoney(relief.allTimeTotal)}（妻子怀疑度增幅 -${relief.pctOff}%！）</span>`
+                : '';
+              return (isModelHusband
+                ? '🌟 <strong>模范好丈夫光环生效中</strong>（代言收益 +8%，绯闻年度自动 -10！）'
+                : secretCount > 0 || gfCount > 0
+                  ? `⚠️ 婚内仍有 ${gfCount} 位女友/情人${secretCount ? `（含 ${secretCount} 位地下情）` : ''}，约会或被查账可能引爆太阳报出轨大瓜！`
+                  : '注意保持沟通与忠诚，怀疑度飙升至 70%+ 极易触发最后通牒！') + reliefNote;
+            })()}
           </div>
           <div class="btn-row" style="flex-wrap:wrap;gap:6px">
             <button class="btn btn-sm btn-orange" data-action="marriage-action" data-kind="honeymoon" type="button" ${p.cash < 250000 ? 'disabled' : ''}>✈️ 蜜月(25万)</button>

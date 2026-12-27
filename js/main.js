@@ -2210,7 +2210,13 @@ function handleAction(action, target) {
   }
   if (action === 'home-ask-partner') {
     const res = requestPartnerFundContribution(state, target.dataset.id);
-    if (res.ok) { SFX.ssr(); toast(`🏦 【${res.partner.name}】向家庭基金注资 +${formatMoney(res.amount)}！`, 'gold'); persist(); render(); }
+    if (res.ok) {
+      SFX.ssr();
+      const reliefTxt = res.wifeRelief ? `（妻子消气了：怀疑度 -${res.wifeRelief}%！）` : '';
+      toast(`🏦 【${res.partner.name}】向家庭基金注资 +${formatMoney(res.amount)}！${reliefTxt}`, 'gold');
+      persist();
+      render();
+    }
     else toast(res.reason, 'bad');
     return;
   }
