@@ -35,7 +35,7 @@ function calcChance(state, session, statKey, bonus = 0) {
   const godBonus = state.godMode ? 55 : 0;
 
   const raw = 44 + (statVal - 50) * 0.92 + moraleMod + staminaMod + analystBonus + bigGameMod + oppMod + tacticMod + footMod + buffMod + bootsMod + relMod + streakMod + inMatchHot + clutchBehindMod + bonus + godBonus;
-  return state.godMode ? 90 : clamp(Math.round(raw), 18, 95);
+  return state.godMode ? 100 : clamp(Math.round(raw), 18, 95);
 }
 
 // 为当前突发事件注入已解锁的匹配主动技能
@@ -634,7 +634,7 @@ export function stepMatchToNextEvent(state, session) {
         text: `⚽ 丢球！${session.fixture.oppShort}趁我方防线空虚推射破门（${session.myGoals}-${session.oppGoals}）。`,
         type: 'opp-goal',
       });
-    } else if (Math.random() < allyChance && (!state.godMode || session.myGoals < 6)) {
+    } else if (Math.random() < allyChance && (!state.godMode || session.myGoals < (session.noMercyMode ? 14 : 9))) {
       session.myGoals += 1;
       session.momentum = clamp(session.momentum + 10, 15, 85);
       session.log.unshift({
@@ -836,8 +836,8 @@ export function resolveGoalGridShot(state, session, zoneId) {
   if (!zone) return null;
   const keeperDive = pick(['left', 'mid', 'right']);
   const guessedRight = keeperDive === zone.side;
-  const realChance = state.godMode ? 96 : clamp(zone.chance + (guessedRight ? -10 : 12), 24, 95);
-  const goalCap = session.noMercyMode ? 8 : 7;
+  const realChance = state.godMode ? 100 : clamp(zone.chance + (guessedRight ? -10 : 12), 24, 95);
+  const goalCap = session.noMercyMode ? 15 : 10;
   const capped = state.godMode && session.myGoals >= goalCap;
   const scored = !capped && randInt(1, 100) <= realChance;
   const diveCn = { left: '左侧', mid: '中路', right: '右侧' }[keeperDive];
@@ -883,7 +883,7 @@ export function resolveShootoutRound(state, session, zoneId) {
     // 门将真实扑点模式：我方队友罚点按球队实力自动结算，玩家亲自预判飞身扑救对手每一脚！
     const st = state.player.stats || {};
     const myTeamStr = session.fixture.isNationalMatch ? state.nat.strength : state.club.strength;
-    const myTeamPenChance = state.godMode ? 96 : clamp(Math.round(76 + (myTeamStr - session.fixture.oppStrength) * 0.45), 62, 88);
+    const myTeamPenChance = state.godMode ? 100 : clamp(Math.round(76 + (myTeamStr - session.fixture.oppStrength) * 0.45), 62, 88);
     myScored = randInt(1, 100) <= myTeamPenChance;
     so.myHistory.push(myScored);
     if (myScored) so.myScore += 1;
@@ -893,7 +893,7 @@ export function resolveShootoutRound(state, session, zoneId) {
     const exactZone = oppShotZone.id === zone.id;
     const gkCore = (st.gkReflexes || 60) * 0.4 + (st.gkDiving || 60) * 0.35 + (st.gkPositioning || 60) * 0.25;
     const saveChance = state.godMode
-      ? 92
+      ? 100
       : clamp(Math.round(14 + (gkCore - 60) * 0.48 + (exactZone ? 46 : sameSide ? 28 : -8)), 6, 86);
     isGkSaved = randInt(1, 100) <= saveChance;
     oppScored = !isGkSaved;
@@ -912,12 +912,12 @@ export function resolveShootoutRound(state, session, zoneId) {
     const fin = state.player.stats?.finishing || 65;
     const keeperDive = pick(['left', 'mid', 'right']);
     const guessed = keeperDive === zone.side;
-    const myChance = state.godMode ? 96 : clamp(Math.round(74 + (fin * 0.4 + comp * 0.6 - 65) * 0.45 - zone.diff * 0.7 + (guessed ? -16 : 12)), 38, 96);
+    const myChance = state.godMode ? 100 : clamp(Math.round(74 + (fin * 0.4 + comp * 0.6 - 65) * 0.45 - zone.diff * 0.7 + (guessed ? -16 : 12)), 38, 96);
     myScored = randInt(1, 100) <= myChance;
     so.myHistory.push(myScored);
     if (myScored) so.myScore += 1;
 
-    oppScored = state.godMode ? (Math.random() < 0.45) : (Math.random() < 0.72);
+    oppScored = state.godMode ? (Math.random() < 0.15) : (Math.random() < 0.72);
     so.oppHistory.push(oppScored);
     if (oppScored) so.oppScore += 1;
 
@@ -970,7 +970,7 @@ export function resolveMatchChoice(state, session, choiceId) {
   let banner = null;
 
   if (choice.kind === 'goal') {
-    const goalCap = session.noMercyMode ? 8 : 7;
+    const goalCap = session.noMercyMode ? 15 : 10;
     const capped = state.godMode && session.myGoals >= goalCap;
     if (success && !capped) {
       session.myGoals += 1;
@@ -1016,7 +1016,7 @@ export function resolveMatchChoice(state, session, choiceId) {
       banner = { kind: 'miss', text: '差之毫厘！被门将化解' };
     }
   } else if (choice.kind === 'all_out') {
-    const goalCap = session.noMercyMode ? 8 : 7;
+    const goalCap = session.noMercyMode ? 15 : 10;
     const capped = state.godMode && session.myGoals >= goalCap;
     if (success && !capped) {
       session.myGoals += 1;
@@ -1049,14 +1049,18 @@ export function resolveMatchChoice(state, session, choiceId) {
     state.player.followers += 12000;
     session.momentum = clamp(session.momentum + 20, 15, 85);
     session.rating = clamp(session.rating + 0.5, 4.5, 10);
-    // 追加一个补时/尾声进攻回合，绝不松油门！
-    if (ev.minute < 84 && session.eventQueue.length < 2) {
-      session.eventQueue.push(Math.min(89, Math.max(ev.minute + 5, 86)));
-      session.eventQueue.sort((a, b) => a - b);
+    // 无论当前处于第几分钟（包括 84' / 补时），点了「不收手」必定追加 2 波压哨猛攻回合！
+    const extra1 = Math.min(93, Math.max(ev.minute + 2, 86));
+    const extra2 = Math.min(95, extra1 + 2);
+    if (!session.eventQueue.some((m) => m > ev.minute)) {
+      session.eventQueue.push(extra1, extra2);
+    } else if (session.eventQueue.length < 2) {
+      session.eventQueue.push(Math.min(95, Math.max(...session.eventQueue) + 2));
     }
-    session.log.unshift({ min: ev.minute, text: `🚜 【战车不松油门】${choice.highlightText} 对面替补席已经开始捂脸了！`, type: 'goal' });
+    session.eventQueue = [...new Set(session.eventQueue)].sort((a, b) => a - b);
+    session.log.unshift({ min: ev.minute, text: `🚜 【战车不松油门】${choice.highlightText} 额外追加猛攻回合，继续往惨案里轰！`, type: 'goal' });
     session.highlights.unshift(`${ev.minute}' 🚜 ${choice.highlightText}`);
-    banner = { kind: 'goal', text: '🚜 不松油门已激活！惨案继续！' };
+    banner = { kind: 'goal', text: '🚜 不松油门已激活！追加猛攻回合！' };
   } else if (choice.kind === 'derby_brawl_allout') {
     if (canFormRivalry(state, session.fixture)) {
       if (!state.rivals) state.rivals = { clubs: {}, nemesis: null };
@@ -1118,7 +1122,7 @@ export function resolveMatchChoice(state, session, choiceId) {
     session.highlights.unshift(`${ev.minute}' 🤣 ${choice.highlightText}`);
     banner = { kind: 'goal', text: '🤣 无敌特权 · 全场笑疯零吃牌！' };
   } else if (choice.kind === 'assist') {
-    const goalCap = session.noMercyMode ? 8 : 7;
+    const goalCap = session.noMercyMode ? 15 : 10;
     const capped = state.godMode && session.myGoals >= goalCap;
     if (success && !capped) {
       session.myGoals += 1;
@@ -1128,6 +1132,10 @@ export function resolveMatchChoice(state, session, choiceId) {
       session.log.unshift({ min: ev.minute, text: `🎯 助攻破门！${choice.highlightText}（${session.myGoals}-${session.oppGoals}）`, type: 'goal' });
       session.highlights.unshift(`${ev.minute}' ${choice.highlightText}`);
       banner = { kind: 'goal', text: '🎯 致命助攻！队友推射破门！' };
+    } else if (capped) {
+      session.rating = clamp(session.rating + 0.15, 4.5, 10);
+      session.log.unshift({ min: ev.minute, text: `妙传撕开空门，队友却把球轻轻推给对面门将留点尊严！（已达封顶 ${goalCap} 球）`, type: 'info' });
+      banner = { kind: 'save', text: '🤝 给对面留点面子！已达封顶' };
     } else {
       session.rating = clamp(session.rating - 0.05, 4.5, 10);
       session.log.unshift({ min: ev.minute, text: `传球思路极佳，可惜被对手中卫伸脚勉强解围。`, type: 'info' });
@@ -1160,11 +1168,18 @@ export function resolveMatchChoice(state, session, choiceId) {
       banner = { kind: 'miss', text: session.red ? '🟥 红牌离场！' : '🟨 吃到黄牌！' };
     }
   } else {
-    // team / safe
-    session.rating = clamp(session.rating + (success ? 0.35 : 0.05), 4.5, 10);
-    session.momentum = clamp(session.momentum + (success ? 5 : 0), 15, 85);
-    session.log.unshift({ min: ev.minute, text: `✓ ${choice.highlightText || '稳健处理球权，保持场上节奏。'}`, type: 'info' });
-    banner = { kind: 'save', text: '稳健处理！节奏掌握在手' };
+    // team / safe（若玩家主动选择「收手倒脚打卡下班」，清空后续突发事件直接稳稳收官！）
+    if (choice.id === 'no_mercy_stop') {
+      session.eventQueue = [];
+      session.rating = clamp(session.rating + 0.2, 4.5, 10);
+      session.log.unshift({ min: ev.minute, text: `🤝 听从主帅指示控球倒脚稳稳消耗时间，比赛再无波澜打卡下班！`, type: 'info' });
+      banner = { kind: 'save', text: '🤝 控球收官！稳收三分准备终场哨' };
+    } else {
+      session.rating = clamp(session.rating + (success ? 0.35 : 0.05), 4.5, 10);
+      session.momentum = clamp(session.momentum + (success ? 5 : 0), 15, 85);
+      session.log.unshift({ min: ev.minute, text: `✓ ${choice.highlightText || '稳健处理球权，保持场上节奏。'}`, type: 'info' });
+      banner = { kind: 'save', text: '稳健处理！节奏掌握在手' };
+    }
   }
 
   // 小概率在激烈对抗/扑救中出现轻伤（结合玻璃人/神躯体质倍率）
@@ -1185,9 +1200,10 @@ export function resolveMatchChoice(state, session, choiceId) {
 
   // ⚡ 技能连招窗口：按位置与触发技能类型严格分流（彻底杜绝门将扑救/出击后弹出「晃懵防线迎球爆射死角」！）
   const isGkPos = state.player.position === 'GK';
-  const comboLimit = state.godMode ? 1 : 2;
-  const comboChance = state.godMode ? 0.45 : session.isRivalMatch ? 0.55 : 0.45;
-  const canComboGoal = !state.godMode || session.myGoals < 6;
+  const comboLimit = state.godMode ? 3 : 2;
+  const comboChance = state.godMode ? 0.72 : session.isRivalMatch ? 0.55 : 0.45;
+  const goalCapNow = session.noMercyMode ? 15 : 10;
+  const canComboGoal = !state.godMode || session.myGoals < goalCapNow;
   const canTriggerCombo = choice.isSkill && success && !choice.isCombo && session.red === 0
     && (session.combosUsed || 0) < comboLimit && Math.random() < comboChance;
 

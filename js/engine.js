@@ -5631,7 +5631,7 @@ export function quickSimulateMatch(state, fixture) {
 
   const result = {
     myGoals, oppGoals, pGoals, pAssists, rating, isMvp,
-    yellow: Math.random() < 0.12 ? 1 : 0,
+    yellow: state.godMode ? 0 : (Math.random() < 0.12 ? 1 : 0),
     red: 0,
     injuryDays: 0,
     highlights: [],

@@ -4433,7 +4433,7 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
                 🚜 战车不收手：${state.noMercyUnlocked ? '开' : '关'}
               </button>
             </div>
-            <div class="small muted mb-6">炸鱼模式开启后，每场 5 次高能机会、硬封顶最多 7 球（免疫红黄牌 + 解锁爆笑踹裁判/对手特权！）；场外生活开启后解锁「简况 → 私生活」。</div>
+            <div class="small muted mb-6">炸鱼模式开启后，每场关键行动必中（100%）、免疫红黄牌与伤病、常规最多 10 球（选「不收手」追加猛攻回合抬升至 15 球！）；场外生活开启后解锁「简况 → 私生活」。注意：秘密开关按存档槽位独立保存。</div>
             <div class="btn-row">
               <button class="btn btn-sm" data-action="cheat-xp" type="button">经验+10万</button>
               <button class="btn btn-sm" data-action="cheat-cash" type="button">存款+100万</button>
