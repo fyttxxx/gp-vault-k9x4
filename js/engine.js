@@ -1324,6 +1324,171 @@ function getSquadLineGroup(pos = 'CM') {
   return 'ATT';
 }
 
+// 确定性哈希（保证同一球员每年年龄/成长/退役年龄 100% 稳定可复现，绝不刷新抖动）
+function stablePlayerHash(str = '') {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function getWorldRetireAge(wp = {}) {
+  const h = stablePlayerHash(`${wp.name || ''}_${wp.nat || ''}`);
+  const isGk = String(wp.pos || '').toUpperCase() === 'GK';
+  if (isGk) return 37 + (h % 4); // 门将 37~40 岁挂靴，绝不再出现 43/45 岁门神！
+  if ((wp.pa || wp.ovr || 70) >= 90) return 37 + (h % 3); // 传奇外场 37~39 岁
+  return 34 + (h % 5); // 普通外场 34~38 岁
+}
+
+// 世界球员跨年确定性成长 / 衰老 / 退役推演（2026 开局保持 100% 真实原值）
+function simulateWorldPlayerAtYear(wp, baseYear = 2026, targetYear = 2026) {
+  const baseAge = Number(wp.age) || 25;
+  const baseOvr = Number(wp.ovr) || 70;
+  const pa = Math.max(baseOvr, Number(wp.pa) || baseOvr);
+  const retireAge = getWorldRetireAge({ ...wp, pa });
+  const elapsed = Math.max(0, Math.round((Number(targetYear) || 2026) - (Number(baseYear) || 2026)));
+  if (elapsed <= 0) {
+    return {
+      age: baseAge,
+      ovr: baseOvr,
+      pa,
+      retireAge,
+      retired: baseAge > retireAge,
+      nearRetire: baseAge >= retireAge - 1 && baseAge <= retireAge,
+    };
+  }
+  const h = stablePlayerHash(`${wp.name || ''}_${wp.pos || ''}`);
+  const isGk = String(wp.pos || '').toUpperCase() === 'GK';
+  let curOvr = baseOvr;
+  for (let y = 1; y <= elapsed; y += 1) {
+    const curAge = baseAge + y;
+    const gap = pa - curOvr;
+    if (curAge <= 21 && gap > 0) {
+      const gain = Math.min(gap, curAge <= 20 ? ((h + y) % 3 === 0 ? 3 : 2) : 2);
+      curOvr += gain;
+    } else if (curAge <= 24 && gap > 0) {
+      curOvr += Math.min(gap, (h + y * 3) % 2 === 0 ? 2 : 1);
+    } else if (curAge <= 27 && gap > 0 && (h + y) % 2 === 0) {
+      curOvr += 1;
+    } else if (!isGk) {
+      if (curAge >= 35) curOvr = Math.max(52, curOvr - ((h + y) % 3 === 0 ? 3 : 2));
+      else if (curAge >= 33) curOvr = Math.max(54, curOvr - ((h + y) % 2 === 0 ? 2 : 1));
+      else if (curAge >= 31 && (h + y) % 2 === 0) curOvr = Math.max(56, curOvr - 1);
+    } else {
+      if (curAge >= 38) curOvr = Math.max(54, curOvr - ((h + y) % 3 === 0 ? 3 : 2));
+      else if (curAge >= 36) curOvr = Math.max(56, curOvr - ((h + y) % 2 === 0 ? 2 : 1));
+      else if (curAge >= 34 && (h + y) % 2 === 0) curOvr = Math.max(58, curOvr - 1);
+    }
+  }
+  const finalAge = baseAge + elapsed;
+  const retired = finalAge > retireAge || (finalAge >= 35 && curOvr <= 57);
+  return {
+    age: finalAge,
+    ovr: curOvr,
+    pa: Math.max(curOvr, pa),
+    retireAge,
+    retired,
+    nearRetire: !retired && finalAge >= retireAge - 1,
+  };
+}
+
+// 随赛季年份确定性涌现新一代本土青训国脚（regen），接班退役老将，无数字后缀！
+const REGEN_NAME_POOLS = {
+  中国: {
+    surnames: ['林', '陈', '张', '王', '李', '周', '吴', '徐', '孙', '杨', '郑', '赵', '黄', '刘', '何', '朱', '马', '罗', '梁', '胡'],
+    given: ['浩然', '宇轩', '子墨', '泽楷', '明昊', '逸尘', '俊熙', '承泽', '若飞', '启明', '景行', '凌云', '铭泽', '博远', '思齐', '嘉豪', '致远', '振宇', '卓然', '星宇'],
+    clubs: ['上海海港', '山东泰山', '上海申花', '北京国安', '浙江FC', '成都蓉城', '青岛西海岸', '河南FC', '天津津门虎'],
+    league: '中超',
+  },
+  日本: {
+    surnames: ['佐藤', '田中', '伊藤', '山本', '中村', '小林', '加藤', '吉田', '山田', '佐佐木', '山口', '松本', '井上', '木村', '林', '清水'],
+    given: ['翔太', '大辉', '悠斗', '陆', '翼', '海斗', '莲', '飒太', '阳翔', '律', '拓海', '健太', '大和', '苍汰', '悠马'],
+    clubs: ['川崎前锋', '横滨水手', '神户胜利船', '广岛三箭', '鹿岛鹿角', '浦和红钻', '大阪钢巴', 'FC东京'],
+    league: 'J1联赛',
+  },
+  韩国: {
+    surnames: ['金', '李', '朴', '崔', '郑', '姜', '赵', '尹', '张', '林', '韩', '吴', '徐', '申'],
+    given: ['民宰', '智勋', '俊昊', '炫宇', '度勋', '世勋', '在贤', '承佑', '泰熙', '宇振', '敏俊', '道贤', '志强'],
+    clubs: ['蔚山HD', '全北现代', 'FC首尔', '浦项铁人', '仁川联', '江原FC'],
+    league: 'K1联赛',
+  },
+};
+const REGEN_CLUB_FALLBACK = {
+  西班牙: { bank: 'ES', clubs: ['巴塞罗那', '皇家马德里', '马德里竞技', '皇家社会', '毕尔巴鄂', '塞维利亚', '瓦伦西亚', '比利亚雷亚尔'], league: '西甲' },
+  英格兰: { bank: 'EN', clubs: ['阿森纳', '曼彻斯特城', '利物浦', '切尔西', '曼联', '热刺', '纽卡斯尔', '阿斯顿维拉', '布莱顿'], league: '英超' },
+  德国: { bank: 'DE', clubs: ['拜仁慕尼黑', '多特蒙德', '勒沃库森', '莱比锡', '斯图加特', '法兰克福', '门兴'], league: '德甲' },
+  法国: { bank: 'FR', clubs: ['巴黎圣日耳曼', '摩纳哥', '里昂', '马赛', '里尔', '雷恩', '尼斯'], league: '法甲' },
+  意大利: { bank: 'IT', clubs: ['国际米兰', 'AC米兰', '尤文图斯', '那不勒斯', '亚特兰大', '罗马', '拉齐奥'], league: '意甲' },
+  葡萄牙: { bank: 'PT', clubs: ['本菲卡', '波尔图', '葡萄牙体育', '布拉加'], league: '葡超' },
+  巴西: { bank: 'PT', clubs: ['弗拉门戈', '帕尔梅拉斯', '圣保罗', '桑托斯', '科林蒂安', '格雷米奥'], league: '巴甲' },
+  阿根廷: { bank: 'ES', clubs: ['河床', '博卡青年', '竞技俱乐部', '圣洛伦索', '拉普拉塔大学生'], league: '阿甲' },
+};
+
+function generateNatRegenPool(natName, targetYear, natCfgBaseOvr = 66, existingNames = new Set()) {
+  const maxYears = Math.min(20, Math.max(0, (Number(targetYear) || 2026) - 2026));
+  if (maxYears <= 0) return [];
+  const regens = [];
+  const used = new Set(existingNames);
+  const posOrder = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+  const asiaPool = REGEN_NAME_POOLS[natName];
+  const euroPool = REGEN_CLUB_FALLBACK[natName] || { bank: 'ES', clubs: [`${natName}顶级俱乐部`], league: `${natName}联赛` };
+  const bk = YOUTH_NAME_BANKS[euroPool.bank] || YOUTH_NAME_BANKS.ES;
+  for (let yr = 2027; yr <= 2026 + maxYears; yr += 1) {
+    // 每年确定性涌现 4 名覆盖四线的新生代国脚（固定轮换位置确保门将/防线/中场/锋线不断档）
+    for (let i = 0; i < 4; i += 1) {
+      const h = stablePlayerHash(`${natName}_regen_${yr}_${i}`);
+      const pos = posOrder[(yr * 3 + i * 3 + (i === 0 ? 0 : 1)) % posOrder.length];
+      let name = '';
+      for (let t = 0; t < 16; t += 1) {
+        if (asiaPool) {
+          const sn = asiaPool.surnames[(h + t * 5) % asiaPool.surnames.length];
+          const gv = asiaPool.given[(h + t * 7 + i * 3) % asiaPool.given.length];
+          name = `${sn}${gv}`;
+        } else {
+          const f = bk.f[(h + t * 3) % bk.f.length];
+          const l = bk.l[(h + t * 5 + i * 2) % bk.l.length];
+          name = `${f}·${l}`;
+        }
+        if (!used.has(name)) break;
+      }
+      if (!name || used.has(name)) continue;
+      used.add(name);
+      const spawnAge = 17 + (h % 4); // 17~20 岁出道
+      const baseOvr = clamp(Math.round(natCfgBaseOvr - 10 + (h % 8)), 52, 75);
+      const pa = clamp(Math.round(natCfgBaseOvr - 3 + (h % 9)), baseOvr + 6, 92);
+      const clubList = asiaPool ? asiaPool.clubs : euroPool.clubs;
+      const raw = {
+        name,
+        pos,
+        age: spawnAge,
+        ovr: baseOvr,
+        pa,
+        nat: natName,
+        club: clubList[h % clubList.length],
+        league: asiaPool ? asiaPool.league : euroPool.league,
+        real: false,
+        isRegen: true,
+        spawnYear: yr,
+      };
+      const sim = simulateWorldPlayerAtYear(raw, yr, targetYear);
+      if (sim.retired) continue;
+      regens.push({
+        ...raw,
+        age: sim.age,
+        ovr: sim.ovr,
+        pa: sim.pa,
+        retireAge: sim.retireAge,
+        retired: false,
+        nearRetire: sim.nearRetire,
+      });
+    }
+  }
+  return regens;
+}
+
 // 实时解析球员当前效力俱乐部/年龄/基础评分（优先：现效力俱乐部 → 名下私人俱乐部 → 世界转会账本 → 老存档转会日志兜底 → 静态球员库）
 export function resolveLiveWorldPlayer(state, wp) {
   if (!wp || !wp.name) return null;
@@ -1408,32 +1573,48 @@ export function resolveLiveWorldPlayer(state, wp) {
         };
       }
     }
-    return {
-      club: move.club,
-      league: move.club === curClubName ? (state?.club?.league || '') : '',
+    const moveYr = Number(move.seasonYear) || Number(String(move.date || '').slice(0, 4)) || (Number(state?.seasonYear) || 2026);
+    const simMove = simulateWorldPlayerAtYear({
+      name,
+      pos: move.pos || wp.pos,
+      nat: wp.nat,
       age: move.age || wp.age || 25,
       ovr: move.ovr || wp.ovr || 70,
       pa: Math.max(move.ovr || wp.ovr || 70, move.pa || wp.pa || 70),
+    }, moveYr, Number(state?.seasonYear) || 2026);
+    return {
+      club: move.club,
+      league: move.club === curClubName ? (state?.club?.league || '') : '',
+      age: simMove.age,
+      ovr: simMove.ovr,
+      pa: simMove.pa,
+      retireAge: simMove.retireAge,
+      retired: simMove.retired,
+      nearRetire: simMove.nearRetire,
       source: 'world_move',
       isOwnedClubMate: ownedNames.has(move.club),
       isClubMate: curClubName === move.club,
     };
   }
-  // 5) 静态球员库保底（岁数随赛季年份同步推进）
-  const elapsedYears = Math.max(0, (Number(state?.seasonYear) || 2026) - 2026);
+  // 5) 静态球员库保底：按赛季年份确定性执行真实成长 / 衰老 / 自动退役（消灭 43 岁颜骏凌 / 45 岁王大雷！）
+  const curYear = Number(state?.seasonYear) || 2026;
+  const simDb = simulateWorldPlayerAtYear(wp, 2026, curYear);
   return {
     club: wp.club || '',
     league: wp.league || '',
-    age: (wp.age || 25) + elapsedYears,
-    ovr: wp.ovr || 70,
-    pa: Math.max(wp.ovr || 70, wp.pa || wp.ovr || 70),
+    age: simDb.age,
+    ovr: simDb.ovr,
+    pa: simDb.pa,
+    retireAge: simDb.retireAge,
+    retired: simDb.retired,
+    nearRetire: simDb.nearRetire,
     source: 'db',
     isOwnedClubMate: false,
     isClubMate: false,
   };
 }
 
-// 返回合并实时俱乐部 / 年龄 / OVR / PA 后的世界球员对象（全站市场、榜单、买人单源一致！）
+// 返回合并实时俱乐部 / 年龄 / OVR / PA / 退役状态后的世界球员对象（全站市场、榜单、买人单源一致！）
 export function getLiveWorldPlayer(state, wp) {
   if (!wp) return null;
   const live = resolveLiveWorldPlayer(state, wp);
@@ -1445,6 +1626,9 @@ export function getLiveWorldPlayer(state, wp) {
     age: live.age || wp.age,
     ovr: live.ovr || wp.ovr,
     pa: Math.max(live.ovr || wp.ovr, live.pa || wp.pa || wp.ovr),
+    retireAge: live.retireAge || getWorldRetireAge(wp),
+    retired: Boolean(live.retired),
+    nearRetire: Boolean(live.nearRetire),
     isOwnedClubMate: Boolean(live.isOwnedClubMate),
     isClubMate: Boolean(live.isClubMate),
     liveSource: live.source,
@@ -1506,11 +1690,30 @@ export function getNationalTeamSquad(state) {
 
   const db = getWorldPlayerDb();
   const dedup = new Map();
+  const curSeasonYear = Number(state?.seasonYear) || 2026;
+  const natCfgRef = NATIONALITIES.find((x) => x.code === state?.nat?.code || x.name === natName);
   const pushCand = (wp) => {
     if (!wp || !wp.name || wp.name === myName) return;
-    const prev = dedup.get(wp.name);
-    if (!prev || (wp.ovr || 0) > (prev.ovr || 0) || ((wp.ovr || 0) === (prev.ovr || 0) && wp.real && !prev.real)) {
-      dedup.set(wp.name, wp);
+    // 先套用实时俱乐部、成长/衰老与退役判定：已挂靴老将自动退出国家队！
+    const live = resolveLiveWorldPlayer(state, wp);
+    if (live?.retired) return;
+    const cand = {
+      ...wp,
+      club: live?.club || wp.club,
+      league: live?.league || wp.league || '',
+      age: live?.age || wp.age,
+      ovr: live?.ovr || wp.ovr,
+      pa: Math.max(live?.ovr || wp.ovr, live?.pa || wp.pa || wp.ovr),
+      retireAge: live?.retireAge || getWorldRetireAge(wp),
+      nearRetire: Boolean(live?.nearRetire),
+      isOwnedClubMate: Boolean(live?.isOwnedClubMate),
+      isClubMate: Boolean(live?.isClubMate),
+      isRegen: false,
+      inDb: true,
+    };
+    const prev = dedup.get(cand.name);
+    if (!prev || (cand.ovr || 0) > (prev.ovr || 0) || ((cand.ovr || 0) === (prev.ovr || 0) && cand.real && !prev.real)) {
+      dedup.set(cand.name, cand);
     }
   };
   db.forEach((wp) => {
@@ -1521,12 +1724,20 @@ export function getNationalTeamSquad(state) {
       if (wp && wp.nat && (wp.nat.includes(natName) || natName.includes(wp.nat))) pushCand(wp);
     });
   }
+  // 随赛季年份自然涌现新一代本土国脚（regen），接班退役老将，保障 2030/2034/2040 阵容常青！
+  const existingNamesForRegen = new Set([myName, ...dedup.keys()]);
+  const regens = generateNatRegenPool(natName, curSeasonYear, Number(natCfgRef?.baseOvr ?? state?.nat?.baseOvr ?? 66), existingNamesForRegen);
+  regens.forEach((rg) => {
+    if (!dedup.has(rg.name)) {
+      dedup.set(rg.name, { ...rg, inDb: false, isClubMate: false, isOwnedClubMate: false });
+    }
+  });
 
   const allCands = [...dedup.values()].sort((a, b) => {
     const ar = a.real ? 1 : 0;
     const br = b.real ? 1 : 0;
-    // 优先征召真实国脚（除非随机新星比真实国脚高 >= 5 分）
-    if (ar !== br && Math.abs((b.ovr || 0) - (a.ovr || 0)) < 5) return br - ar;
+    // 优先征召现役真实国脚（除非新生代/高潜新星高出 >= 4 分）
+    if (ar !== br && Math.abs((b.ovr || 0) - (a.ovr || 0)) < 4) return br - ar;
     return (b.ovr || 0) - (a.ovr || 0) || br - ar;
   });
   const pools = { GK: [], DEF: [], MID: [], ATT: [] };
@@ -1545,7 +1756,7 @@ export function getNationalTeamSquad(state) {
       if (selected.filter((x) => x.line === line).length >= quotas[line]) break;
       if (usedNames.has(wp.name)) continue;
       usedNames.add(wp.name);
-      selected.push({ wp, line, inDb: true });
+      selected.push({ wp, line, inDb: wp.inDb !== false });
     }
   });
   // 若某个位置人数不足，按最高 OVR 补满至 22 名队友
@@ -1553,7 +1764,7 @@ export function getNationalTeamSquad(state) {
     if (selected.length >= 22) break;
     if (usedNames.has(wp.name)) continue;
     usedNames.add(wp.name);
-    selected.push({ wp, line: getSquadLineGroup(wp.pos), inDb: true });
+    selected.push({ wp, line: getSquadLineGroup(wp.pos), inDb: wp.inDb !== false });
   }
   // 极端小国数据库不足 22 人时，用本土风格候补球员平滑补齐
   const baseOvr = Math.round(Number(state?.nat?.baseOvr ?? state?.nat?.strength ?? 66));
@@ -1636,11 +1847,10 @@ export function getNationalTeamSquad(state) {
   const intBoost = Math.round(investBonus);
 
   const formatEntry = (wp, line, inDb) => {
-    const live = inDb ? resolveLiveWorldPlayer(state, wp) : null;
-    const liveClub = live?.club || wp.club || `${natName}联赛俱乐部`;
-    const liveLeague = live?.league || wp.league || '';
-    const liveAge = live?.age || wp.age || 25;
-    const baseOvrVal = live?.ovr || wp.ovr || baseOvr;
+    const liveClub = wp.club || `${natName}联赛俱乐部`;
+    const liveLeague = wp.league || '';
+    const liveAge = wp.age || 25;
+    const baseOvrVal = wp.ovr || baseOvr;
     const ovr = clamp(baseOvrVal + intBoost, 40, 99);
     const aff = friendships[wp.name] || 0;
     const meetCost = Math.round((baseOvrVal >= 88 ? 120000 : baseOvrVal >= 82 ? 60000 : baseOvrVal >= 76 ? 30000 : 12000) / 1000) * 1000;
@@ -1652,15 +1862,18 @@ export function getNationalTeamSquad(state) {
       baseOvr: baseOvrVal,
       ovr,
       boost: ovr - baseOvrVal,
-      pa: Math.max(ovr, live?.pa || wp.pa || baseOvrVal + 2),
+      pa: Math.max(ovr, wp.pa || baseOvrVal + 2),
       club: liveClub,
       league: liveLeague,
       real: Boolean(wp.real),
+      isRegen: Boolean(wp.isRegen),
+      nearRetire: Boolean(wp.nearRetire),
+      retireAge: wp.retireAge || 37,
       inDb,
       isMe: false,
-      isOwnedClubMate: Boolean(live?.isOwnedClubMate),
-      isClubMate: Boolean(inDb && (live?.isClubMate || clubMateNames.has(wp.name))),
-      isAbroad: inDb ? checkAbroad({ club: liveClub, league: liveLeague }) : false,
+      isOwnedClubMate: Boolean(wp.isOwnedClubMate),
+      isClubMate: Boolean(inDb && (wp.isClubMate || clubMateNames.has(wp.name))),
+      isAbroad: (inDb || wp.isRegen) ? checkAbroad({ club: liveClub, league: liveLeague }) : false,
       affinity: aff,
       isFriend: aff >= 65,
       meetCost,
@@ -3607,6 +3820,7 @@ function recordWorldMove(state, { name, fromClub, toClub, pos = 'CM', ovr = 74, 
     tag,
     fee,
     date: state.date,
+    seasonYear: Number(state.seasonYear) || 2026,
   };
 }
 
@@ -8336,6 +8550,7 @@ export function getSuggestedWorldFriends(state, limit = 6) {
 
   return picked.slice(0, limit).map((wp) => {
     const live = resolveLiveWorldPlayer(state, wp);
+    if (live?.retired) return null;
     const ovr = live?.ovr || wp.ovr || 72;
     const meetCost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
     const sameNat = isSameNat(wp);
@@ -8350,7 +8565,7 @@ export function getSuggestedWorldFriends(state, limit = 6) {
       meetCost,
       relationHint: sameNat ? '国家队同袍' : leaguePeer ? '同联赛劲敌' : wp.real ? '全球同行球星' : '跨洲球友',
     };
-  });
+  }).filter(Boolean);
 }
 
 export function meetWorldFriend(state, playerName) {
@@ -8732,6 +8947,7 @@ export function buyOwnedClubPlayer(state, playerName) {
   const rawWp = getWorldPlayerDb().find((x) => x.name === playerName);
   if (!rawWp) return { ok: false, reason: '球员库中未找到该球员' };
   const wp = getLiveWorldPlayer(state, rawWp);
+  if (wp?.retired) return { ok: false, reason: `【${wp.name}】(${wp.age}岁)已挂靴退役，无法再签入！` };
   const price = calcWorldPlayerMarketPrice(wp);
   const pay = spendOwnedClubFunds(state, oc, price);
   if (!pay.ok) {

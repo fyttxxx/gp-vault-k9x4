@@ -1159,7 +1159,9 @@ export function renderClubTab(state) {
     const dbQuery = state.dbQuery || '';
     const myOvr = calcOvr(state.player);
     const myRank = getPlayerWorldRank(myOvr);
-    const list = searchWorldPlayers({ query: dbQuery, filter: dbFilter }, 45).map((wp) => getLiveWorldPlayer(state, wp));
+    const list = searchWorldPlayers({ query: dbQuery, filter: dbFilter }, dbQuery ? 45 : 65)
+      .map((wp) => getLiveWorldPlayer(state, wp))
+      .filter((wp) => wp && !wp.retired);
     if (!dbQuery && (dbFilter === 'top' || dbFilter === 'real')) {
       list.sort((a, b) => (b.ovr || 0) - (a.ovr || 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
     }
@@ -1910,7 +1912,8 @@ export function renderNationalTab(state) {
                       ${tm.isMe ? '<span class="pill pill-gold" style="font-size:10px">★ 我</span>' : ''}
                       ${tm.isClubMate ? '<span class="pill pill-diamond" style="font-size:10px">🔗 俱乐部队友</span>' : tm.isOwnedClubMate ? '<span class="pill pill-gold" style="font-size:10px">🏢 旗下球员</span>' : ''}
                       ${tm.isFriend ? `<span class="pill ${tm.affinity >= 75 ? 'pill-green' : 'pill-gold'} tabular" style="font-size:10px">🤝 ${tm.affinity}</span>` : ''}
-                      ${tm.real ? '<span class="pill pill-soft" style="font-size:10px">真实</span>' : ''}
+                      ${tm.real ? '<span class="pill pill-soft" style="font-size:10px">真实</span>' : tm.isRegen ? '<span class="pill pill-green" style="font-size:10px">新生代</span>' : ''}
+                      ${tm.nearRetire ? '<span class="pill pill-red" style="font-size:10px">将退役</span>' : ''}
                     </div>
                     <div class="small muted mt-2">${tm.age}岁 · ${esc(tm.club)}${tm.isAbroad ? ' · <strong>留洋</strong>' : ''}</div>
                   </div>
@@ -1923,7 +1926,9 @@ export function renderNationalTab(state) {
                         </div>`
                       : tm.inDb
                         ? `<button class="btn btn-sm btn-orange" data-action="meet-world-friend" data-name="${esc(tm.name)}" type="button" ${p.cash < tm.meetCost ? 'disabled' : ''}>结交(${formatMoney(tm.meetCost)})</button>`
-                        : `<span class="pill pill-soft" style="font-size:10px">候补国脚</span>`
+                        : tm.isRegen
+                          ? `<span class="pill pill-green" style="font-size:10px">新生代国脚</span>`
+                          : `<span class="pill pill-soft" style="font-size:10px">候补国脚</span>`
                   }
                 </div>
               `).join('')}
@@ -2222,7 +2227,7 @@ export function renderMyClubTab(state) {
           const mktPlayers = searchWorldPlayers({
             query: oc.marketQuery || '',
             filter: oc.marketFilter || 'wonderkid',
-          }, 12).map((wp) => getLiveWorldPlayer(state, wp));
+          }, 24).map((wp) => getLiveWorldPlayer(state, wp)).filter((wp) => wp && !wp.retired).slice(0, 12);
           const myShare = oc.myShare ?? 100;
           const myEstDiv = Math.round(ocDiv * (myShare / 100));
           const canBuyBack = myShare < 100 && (oc.partners || []).length > 0;
