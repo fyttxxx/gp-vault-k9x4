@@ -1904,7 +1904,7 @@ export function renderNationalTab(state) {
                       <strong>${esc(tm.name)}</strong>
                       <span class="pill ${tm.isMe ? 'pill-gold' : 'pill-soft'} tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}${tm.boost > 0 ? `(+${tm.boost})` : ''}</span>
                       ${tm.isMe ? '<span class="pill pill-gold" style="font-size:10px">★ 我</span>' : ''}
-                      ${tm.isClubMate ? '<span class="pill pill-diamond" style="font-size:10px">🔗 俱乐部队友</span>' : ''}
+                      ${tm.isClubMate ? '<span class="pill pill-diamond" style="font-size:10px">🔗 俱乐部队友</span>' : tm.isOwnedClubMate ? '<span class="pill pill-gold" style="font-size:10px">🏢 旗下球员</span>' : ''}
                       ${tm.isFriend ? `<span class="pill ${tm.affinity >= 75 ? 'pill-green' : 'pill-gold'} tabular" style="font-size:10px">🤝 ${tm.affinity}</span>` : ''}
                       ${tm.real ? '<span class="pill pill-soft" style="font-size:10px">真实</span>' : ''}
                     </div>

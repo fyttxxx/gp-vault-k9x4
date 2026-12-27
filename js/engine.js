@@ -1324,6 +1324,115 @@ function getSquadLineGroup(pos = 'CM') {
   return 'ATT';
 }
 
+// 实时解析球员当前效力俱乐部/年龄/基础评分（优先：现效力俱乐部 → 名下私人俱乐部 → 世界转会账本 → 老存档转会日志兜底 → 静态球员库）
+function resolveLiveWorldPlayer(state, wp) {
+  if (!wp || !wp.name) return null;
+  const name = wp.name;
+  const myName = state?.player?.name || '';
+  // 1) 当前玩家效力的俱乐部（首发/替补）
+  const curClubName = state?.club?.name || '';
+  const inCur = [...(state?.club?.squad || []), ...(state?.club?.bench || [])]
+    .find((tm) => tm && !tm.isMe && tm.name !== myName && ((tm.origName || tm.name) === name));
+  if (inCur && curClubName) {
+    return {
+      club: curClubName,
+      league: state?.club?.league || '',
+      age: inCur.age || wp.age || 25,
+      ovr: inCur.ovr || wp.ovr || 70,
+      pa: Math.max(inCur.ovr || wp.ovr || 70, inCur.pa || wp.pa || 70),
+      source: 'cur_club',
+      isOwnedClubMate: false,
+      isClubMate: true,
+    };
+  }
+  // 2) 玩家名下全部私人俱乐部（ownedClubs[]）
+  const ownedClubs = (state?.empire?.ownedClubs || (state?.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean);
+  for (const oc of ownedClubs) {
+    const rp = (oc.roster || []).find((r) => r && !r.isMe && r.name === name);
+    if (rp) {
+      return {
+        club: oc.name,
+        league: getOwnedClubLeagueLabel(oc),
+        age: rp.age || wp.age || 25,
+        ovr: rp.ovr || wp.ovr || 70,
+        pa: Math.max(rp.ovr || wp.ovr || 70, rp.pa || wp.pa || 70),
+        source: 'owned_club',
+        isOwnedClubMate: true,
+        isClubMate: curClubName === oc.name,
+      };
+    }
+  }
+  // 3) 兼容旧存档：若 transferLog 记录了被 AI/手动卖掉，优先采纳最新的去向
+  const ownedNames = new Set(ownedClubs.map((c) => c.name));
+  let latestLogOut = null;
+  for (const oc of ownedClubs) {
+    for (const rec of (oc.transferLog || [])) {
+      if (rec && rec.dir === 'out' && rec.name === name && rec.otherClub) {
+        if (!latestLogOut || String(rec.date || '') >= String(latestLogOut.date || '')) {
+          latestLogOut = { club: rec.otherClub, date: rec.date || '', ovr: rec.ovr };
+        }
+      }
+    }
+  }
+  const move = state?.worldRosterMoves?.[name];
+  if (latestLogOut && (!move || !move.club || (ownedNames.has(move.club) && String(latestLogOut.date) >= String(move.date || '')))) {
+    return {
+      club: latestLogOut.club,
+      league: '',
+      age: move?.age || wp.age || 25,
+      ovr: latestLogOut.ovr || move?.ovr || wp.ovr || 70,
+      pa: Math.max(wp.pa || wp.ovr || 70, move?.pa || 70),
+      source: 'owned_sold',
+      isOwnedClubMate: false,
+      isClubMate: curClubName === latestLogOut.club,
+    };
+  }
+  // 4) 世界转会实时账本（含玩家买人/卖人/AI转会/背景世界转会）
+  if (move && move.club) {
+    // 旧版 sellOwnedClubPlayer 没写 transferLog/worldRosterMoves，导致账本仍残留已售出的自家俱乐部名
+    if (ownedNames.has(move.club)) {
+      const logSold = (state?.logs || []).some((l) => {
+        const txt = String(l?.text || '');
+        return txt.includes(`出售【${name}】`) || txt.includes(`AI出售】${name}`);
+      });
+      if (logSold) {
+        return {
+          club: '已转出（外部俱乐部）',
+          league: '',
+          age: move.age || wp.age || 25,
+          ovr: move.ovr || wp.ovr || 70,
+          pa: Math.max(wp.pa || wp.ovr || 70, move.pa || 70),
+          source: 'sold_unknown',
+          isOwnedClubMate: false,
+          isClubMate: false,
+        };
+      }
+    }
+    return {
+      club: move.club,
+      league: move.club === curClubName ? (state?.club?.league || '') : '',
+      age: move.age || wp.age || 25,
+      ovr: move.ovr || wp.ovr || 70,
+      pa: Math.max(move.ovr || wp.ovr || 70, move.pa || wp.pa || 70),
+      source: 'world_move',
+      isOwnedClubMate: ownedNames.has(move.club),
+      isClubMate: curClubName === move.club,
+    };
+  }
+  // 5) 静态球员库保底（岁数随赛季年份同步推进）
+  const elapsedYears = Math.max(0, (Number(state?.seasonYear) || 2026) - 2026);
+  return {
+    club: wp.club || '',
+    league: wp.league || '',
+    age: (wp.age || 25) + elapsedYears,
+    ovr: wp.ovr || 70,
+    pa: Math.max(wp.ovr || 70, wp.pa || wp.ovr || 70),
+    source: 'db',
+    isOwnedClubMate: false,
+    isClubMate: false,
+  };
+}
+
 // 获取当前国家队 23 人大名单（真实/数据库同国籍国脚 + 玩家本人）
 export function getNationalTeamSquad(state) {
   ensureFriendMeta(state);
@@ -1473,7 +1582,11 @@ export function getNationalTeamSquad(state) {
   const intBoost = Math.round(investBonus);
 
   const formatEntry = (wp, line, inDb) => {
-    const baseOvrVal = wp.ovr || baseOvr;
+    const live = inDb ? resolveLiveWorldPlayer(state, wp) : null;
+    const liveClub = live?.club || wp.club || `${natName}联赛俱乐部`;
+    const liveLeague = live?.league || wp.league || '';
+    const liveAge = live?.age || wp.age || 25;
+    const baseOvrVal = live?.ovr || wp.ovr || baseOvr;
     const ovr = clamp(baseOvrVal + intBoost, 40, 99);
     const aff = friendships[wp.name] || 0;
     const meetCost = Math.round((baseOvrVal >= 88 ? 120000 : baseOvrVal >= 82 ? 60000 : baseOvrVal >= 76 ? 30000 : 12000) / 1000) * 1000;
@@ -1481,18 +1594,19 @@ export function getNationalTeamSquad(state) {
       name: wp.name,
       pos: wp.pos || 'CM',
       line,
-      age: wp.age || 25,
+      age: liveAge,
       baseOvr: baseOvrVal,
       ovr,
       boost: ovr - baseOvrVal,
-      pa: Math.max(ovr, wp.pa || baseOvrVal + 2),
-      club: wp.club || `${natName}联赛俱乐部`,
-      league: wp.league || '',
+      pa: Math.max(ovr, live?.pa || wp.pa || baseOvrVal + 2),
+      club: liveClub,
+      league: liveLeague,
       real: Boolean(wp.real),
       inDb,
       isMe: false,
-      isClubMate: Boolean(inDb && clubMateNames.has(wp.name)),
-      isAbroad: inDb ? checkAbroad(wp) : false,
+      isOwnedClubMate: Boolean(live?.isOwnedClubMate),
+      isClubMate: Boolean(inDb && (live?.isClubMate || clubMateNames.has(wp.name))),
+      isAbroad: inDb ? checkAbroad({ club: liveClub, league: liveLeague }) : false,
       affinity: aff,
       isFriend: aff >= 65,
       meetCost,
@@ -7888,10 +8002,11 @@ export function transferPlayerBetweenOwnedClubs(state, fromIdx, toIdx, playerNam
   from.roster.splice(pIdx, 1);
   const moved = { ...rp, buyPrice: 0, isInternalMove: true, originClub: from.name, signedDate: state.date };
   to.roster.push(moved);
-  const logIn = { dir: 'in', tag: '集团调拨', name: moved.name, ovr: moved.ovr, otherClub: from.name, fee: 0 };
-  const logOut = { dir: 'out', tag: '集团调出', name: moved.name, ovr: moved.ovr, otherClub: to.name, fee: 0 };
+  const logIn = { date: state.date, dir: 'in', tag: '集团调拨', name: moved.name, ovr: moved.ovr, otherClub: from.name, fee: 0 };
+  const logOut = { date: state.date, dir: 'out', tag: '集团调出', name: moved.name, ovr: moved.ovr, otherClub: to.name, fee: 0 };
   to.transferLog = [logIn, ...(to.transferLog || [])].slice(0, 14);
   from.transferLog = [logOut, ...(from.transferLog || [])].slice(0, 14);
+  recordWorldMove(state, { name: moved.name, fromClub: from.name, toClub: to.name, pos: moved.pos, ovr: moved.ovr, pa: moved.pa, age: moved.age, tag: '集团调拨', fee: 0 });
   addLog(state, `⇄ 集团内部调拨：【${moved.name}】(${moved.ovr}) 免转会费从【${from.name}】调至【${to.name}】！`);
   return { ok: true, player: moved, from, to };
 }
@@ -8029,6 +8144,7 @@ export function runOwnedClubAiTransfers(state, oc, windowTag = '转会动态') {
     const rec = { date: state.date, dir: 'out', tag: 'AI出售', name: victim.name, ovr: victim.ovr, otherClub: buyer, fee };
     oc.transferLog.unshift(rec);
     logs.push(rec);
+    recordWorldMove(state, { name: victim.name, fromClub: oc.name, toClub: buyer, pos: victim.pos, ovr: victim.ovr, pa: victim.pa, age: victim.age, tag: 'AI出售', fee });
     addLog(state, `🤖 【${oc.name}·AI出售】${victim.name}(${victim.ovr}) 转会至${buyer}，公账入账 +${formatMoney(fee)}！`);
   }
 
@@ -8060,6 +8176,7 @@ export function runOwnedClubAiTransfers(state, oc, windowTag = '转会动态') {
       const rec = { date: state.date, dir: 'in', tag: 'AI自购', name: target.name, ovr: target.ovr, otherClub: target.club, fee };
       oc.transferLog.unshift(rec);
       logs.push(rec);
+      recordWorldMove(state, { name: target.name, fromClub: target.club, toClub: oc.name, pos: target.pos, ovr: target.ovr, pa: target.pa, age: target.age, tag: 'AI自购', fee });
       oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
       addLog(state, `🤖 【${oc.name}·AI引援】体育总监花费公账 ${formatMoney(fee)} 签下 ${target.name}(${target.ovr})！`);
     }
@@ -8161,7 +8278,8 @@ export function getSuggestedWorldFriends(state, limit = 6) {
   if (picked.length < limit) takeFrom(sameNatPool, limit, true);
 
   return picked.slice(0, limit).map((wp) => {
-    const ovr = wp.ovr || 72;
+    const live = resolveLiveWorldPlayer(state, wp);
+    const ovr = live?.ovr || wp.ovr || 72;
     const meetCost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
     const sameNat = isSameNat(wp);
     const leaguePeer = !sameNat && isLeaguePeer(wp);
@@ -8169,8 +8287,8 @@ export function getSuggestedWorldFriends(state, limit = 6) {
       name: wp.name,
       pos: wp.pos || 'CM',
       ovr,
-      age: wp.age || 25,
-      club: wp.club || '海外联赛',
+      age: live?.age || wp.age || 25,
+      club: live?.club || wp.club || '海外联赛',
       nat: wp.nat || '国际',
       meetCost,
       relationHint: sameNat ? '国家队同袍' : leaguePeer ? '同联赛劲敌' : wp.real ? '全球同行球星' : '跨洲球友',
@@ -8609,11 +8727,28 @@ export function sellOwnedClubPlayer(state, playerName) {
   const sellPrice = calcWorldPlayerMarketPrice(pl);
   const profit = sellPrice - (pl.buyPrice || sellPrice);
   oc.roster.splice(idx, 1);
-  // 售出球员款项直接注入俱乐部公账（老板可随时拿去买新星或提升分红！）
+  // 售出球员款项直接注入俱乐部公账，并同步记录真实转会去向到世界账本！
+  const buyerPool = (() => {
+    const meta = LEAGUE_META_MAP[oc.leaguePool];
+    const peers = [];
+    if (meta && pl.ovr < 74) {
+      [oc.leaguePool, meta.up, meta.down].filter(Boolean).forEach((pk) => {
+        (REAL_LEAGUE_POOLS[pk] || []).forEach((c) => {
+          if (c.name !== oc.name && c.name !== oc.originClubName) peers.push(c.name);
+        });
+      });
+    }
+    return peers.length >= 3
+      ? peers
+      : ['瓦伦西亚', '塞维利亚', '布莱顿', '多特蒙德', '摩纳哥', '切尔西', '比利亚雷亚尔', '罗马', '亚特兰大', '利雅得新月', '上海申花', '北京国安', '山东泰山'].filter((c) => c !== oc.name);
+  })();
+  const buyer = pick(buyerPool);
   oc.clubBudget = (oc.clubBudget || 0) + sellPrice;
   oc.transferProfit = (oc.transferProfit || 0) + profit;
-  addLog(state, `💸 出售【${pl.name}】(${pl.ovr}) 进账俱乐部公账 +${formatMoney(sellPrice)}（净${profit >= 0 ? `赚 +${formatMoney(profit)}` : `亏 ${formatMoney(profit)}`}）！`);
-  return { ok: true, player: pl, sellPrice, profit };
+  oc.transferLog = [{ date: state.date, dir: 'out', tag: '老板出售', name: pl.name, ovr: pl.ovr, otherClub: buyer, fee: sellPrice }, ...(oc.transferLog || [])].slice(0, 14);
+  recordWorldMove(state, { name: pl.name, fromClub: oc.name, toClub: buyer, pos: pl.pos, ovr: pl.ovr, pa: pl.pa, age: pl.age, tag: '老板出售', fee: sellPrice });
+  addLog(state, `💸 出售【${pl.name}】(${pl.ovr}) 转会至【${buyer}】，进账俱乐部公账 +${formatMoney(sellPrice)}（净${profit >= 0 ? `赚 +${formatMoney(profit)}` : `亏 ${formatMoney(profit)}`}）！`);
+  return { ok: true, player: pl, sellPrice, profit, buyer };
 }
 
 export function getEmpireUpgradeCost(id, curLv = 0) {
