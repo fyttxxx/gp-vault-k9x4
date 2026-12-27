@@ -30,7 +30,7 @@ import {
   getWagTargets, getActiveAgent, getHomeAcademyCost, ensureEraRival, getClubPyramidMeta,
   KINGS_LEAGUE_CARDS, KL_REGIONS, KL_MEDIA_DEALS, KL_EXTRA_RULES,
   getKingsLeagueMeta, calcKingsLeagueAnnualRevenue,
-  ensureYouthNatState, getNatLadderInfo, pickOverageTeammates,
+  ensureYouthNatState, getNatLadderInfo, pickOverageTeammates, getNationalTeamSquad,
   ensureChildTalentMeta,
   getPregnancyInfo,
   getInvestmentSnapshot,
@@ -1721,6 +1721,7 @@ export function renderNationalTab(state) {
     <div class="subtabs">
       ${[
         ['overview', '概况'],
+        ['squad', '队友阵容'],
         ['dev', '国足发展'],
         ['youth', '青训投资'],
       ].map(([id, label]) => `
@@ -1847,6 +1848,83 @@ export function renderNationalTab(state) {
         <div class="kv-row"><span class="kv-label">世界排名（FIFA）</span><span class="kv-val gold tabular">第 ${n.fifaRank} 位</span></div>
         <div class="kv-row"><span class="kv-label">${esc(n.label)}排名</span><span class="kv-val tabular">第 ${Math.max(1, Math.min(n.confedRank, n.fifaRank))} 位</span></div>
       </div>
+    `;
+  }
+
+  if (sub === 'squad') {
+    const sq = getNationalTeamSquad(state);
+    const lineMeta = [
+      ['GK', '🧤 门将', 'GK'],
+      ['DEF', '🛡️ 后卫', 'DEF'],
+      ['MID', '⚙️ 中场', 'MID'],
+      ['ATT', '⚔️ 前锋', 'ATT'],
+    ];
+    return `
+      ${tabs}
+      <div class="card">
+        <div class="card-head">
+          <span class="badge-navy">${renderFlagSvg(n.name, 18)} ${esc(n.name)} · 23人国家队大名单</span>
+          <span class="pill pill-gold tabular">均评 ${sq.avgOvr}</span>
+        </div>
+        <div class="small muted mb-6">根据世界球员库实时遴选的【${esc(n.name)}】最强 23 人阵容（你在自己位置组内）。可直接结交真实国脚为好友，或喝咖啡/送礼提升默契！</div>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center">
+          <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
+            <div class="tabular" style="font-weight:900;font-size:15px">${sq.players.length}</div>
+            <div class="small muted">名单</div>
+          </div>
+          <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
+            <div class="tabular" style="font-weight:900;font-size:15px">${sq.abroadCount}</div>
+            <div class="small muted">留洋</div>
+          </div>
+          <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
+            <div class="tabular" style="font-weight:900;font-size:15px">${sq.friendCount}</div>
+            <div class="small muted">好友</div>
+          </div>
+          <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
+            <div class="tabular" style="font-weight:900;font-size:15px">${sq.clubMateCount}</div>
+            <div class="small muted">同队</div>
+          </div>
+        </div>
+      </div>
+      ${lineMeta.map(([key, title]) => {
+        const list = sq.groups[key] || [];
+        return `
+          <div class="card">
+            <div class="card-head">
+              <span class="badge-navy">${title}</span>
+              <span class="pill pill-soft tabular">${list.length} 人</span>
+            </div>
+            <div class="stat-list">
+              ${list.map((tm) => `
+                <div class="flex-between" style="padding:7px 8px;border:1.5px solid ${tm.isMe ? 'var(--navy)' : 'rgba(23,26,28,.12)'};border-radius:8px;background:${tm.isMe ? '#fff8e1' : 'var(--bg-soft)'};gap:6px;flex-wrap:wrap">
+                  <div style="font-size:12px;min-width:0;flex:1 1 160px">
+                    <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
+                      <strong>${esc(tm.name)}</strong>
+                      <span class="pill ${tm.isMe ? 'pill-gold' : 'pill-soft'} tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}</span>
+                      ${tm.isMe ? '<span class="pill pill-gold" style="font-size:10px">★ 我</span>' : ''}
+                      ${tm.isClubMate ? '<span class="pill pill-diamond" style="font-size:10px">🔗 俱乐部队友</span>' : ''}
+                      ${tm.isFriend ? `<span class="pill ${tm.affinity >= 75 ? 'pill-green' : 'pill-gold'} tabular" style="font-size:10px">🤝 ${tm.affinity}</span>` : ''}
+                      ${tm.real ? '<span class="pill pill-soft" style="font-size:10px">真实</span>' : ''}
+                    </div>
+                    <div class="small muted mt-2">${tm.age}岁 · ${esc(tm.club)}${tm.isAbroad ? ' · <strong>留洋</strong>' : ''}</div>
+                  </div>
+                  ${tm.isMe
+                    ? `<span class="pill pill-gold" style="font-size:10px">核心国脚</span>`
+                    : tm.isFriend
+                      ? `<div class="btn-row" style="gap:4px">
+                          <button class="btn btn-sm" data-action="dyn-friend-interact" data-name="${esc(tm.name)}" data-kind="coffee" type="button">☕+10</button>
+                          <button class="btn btn-sm btn-orange" data-action="dyn-friend-interact" data-name="${esc(tm.name)}" data-kind="gift" type="button" ${p.cash < 15000 ? 'disabled' : ''}>🎁1.5w</button>
+                        </div>`
+                      : tm.inDb
+                        ? `<button class="btn btn-sm btn-orange" data-action="meet-world-friend" data-name="${esc(tm.name)}" type="button" ${p.cash < tm.meetCost ? 'disabled' : ''}>结交(${formatMoney(tm.meetCost)})</button>`
+                        : `<span class="pill pill-soft" style="font-size:10px">候补国脚</span>`
+                  }
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
     `;
   }
 

@@ -1315,6 +1315,211 @@ export function pickOverageTeammates(state, includeMe = false) {
   return pool.slice(0, 3).map((nm, idx) => ({ name: nm, isMe: false, tag: idx === 0 ? '超龄队长' : '超龄名将' }));
 }
 
+function getSquadLineGroup(pos = 'CM') {
+  const p = String(pos || 'CM').toUpperCase();
+  if (p === 'GK') return 'GK';
+  if (/^(CB|LB|RB|LWB|RWB)$/.test(p)) return 'DEF';
+  if (/^(CDM|CM|CAM|LM|RM)$/.test(p)) return 'MID';
+  return 'ATT';
+}
+
+// 获取当前国家队 23 人大名单（真实/数据库同国籍国脚 + 玩家本人）
+export function getNationalTeamSquad(state) {
+  ensureFriendMeta(state);
+  const natName = state?.nat?.name || '中国';
+  const myName = state?.player?.name || '我';
+  const myPos = state?.player?.position || 'ST';
+  const myOvr = state?.player ? calcOvr(state.player) : 70;
+  const myClubName = state?.club?.name || '现效力俱乐部';
+  const myClubCountry = state?.club?.country || inferClubCountry(state?.club || {}, state?.nat);
+  const friendships = state?.friendships || {};
+  const clubMateNames = new Set();
+  [...(state?.club?.squad || []), ...(state?.club?.bench || [])].forEach((tm) => {
+    if (!tm || tm.isMe) return;
+    if (tm.origName && tm.origName !== myName) clubMateNames.add(tm.origName);
+    if (tm.name && tm.name !== myName) clubMateNames.add(tm.name);
+  });
+
+  const db = getWorldPlayerDb();
+  const dedup = new Map();
+  const pushCand = (wp) => {
+    if (!wp || !wp.name || wp.name === myName) return;
+    const prev = dedup.get(wp.name);
+    if (!prev || (wp.ovr || 0) > (prev.ovr || 0) || ((wp.ovr || 0) === (prev.ovr || 0) && wp.real && !prev.real)) {
+      dedup.set(wp.name, wp);
+    }
+  };
+  db.forEach((wp) => {
+    if (wp && wp.nat === natName) pushCand(wp);
+  });
+  if (dedup.size < 22) {
+    db.forEach((wp) => {
+      if (wp && wp.nat && (wp.nat.includes(natName) || natName.includes(wp.nat))) pushCand(wp);
+    });
+  }
+
+  const allCands = [...dedup.values()].sort((a, b) => (b.ovr || 0) - (a.ovr || 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
+  const pools = { GK: [], DEF: [], MID: [], ATT: [] };
+  allCands.forEach((wp) => {
+    pools[getSquadLineGroup(wp.pos)].push(wp);
+  });
+
+  const myLine = getSquadLineGroup(myPos);
+  const quotas = { GK: 3, DEF: 7, MID: 7, ATT: 6 };
+  quotas[myLine] = Math.max(0, quotas[myLine] - 1);
+
+  const selected = [];
+  const usedNames = new Set([myName]);
+  ['GK', 'DEF', 'MID', 'ATT'].forEach((line) => {
+    for (const wp of pools[line]) {
+      if (selected.filter((x) => x.line === line).length >= quotas[line]) break;
+      if (usedNames.has(wp.name)) continue;
+      usedNames.add(wp.name);
+      selected.push({ wp, line, inDb: true });
+    }
+  });
+  // 若某个位置人数不足，按最高 OVR 补满至 22 名队友
+  for (const wp of allCands) {
+    if (selected.length >= 22) break;
+    if (usedNames.has(wp.name)) continue;
+    usedNames.add(wp.name);
+    selected.push({ wp, line: getSquadLineGroup(wp.pos), inDb: true });
+  }
+  // 极端小国数据库不足 22 人时，用本土风格候补球员平滑补齐
+  const baseOvr = Math.round(Number(state?.nat?.baseOvr ?? state?.nat?.strength ?? 66));
+  const fillDef = [
+    ['GK', 'GK'], ['DEF', 'CB'], ['DEF', 'LB'], ['DEF', 'RB'],
+    ['MID', 'CDM'], ['MID', 'CM'], ['MID', 'CAM'], ['ATT', 'LW'], ['ATT', 'ST'], ['ATT', 'RW'],
+  ];
+  let fillIdx = 0;
+  const foreignPool = Object.values(YOUTH_NAME_BANKS).filter(Boolean);
+  while (selected.length < 22 && fillIdx < 80) {
+    const isCn = natName === '中国';
+    let fakeName;
+    if (isCn) {
+      fakeName = `${CN_SURNAMES[(fillIdx * 3) % CN_SURNAMES.length]}${CN_GIVEN[(fillIdx * 5) % CN_GIVEN.length]}`;
+    } else if (fillIdx < EURO_NAMES.length) {
+      fakeName = EURO_NAMES[fillIdx];
+    } else {
+      const bk = foreignPool[fillIdx % foreignPool.length];
+      fakeName = `${bk.f[(fillIdx * 3) % bk.f.length]}·${bk.l[(fillIdx * 5) % bk.l.length]}`;
+    }
+    fillIdx += 1;
+    if (usedNames.has(fakeName)) continue;
+    usedNames.add(fakeName);
+    const [line, pos] = fillDef[(fillIdx - 1) % fillDef.length];
+    selected.push({
+      wp: {
+        name: fakeName,
+        pos,
+        age: 20 + ((fillIdx * 3) % 10),
+        ovr: clamp(baseOvr - 4 + (fillIdx % 7), 50, 88),
+        pa: clamp(baseOvr + 2 + (fillIdx % 6), 55, 92),
+        club: `${natName}联赛俱乐部`,
+        league: `${natName}联赛`,
+        real: false,
+      },
+      line,
+      inDb: false,
+    });
+  }
+
+  const domesticHintMap = {
+    中国: /中超|中甲|中乙|亚冠/,
+    西班牙: /西甲|西乙/,
+    英格兰: /英超|英冠|英甲|英乙/,
+    意大利: /意甲|意乙/,
+    德国: /德甲|德乙/,
+    法国: /法甲|法乙/,
+    葡萄牙: /葡超/,
+    荷兰: /荷甲/,
+    巴西: /巴甲/,
+    阿根廷: /阿甲/,
+    日本: /日职|J1|J2|J联赛/,
+    韩国: /K1|K2|K联赛/,
+    沙特: /沙特/,
+    土耳其: /土超/,
+    比利时: /比甲/,
+    苏格兰: /苏超/,
+  };
+  const domRe = domesticHintMap[natName] || null;
+  const checkAbroad = (wp) => {
+    const lg = String(wp.league || '');
+    const club = String(wp.club || '');
+    if (!club || club.includes(`${natName}联赛`)) return false;
+    if (domRe && lg) return !domRe.test(lg);
+    const clubC = inferClubCountry({ name: club }, null);
+    if (clubC === '西班牙' && natName !== '西班牙' && !/巴塞|皇家马德里|皇马|马竞|塞维|皇家社会|比利亚雷亚尔|毕尔|瓦伦|贝蒂|西班牙人|塞尔塔|赫塔菲|奥萨苏纳/.test(club)) {
+      return false;
+    }
+    return clubC !== natName;
+  };
+
+  const formatEntry = (wp, line, inDb) => {
+    const ovr = wp.ovr || baseOvr;
+    const aff = friendships[wp.name] || 0;
+    const meetCost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
+    return {
+      name: wp.name,
+      pos: wp.pos || 'CM',
+      line,
+      age: wp.age || 25,
+      ovr,
+      pa: wp.pa || Math.max(ovr, ovr + 2),
+      club: wp.club || `${natName}联赛俱乐部`,
+      league: wp.league || '',
+      real: Boolean(wp.real),
+      inDb,
+      isMe: false,
+      isClubMate: Boolean(inDb && clubMateNames.has(wp.name)),
+      isAbroad: inDb ? checkAbroad(wp) : false,
+      affinity: aff,
+      isFriend: aff >= 65,
+      meetCost,
+    };
+  };
+
+  const meEntry = {
+    name: myName,
+    pos: myPos,
+    line: myLine,
+    age: state?.player?.age || 18,
+    ovr: myOvr,
+    pa: state?.player?.pa || Math.max(myOvr, 85),
+    club: myClubName,
+    league: state?.club?.league || '',
+    real: false,
+    inDb: false,
+    isMe: true,
+    isClubMate: false,
+    isAbroad: myClubCountry !== natName,
+    affinity: 100,
+    isFriend: false,
+    meetCost: 0,
+  };
+
+  const players = [meEntry, ...selected.map((s) => formatEntry(s.wp, s.line, s.inDb))];
+  const groups = { GK: [], DEF: [], MID: [], ATT: [] };
+  players.forEach((pl) => {
+    groups[pl.line].push(pl);
+  });
+  Object.values(groups).forEach((arr) => {
+    arr.sort((a, b) => b.ovr - a.ovr || (b.isMe ? 1 : 0) - (a.isMe ? 1 : 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
+  });
+  const ordered = [...groups.GK, ...groups.DEF, ...groups.MID, ...groups.ATT];
+  const avgOvr = ordered.length ? Math.round((ordered.reduce((s, x) => s + (x.ovr || 0), 0) / ordered.length) * 10) / 10 : myOvr;
+  return {
+    natName,
+    players: ordered,
+    groups,
+    avgOvr,
+    abroadCount: ordered.filter((x) => x.isAbroad).length,
+    friendCount: ordered.filter((x) => !x.isMe && x.isFriend).length,
+    clubMateCount: ordered.filter((x) => x.isClubMate).length,
+    realCount: ordered.filter((x) => x.real).length,
+  };
+}
+
 function getYouthNatOppPool(nat, tier = 'u20') {
   if (tier === 'olympic') {
     return OLYMPIC_U23_POOL.filter((o) => !nat || !o.name.includes(nat.name));
