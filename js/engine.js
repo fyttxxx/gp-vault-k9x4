@@ -5886,6 +5886,28 @@ function promotePlayerToSquadTier(state, targetLevel, triggerText) {
   return true;
 }
 
+// 获取某场比赛所属的停赛池（联赛/国内杯赛、欧战、国家队三轨独立，符合真实足坛停赛规则）
+export function getFixtureSuspendBucket(fixture) {
+  if (!fixture) return 'clubLeague';
+  if (fixture.isNationalMatch || fixture.isYouthNatMatch) return 'national';
+  if (fixture.cupGroup === 'euro' || fixture.cupGroup === 'euro_league' || fixture.cupGroup === 'youth_euro' || /欧冠|欧联|欧协|亚冠|解放者/.test(String(fixture.type || ''))) return 'euro';
+  return 'clubLeague';
+}
+
+export function getSuspendBucketLabel(bucket) {
+  return bucket === 'national' ? '国家队' : bucket === 'euro' ? '欧战' : '国内联赛/杯赛';
+}
+
+export function getSuspendMatchesLeft(state, fixture) {
+  const bucket = getFixtureSuspendBucket(fixture);
+  return Math.max(0, Number(state?.player?.suspensions?.[bucket] || 0));
+}
+
+export function getTotalSuspensions(state) {
+  const sp = state?.player?.suspensions || {};
+  return Math.max(0, Number(sp.clubLeague || 0)) + Math.max(0, Number(sp.euro || 0)) + Math.max(0, Number(sp.national || 0));
+}
+
 // 将一场比赛结果写入积分榜与球员数据
 export function commitMatchResult(state, fixture, result) {
   const { myGoals, oppGoals, pGoals, pAssists, rating, highlights, isMvp, yellow, red, injuryDays } = result;
@@ -5933,7 +5955,7 @@ export function commitMatchResult(state, fixture, result) {
     checkLeagueTitleClinched(state);
   }
 
-  // 更新球员数据（伤缺观战代踢 didNotPlay 时严禁刷出场数、评分、体能消耗与新伤病！）
+  // 更新球员数据（伤缺/红牌停赛观战代踢 didNotPlay 时严禁刷出场数、评分、体能消耗与新伤病！）
   const didNotPlay = Boolean(result.didNotPlay);
   const ss = state.seasonStats;
   const cs = state.careerStats;
@@ -5943,7 +5965,12 @@ export function commitMatchResult(state, fixture, result) {
   let fameDelta = 0;
   let followerDelta = 0;
   if (didNotPlay) {
-    addLog(state, `🏥 伤缺休战观战（剩余 ${state.player.injuryDays || 0} 天），本场由队友代踢：${myGoals}-${oppGoals} vs ${fixture.oppName}。`);
+    if (result.didNotPlayReason === 'suspended') {
+      const b = getFixtureSuspendBucket(fixture);
+      addLog(state, `🟥 红牌停赛观战（${getSuspendBucketLabel(b)}剩余 ${getSuspendMatchesLeft(state, fixture)} 场），本场由队友代踢：${myGoals}-${oppGoals} vs ${fixture.oppName}。`);
+    } else {
+      addLog(state, `🏥 伤缺休战观战（剩余 ${state.player.injuryDays || 0} 天），本场由队友代踢：${myGoals}-${oppGoals} vs ${fixture.oppName}。`);
+    }
   } else {
     ss.apps += 1; cs.apps += 1;
     ss.goals += pGoals; cs.goals += pGoals;
@@ -5951,7 +5978,16 @@ export function commitMatchResult(state, fixture, result) {
     ss.ratingSum += rating; cs.ratingSum += rating;
     if (isMvp) { ss.mvps += 1; cs.mvps += 1; }
     if (yellow) { ss.yellow += yellow; cs.yellow += yellow; }
-    if (red) { ss.red += red; cs.red += red; }
+    if (red) {
+      ss.red += red; cs.red += red;
+      if (!state.player.suspensions) state.player.suspensions = { clubLeague: 0, euro: 0, national: 0 };
+      const b = getFixtureSuspendBucket(fixture);
+      const isViolent = Boolean(result.allOutRival) || (Array.isArray(highlights) && highlights.some((h) => /群殴|干架|干翻|怒撞|死干|恶意|飞铲|报仇/.test(String(h?.text || h || ''))));
+      const banGames = isViolent ? 3 : 2;
+      state.player.suspensions[b] = Math.max(0, Number(state.player.suspensions[b] || 0)) + banGames;
+      addLog(state, `🟥 【停赛处罚】因本场染红${isViolent ? '（暴力行为追加处罚）' : ''}，你将在接下来的 ${banGames} 场${getSuspendBucketLabel(b)}比赛中被禁赛停赛！`);
+      addHighlight(state, '红牌停赛', `染红遭禁赛：接下来 ${banGames} 场${getSuspendBucketLabel(b)}停赛（vs ${fixture.oppShort}）`);
+    }
     if (oppGoals === 0 && state.player.position === 'GK') { ss.cleanSheets += 1; cs.cleanSheets += 1; }
 
     state.recentRatings.push(rating);
@@ -6595,23 +6631,26 @@ export function quickSimulateMatch(state, fixture) {
   const myTeamStr = fixture.isNationalMatch ? state.nat.strength : (fixture.tempClubStrength || state.club.strength);
   const diff = (myTeamStr + (ovr - 60) * 0.22) - fixture.oppStrength;
   const isInjuredOut = (state.player?.injuryDays || 0) > 0;
-  const isStarter = (fixture.isCallUp ? fixture.callUpRole === 'starter' : state.club.roleStatus === 'starter') && !isInjuredOut;
-  const isSub = (fixture.isCallUp ? fixture.callUpRole !== 'starter' : state.club.roleStatus === 'sub') && !isInjuredOut;
+  const banBucket = getFixtureSuspendBucket(fixture);
+  const isSuspendedOut = getSuspendMatchesLeft(state, fixture) > 0;
+  const isUnableOut = isInjuredOut || isSuspendedOut;
+  const isStarter = (fixture.isCallUp ? fixture.callUpRole === 'starter' : state.club.roleStatus === 'starter') && !isUnableOut;
+  const isSub = (fixture.isCallUp ? fixture.callUpRole !== 'starter' : state.club.roleStatus === 'sub') && !isUnableOut;
 
-  let myGoals = (!isInjuredOut && state.godMode)
+  let myGoals = (!isUnableOut && state.godMode)
     ? randInt(4, 7)
     : Math.max(0, Math.round(1.35 + diff * 0.08 + (Math.random() - 0.35) * 2.2));
-  let oppGoals = (!isInjuredOut && state.godMode)
+  let oppGoals = (!isUnableOut && state.godMode)
     ? (Math.random() < 0.35 ? 1 : 0)
     : Math.max(0, Math.round(1.2 - diff * 0.08 + (Math.random() - 0.35) * 2.0));
-  if (isInjuredOut || !state.godMode) {
+  if (isUnableOut || !state.godMode) {
     if (myGoals > 6) myGoals = 6;
   }
   if (oppGoals > 5) oppGoals = 5;
 
   let pGoals = 0;
   let pAssists = 0;
-  if (!isInjuredOut && state.godMode) {
+  if (!isUnableOut && state.godMode) {
     pGoals = clamp(myGoals - randInt(0, 2), 2, 6);
     pAssists = randInt(1, 2);
   } else if (isStarter || isSub) {
@@ -6648,7 +6687,7 @@ export function quickSimulateMatch(state, fixture) {
     else if (etRoll < 0.56) { oppGoals += 1; }
     else {
       wentShootout = true;
-      soWon = (!isInjuredOut && state.godMode) ? true : Math.random() < 0.52;
+      soWon = (!isUnableOut && state.godMode) ? true : Math.random() < 0.52;
       if (soWon) myGoals += 1;
       else oppGoals += 1;
       addLog(state, `🥅 【${fixture.type}】120 分钟加时战平，点球大战${soWon ? '惊险胜出' : '遗憾惜败'}（终场记分 ${myGoals}-${oppGoals}）！`);
@@ -6656,22 +6695,26 @@ export function quickSimulateMatch(state, fixture) {
   }
 
   const baseRating = 6.2 + (myGoals > oppGoals ? 0.5 : myGoals === oppGoals ? 0.1 : -0.4) + pGoals * 0.85 + pAssists * 0.55 + (Math.random() - 0.4) * 0.8;
-  const rating = isInjuredOut ? 0 : clamp(Number(baseRating.toFixed(1)), 5.0, 10.0);
-  const isMvp = !isInjuredOut && (rating >= 8.3 || pGoals >= 2);
+  const rating = isUnableOut ? 0 : clamp(Number(baseRating.toFixed(1)), 5.0, 10.0);
+  const isMvp = !isUnableOut && (rating >= 8.3 || pGoals >= 2);
 
   const result = {
     myGoals, oppGoals, pGoals, pAssists, rating, isMvp,
-    didNotPlay: isInjuredOut,
+    didNotPlay: isUnableOut,
+    didNotPlayReason: isInjuredOut ? 'injury' : isSuspendedOut ? 'suspended' : '',
     wentExtraTime,
     wentShootout,
     ...(typeof soWon === 'boolean' ? { soWon } : {}),
-    yellow: (isInjuredOut || state.godMode) ? 0 : (Math.random() < 0.12 ? 1 : 0),
+    yellow: (isUnableOut || state.godMode) ? 0 : (Math.random() < 0.12 ? 1 : 0),
     red: 0,
     injuryDays: 0,
     highlights: [],
   };
   if (isInjuredOut && state.player.injuryDays > 0) {
     state.player.injuryDays = Math.max(0, state.player.injuryDays - 1);
+  }
+  if (isSuspendedOut && state.player.suspensions?.[banBucket] > 0) {
+    state.player.suspensions[banBucket] = Math.max(0, state.player.suspensions[banBucket] - 1);
   }
   const summary = commitMatchResult(state, fixture, result);
   return { result, summary };

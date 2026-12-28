@@ -10,6 +10,7 @@ import {
 } from './config.js';
 import {
   calcOvr, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
+  getFixtureSuspendBucket, getSuspendBucketLabel, getSuspendMatchesLeft, getTotalSuspensions,
   formatMoney, formatXp, formatDate, getNextFixture,
   buildPlayerGoals, getPlayerGoldenBootRace,
   isSkillAllowedForPos, getSkillUpgradeCost, clamp,
@@ -444,6 +445,7 @@ export function renderAttrTab(state) {
             <span class="hero-name">${esc(p.name)}</span>
             <span class="pill pill-gold tabular">${p.jersey} 号</span>
             ${p.injuryDays > 0 ? `<span class="pill pill-red">伤缺 ${p.injuryDays}天</span>` : ''}
+            ${getTotalSuspensions(state) > 0 ? `<span class="pill pill-red">🟥 停赛 ${getTotalSuspensions(state)}场</span>` : ''}
           </div>
           <div class="hero-sub">${renderFlagSvg(nat.name, 20)} ${esc(nat.name)}${p.secondNatName ? ` / ${renderFlagSvg(p.secondNatName, 18)} ${esc(p.secondNatName)}双国籍` : ''} · ${p.age}岁 · ${renderClubCrestSvg(state.club.name, 18)} ${esc(state.club.name)}${p.familyName ? ` · ${esc(p.familyName)}` : ''}</div>
           ${p.heightCm ? `<div class="small muted tabular" style="margin-top:2px">${p.heightCm}cm · ${p.weightKg}kg · ${esc(p.bodyTypeName || '')} · ${esc(p.preferredFootName || '右脚')}</div>` : ''}
@@ -3922,6 +3924,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
       </div>
       <div class="modal-body">
         ${(state.player.injuryDays || 0) > 0 ? `<div class="goal-banner" style="background:linear-gradient(90deg,#991b1b,#dc2626);font-size:12.5px">🏥 伤缺 ${state.player.injuryDays} 天 · 队医禁止登场！请让队友代踢跳过本场，或前往「度假回血 / 商业·瑞士康复」治疗。</div>` : ''}
+        ${getSuspendMatchesLeft(state, fixture) > 0 ? `<div class="goal-banner" style="background:linear-gradient(90deg,#7f1d1d,#b91c1c);font-size:12.5px">🟥 红牌停赛中（${getSuspendBucketLabel(getFixtureSuspendBucket(fixture))}剩余 ${getSuspendMatchesLeft(state, fixture)} 场）· 禁止登场！请由队友代踢观战以消耗停赛场数。</div>` : ''}
         ${isCallUp ? `<div class="goal-banner" style="background:linear-gradient(90deg,#4c27a3,#a05a10);font-size:12px">🌟 临时抽调出战！${esc(fixture.callUpReason || '代表上级梯队驰援')} · 本场不计入原梯队积分榜，额外津贴 +${formatMoney(fixture.tempBonus || 0)}</div>` : ''}
         ${fixture.isOwnerDerby ? `<div class="goal-banner" style="background:linear-gradient(90deg,#5b21b6,#d97706);font-size:12.5px">👑 欧冠老板德比！你即将在欧战赛场亲手对决自己创立的俱乐部【${esc(fixture.oppName)}】！</div>` : ''}
         ${fixture.leg === 1 ? `<div class="goal-banner" style="background:linear-gradient(90deg,#1e3a5f,#2563eb);font-size:12px">🔁 欧战两回合 · 首回合（${fixture.isHome ? '主场作战' : '客场挑战'}） · 取消客场进球规则</div>` : ''}
@@ -3947,6 +3950,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
         <div class="small muted">
           你的身份：<strong>${(() => {
             if ((state.player.injuryDays || 0) > 0) return `🏥 伤病休战（剩余 ${state.player.injuryDays} 天，禁止登场 · 仅可观战）`;
+            if (getSuspendMatchesLeft(state, fixture) > 0) return `🟥 红牌停赛禁赛（${getSuspendBucketLabel(getFixtureSuspendBucket(fixture))}剩余 ${getSuspendMatchesLeft(state, fixture)} 场 · 仅可观战）`;
             const isGkPos = state.player.position === 'GK';
             if (isCallUp) {
               if (state.godMode || fixture.callUpRole === 'starter') return '临时抽调 · 临危首发（预计5次关键突发事件）';
@@ -3990,8 +3994,11 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
         ${(state.player.injuryDays || 0) > 0
           ? `<button class="btn-orange" style="flex:1" data-action="quick-sim-match" data-id="${fixture.id}" type="button">⏩ 伤缺观战（队友代踢）</button>
              <button class="btn btn-ghost" data-action="start-live-match" data-id="${fixture.id}" type="button" disabled>🚫 伤缺${state.player.injuryDays}天·禁赛</button>`
-          : `${!fixture.isKey ? `<button class="btn" data-action="quick-sim-match" data-id="${fixture.id}" type="button">⏩ 快速模拟</button>` : ''}
-             <button class="btn-orange" style="flex:1" data-action="start-live-match" data-id="${fixture.id}" type="button">⚽ 开球！进入赛场</button>`
+          : getSuspendMatchesLeft(state, fixture) > 0
+            ? `<button class="btn-orange" style="flex:1" data-action="quick-sim-match" data-id="${fixture.id}" type="button">⏩ 停赛观战（队友代踢）</button>
+               <button class="btn btn-ghost" data-action="start-live-match" data-id="${fixture.id}" type="button" disabled>🚫 停赛${getSuspendMatchesLeft(state, fixture)}场·禁赛</button>`
+            : `${!fixture.isKey ? `<button class="btn" data-action="quick-sim-match" data-id="${fixture.id}" type="button">⏩ 快速模拟</button>` : ''}
+               <button class="btn-orange" style="flex:1" data-action="start-live-match" data-id="${fixture.id}" type="button">⚽ 开球！进入赛场</button>`
         }
       </div>
     </div>

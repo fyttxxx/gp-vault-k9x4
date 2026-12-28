@@ -4,6 +4,7 @@ import { ACADEMIES, FAMILY_BACKGROUNDS, BODY_TYPES, PREFERRED_FEET, RARITY_META,
 import {
   rollAcademy, rollFamily, rollPhysical, rollStartingSkills, applySeasonSkillDraft,
   randomPlayerName, createNewCareer, calcOvr, setGkStyle,
+  getFixtureSuspendBucket, getSuspendBucketLabel, getSuspendMatchesLeft,
   upgradeStat, upgradeSkill, exchangeSkillPts, upgradeTrainer, investPositionTraining,
   switchMainPosition, toggleSecondaryPosition, getNextFixture, advanceDays, commitMatchResult,
   quickSimulateMatch, resolveCareerEvent, acceptTransferOffer, cancelPendingTransfer, getTransferWindowStatus,
@@ -486,6 +487,13 @@ function startLiveMatch(fixture) {
   if ((state?.player?.injuryDays || 0) > 0) {
     SFX.miss();
     toast(`🏥 你仍在伤缺中（剩余 ${state.player.injuryDays} 天），队医禁止登场！请选「伤缺观战（队友代踢）」或先休养/治疗！`, 'bad');
+    return;
+  }
+  const banLeft = getSuspendMatchesLeft(state, fixture);
+  if (banLeft > 0) {
+    const bLabel = getSuspendBucketLabel(getFixtureSuspendBucket(fixture));
+    SFX.miss();
+    toast(`🟥 你仍在红牌停赛中（${bLabel}剩余 ${banLeft} 场），禁止登场！请选「停赛观战（队友代踢）」！`, 'bad');
     return;
   }
   const pressCtx = applyPreMatchPress(state, fixture, selectedPress);
@@ -1562,6 +1570,12 @@ async function handleAction(action, target) {
       toast(`🏥 你目前伤缺 ${state.player.injuryDays} 天，无法赴国家队报到！`, 'bad');
       return;
     }
+    const natBan = Number(state.player?.suspensions?.national || 0);
+    if (natBan > 0) {
+      SFX.miss();
+      toast(`🟥 你仍在国家队红牌停赛中（剩余 ${natBan} 场），本场只能观战！`, 'bad');
+      return;
+    }
     const natFix = createNationalMatchFixture(state);
     const adv = advanceDays(state, 3);
     handleAdvanceAlerts(adv);
@@ -1632,6 +1646,13 @@ async function handleAction(action, target) {
         modalMode = 'prematch';
         renderModal();
         toast(`🏥 抵达比赛日，但你仍伤缺 ${state.player.injuryDays} 天，仅可由队友代踢观战！`, 'bad');
+      } else if (getSuspendMatchesLeft(state, hitFixture) > 0) {
+        const bLeft = getSuspendMatchesLeft(state, hitFixture);
+        const bLabel = getSuspendBucketLabel(getFixtureSuspendBucket(hitFixture));
+        preMatchFixture = hitFixture;
+        modalMode = 'prematch';
+        renderModal();
+        toast(`🟥 抵达比赛日，但你因红牌停赛（${bLabel}剩余 ${bLeft} 场），仅可观战！`, 'bad');
       } else if (shouldPromptNatCall(state, hitFixture)) {
         preMatchFixture = hitFixture;
         modalMode = 'natCall';
@@ -1681,7 +1702,8 @@ async function handleAction(action, target) {
     preMatchFixture = null;
     persist();
     render();
-    toast(result.didNotPlay ? `🏥 伤缺观战（队友代踢）：${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}` : `${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}`, result.myGoals >= result.oppGoals ? 'good' : '');
+    const watchPrefix = result.didNotPlayReason === 'suspended' ? '🟥 停赛观战（队友代踢）：' : '🏥 伤缺观战（队友代踢）：';
+    toast(result.didNotPlay ? `${watchPrefix}${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}` : `${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}`, result.myGoals >= result.oppGoals ? 'good' : '');
     return;
   }
   if (action === 'step-live-match' && liveMatch) {
