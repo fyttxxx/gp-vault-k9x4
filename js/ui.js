@@ -35,7 +35,7 @@ import {
   getLiveWorldPlayer, syncOwnedHomeClubRoster, syncOwnedHomeClubRecords,
   syncOwnedClubProgressToDate, syncAllOwnedClubsProgress, clearNemesisIfFriendly,
   ensureChildTalentMeta,
-  getPregnancyInfo,
+  getPregnancyInfo, checkDuePregnancies,
   getInvestmentSnapshot,
 } from './engine.js';
 import { TACTICS } from './match.js';
@@ -3208,6 +3208,7 @@ export function renderProfileTab(state) {
 
   if (sub === 'home') {
     ensureFamilyState(state);
+    checkDuePregnancies(state);
     const hl = ensureHomeLifeState(state);
     const flow = getFamilyCashflowPreview(state);
     const hSub = state.subTabs?.home || 'home';
@@ -3443,6 +3444,7 @@ export function renderProfileTab(state) {
 
   if (sub === 'nightlife' && state.nightlifeUnlocked) {
     ensureFamilyState(state);
+    checkDuePregnancies(state);
     const betHistory = state.betHistory || [];
     const partners = state.partners || [];
     const exPartners = state.exPartners || [];
@@ -3453,8 +3455,13 @@ export function renderProfileTab(state) {
     const nlSub = state.subTabs?.nightlife || 'marriage';
     const pFilter = state.nlPartnerFilter || 'all';
     const pExpanded = Boolean(state.nlPartnerExpanded);
+    const pregnantList = [
+      ...partners.filter((pt) => getPregnancyInfo(state, pt)).map((pt) => ({ pt, info: getPregnancyInfo(state, pt), isEx: false })),
+      ...exPartners.filter((ex) => getPregnancyInfo(state, ex)).map((ex) => ({ pt: ex, info: getPregnancyInfo(state, ex), isEx: true })),
+    ];
     const statusOrder = { '正室妻子': 0, '正牌女友': 1, '秘密情人': 2, '绯闻': 3 };
-    const sortedPartners = [...partners].sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9) || (b.affinity || 0) - (a.affinity || 0));
+    // 孕期伴侣强制置顶，杜绝女友超过 12 人后被折叠隐藏！
+    const sortedPartners = [...partners].sort((a, b) => (getPregnancyInfo(state, b) ? 1 : 0) - (getPregnancyInfo(state, a) ? 1 : 0) || (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9) || (b.affinity || 0) - (a.affinity || 0));
     const filteredPartners = sortedPartners.filter((pt) => {
       if (pFilter === 'official') return pt.status === '正牌女友' || pt.status === '正室妻子';
       if (pFilter === 'secret') return pt.status === '秘密情人';
@@ -3472,7 +3479,7 @@ export function renderProfileTab(state) {
           ['marriage', '💍 婚姻'],
           ['partners', `👑 女友(${partners.length})`],
           ['wags', '🔥 太太团'],
-          ['kids', `👶 子女(${children.length})`],
+          ['kids', `👶 子女(${children.length}${pregnantList.length ? `+${pregnantList.length}孕` : ''})`],
           ['social', '🍾 社交竞猜'],
         ].map(([id, label]) => `
           <button type="button" class="subtab ${nlSub === id ? 'active' : ''}" data-action="subtab" data-main="nightlife" data-sub="${id}">${label}</button>
@@ -3650,7 +3657,26 @@ export function renderProfileTab(state) {
         </div>
       </div>
     `;
-    const kidsCard = children.length ? `
+    const pregnantSummaryCard = pregnantList.length ? `
+      <div class="card compact" style="background:#fff9e6;border-color:var(--gold)">
+        <div class="card-head">
+          <span class="badge-orange">🤰 待产孕期提醒（${pregnantList.length} 位）</span>
+        </div>
+        <div class="stat-list">
+          ${pregnantList.map(({ pt, info, isEx }) => `
+            <div class="small" style="padding:4px 0">
+              <div class="flex-between">
+                <strong>${esc(pt.name)}${isEx ? '（已断联·待产）' : `（${esc(pt.status || '女友')}）`}</strong>
+                <span class="pill pill-gold tabular">孕${info.month}/10月 · 剩${info.daysLeft}天</span>
+              </div>
+              <div class="small muted">预产期 ${esc(info.dueDate)} · 到期自动平安分娩进入子女档案！</div>
+              <div class="progress-track mt-4"><div class="progress-fill green" style="width:${info.pct}%"></div></div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+    const kidsCard = `${pregnantSummaryCard}${children.length ? `
       <div class="card">
         <div class="card-head">
           <span class="badge-navy">👶 子女 / 球星二代档案（${children.length}）</span>
@@ -3692,7 +3718,7 @@ export function renderProfileTab(state) {
           }).join('')}
         </div>
       </div>
-    ` : '<div class="card"><p class="muted mb-0">暂无子女，在「婚姻」备孕或与女友互动即可喜提星二代！</p></div>';
+    ` : '<div class="card"><p class="muted mb-0">暂无子女，在「婚姻」备孕或与女友互动即可喜提星二代！</p></div>'}`;
     const exCard = exPartners.length ? `
       <details class="card compact">
         <summary class="small" style="cursor:pointer;font-weight:900;color:var(--navy)">📜 前妻与前女友档案（${exPartners.length} 段往事 · 有概率深夜求复合）</summary>

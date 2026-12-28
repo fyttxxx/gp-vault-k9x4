@@ -6422,9 +6422,10 @@ export function commitMatchResult(state, fixture, result) {
     maybeTriggerTempCallUp(state, 'match');
   }
 
-  // 每踢完一场正式/征召比赛至少推进 1 天，避免时间停在原地
+  // 每踢完一场正式/征召比赛至少推进 1 天，避免时间停在原地，并同步检查孕期到期分娩
   state.date = addDays(state.date, 1);
   state.selectedMonth = Number(state.date.split('-')[1]);
+  checkDuePregnancies(state);
 
   let headline = buildMediaHeadline({
     playerName: state.player.name,
@@ -10015,6 +10016,8 @@ export function finalizeSeason(state) {
   const nextSched = getLeagueScheduleMeta(state.club);
   state.date = nextSched.isCalendarYear ? `${state.seasonYear}-02-20` : `${state.seasonYear}-08-01`;
   state.selectedMonth = nextSched.isCalendarYear ? 2 : 8;
+  // 跨赛季跳过了休赛期（6-7月 / 12-2月），必须再检查一次孕期分娩，杜绝预产期在休赛期的宝宝凭空消失！
+  checkDuePregnancies(state);
   state.natCampaign = null;
   state.leagueTitleClinched = false;
   state.youthNatCampaign = null;
@@ -10785,9 +10788,9 @@ export function getPregnancyInfo(state, pt) {
 }
 
 export function checkDuePregnancies(state) {
-  if (!state?.partners?.length) return [];
+  if (!state) return [];
   const born = [];
-  state.partners.forEach((pt) => {
+  const deliverFrom = (pt, isEx = false) => {
     if (!pt?.pregnant || !pt.dueDate) return;
     if ((state.date || '2026-08-01') < pt.dueDate) return;
     const pb = pt.pendingBaby || {};
@@ -10795,9 +10798,10 @@ export function checkDuePregnancies(state) {
     pt.pregnantSince = null;
     pt.dueDate = null;
     pt.pendingBaby = null;
-    if (!pb.recognized) return;
+    // 兼容老存档：只要标记了 pregnant + dueDate，除非明确 recognized === false，一律平安分娩！
+    if (pb.recognized === false) return;
 
-    const isMarital = Boolean(pb.isMarital);
+    const isMarital = Boolean(pb.isMarital && !isEx);
     const isGrand = Boolean(pb.isGrand);
     const tProf = rollChildTalentProfile(isGrand, isMarital);
     const tMeta = getChildTalentMeta(tProf.talent);
@@ -10822,10 +10826,13 @@ export function checkDuePregnancies(state) {
       state.marriage.suspicion = clamp((state.marriage.suspicion || 0) + 45, 0, 100);
       state.scandalLevel = clamp((state.scandalLevel || 0) + 25, 0, 100);
     }
-    addHighlight(state, isMarital ? '十月诞子' : '球星二代', `怀胎十月平安降生！迎来【${child.name}】（母亲：${pt.name}，${tMeta.label}·潜${child.talent}）！`);
-    addLog(state, `👶🎉 十月怀胎期满！【${pt.name}】平安诞下【${child.name}】（${tMeta.label} · 初始潜 ${child.talent}）！`);
+    addHighlight(state, isMarital ? '十月诞子' : '球星二代', `怀胎十月平安降生！迎来【${child.name}】（母亲：${isEx ? `${pt.name}·前女友` : pt.name}，${tMeta.label}·潜${child.talent}）！`);
+    addLog(state, `👶🎉 十月怀胎期满！【${isEx ? `前女友·${pt.name}` : pt.name}】平安诞下【${child.name}】（${tMeta.label} · 初始潜 ${child.talent}）！`);
     born.push(child);
-  });
+  };
+  (state.partners || []).forEach((pt) => deliverFrom(pt, false));
+  // 即使孕期女友后来被分手/断联进了 exPartners，孩子到期也会平安降生，绝不蒸发！
+  (state.exPartners || []).forEach((ex) => deliverFrom(ex, true));
   return born;
 }
 
@@ -11168,7 +11175,11 @@ export function tryBabyWithPartner(state, partnerId) {
       drama = state.pendingDrama;
     }
   }
-  const msg = drama ? `🚨 ${drama.title}` : (hit ? '好消息已加入上方处理区！' : `本次暂未怀上，再接再厉（好感 ${pt.affinity}）`);
+  const msg = drama
+    ? `🚨 ${drama.title}`
+    : (hit && state.pendingDrama
+      ? `已有待处理的感情大瓜（先处理上方事件再备孕），好感 ${pt.affinity}`
+      : `本次暂未怀上，再接再厉（好感 ${pt.affinity}）`);
   addLog(state, `👶 与【${pt.name}】备孕/共度春宵：${msg}`);
   return { ok: true, msg, drama };
 }
@@ -11720,11 +11731,29 @@ export function resolveDramaChoice(state, choiceId) {
     const sp = getSpouse(state);
     const locked = Boolean(state.marriage?.noDivorce);
     if (choiceId === 'cut_mistress') {
+      const cutTarget = state.partners.find((x) => x.id === d.mistressId);
+      if (cutTarget && cutTarget.pregnant && cutTarget.dueDate) {
+        if (!Array.isArray(state.exPartners)) state.exPartners = [];
+        state.exPartners.unshift({
+          name: cutTarget.name,
+          role: cutTarget.role || '女友',
+          isExSpouse: false,
+          splitCost: 0,
+          reason: '断联时仍在孕期（待产）',
+          date: state.date,
+          pregnant: true,
+          pregnantSince: cutTarget.pregnantSince,
+          dueDate: cutTarget.dueDate,
+          pendingBaby: cutTarget.pendingBaby || { motherName: cutTarget.name, isMarital: false, recognized: true },
+        });
+      }
       state.partners = state.partners.filter((x) => x.id !== d.mistressId);
       if (sp) sp.affinity = clamp(sp.affinity + 15, 0, 100);
       if (state.marriage) state.marriage.suspicion = 25;
       state.scandalLevel = Math.max(0, (state.scandalLevel || 0) - 10);
-      msg = `已忍痛与【${d.mistressName}】断联，妻子【${sp?.name || ''}】态度软化！`;
+      msg = cutTarget?.pregnant
+        ? `已与【${d.mistressName}】断联（她仍怀着孩子，预产期 ${cutTarget.dueDate} 会平安分娩进入子女档案！），妻子【${sp?.name || ''}】态度软化！`
+        : `已忍痛与【${d.mistressName}】断联，妻子【${sp?.name || ''}】态度软化！`;
     } else if (choiceId === 'refuse_divorce' && locked) {
       if (sp) sp.affinity = clamp(sp.affinity - 6, 20, 100);
       if (state.marriage) state.marriage.suspicion = 52;
