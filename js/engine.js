@@ -637,7 +637,94 @@ function buildSquad(clubName, teamStrength, formation, playerPos, playerName, pl
   }
 
   const assigned = assignPlayerToSquad(squad, playerPos, playerName, playerOvr, 50);
+  syncDisplacedStarterToBench({ name: clubName, squad: assigned.squad, bench }, playerName, []);
   return { ...assigned, bench };
+}
+
+function findRealPlayerBaseMeta(clubName, playerName) {
+  if (!playerName) return null;
+  const fullKey = clubName ? Object.keys(ALL_REAL_SQUADS).find((k) => clubName === k || (clubName.includes(k) && !/(U15|U17|U19|B队|二队)/.test(clubName))) : null;
+  if (fullKey && Array.isArray(ALL_REAL_SQUADS[fullKey])) {
+    const row = ALL_REAL_SQUADS[fullKey].find((r) => r && r[0] === playerName);
+    if (row) {
+      const [rName, rPos, rAge, rOvr, rPa, rNat] = row;
+      const cal = calibrateRealPlayerOvr(rOvr, rPa, rNat);
+      return { role: resolveRealPlayerPos(rName, rPos), age: rAge, ovr: cal.ovr, pa: cal.pa };
+    }
+  }
+  const rr = REAL_PLAYER_RATINGS[playerName];
+  if (rr) return { ovr: rr.ovr, pa: rr.pa };
+  return null;
+}
+
+// 同步被主角挤下首发的原主力（如多纳鲁马）到替补席，绝不让他从阵容里人间蒸发；若原主力重回首发则自动从替补席移出避免分身！
+export function syncDisplacedStarterToBench(club, playerName, clubTransfers = []) {
+  if (!club || !Array.isArray(club.squad)) return;
+  if (!Array.isArray(club.bench)) club.bench = [];
+  const activeStarterNames = new Set();
+  club.squad.forEach((p) => {
+    if (!p || p.isMe) return;
+    activeStarterNames.add(p.origName || p.name);
+  });
+  const latestByName = new Map();
+  (Array.isArray(clubTransfers) ? clubTransfers : []).forEach((t) => {
+    if (t?.name && !latestByName.has(t.name)) latestByName.set(t.name, t);
+  });
+  const soldOutNames = new Set();
+  latestByName.forEach((t, name) => {
+    if (t.dir === 'out') soldOutNames.add(name);
+  });
+
+  // 先移除已重回首发 11 人的替补席重复项（例如主角切到其他位置后原主力归位）
+  club.bench = club.bench.filter((b) => {
+    if (!b || b.isMe) return false;
+    const base = b.origName || b.name;
+    if (activeStarterNames.has(base)) return false;
+    return true;
+  });
+
+  const meSlot = club.squad.find((p) => p && p.isMe);
+  if (!meSlot) return;
+  const dispName = meSlot.origName;
+  if (!dispName || dispName === playerName || activeStarterNames.has(dispName) || soldOutNames.has(dispName)) return;
+
+  const existing = club.bench.find((b) => (b.origName || b.name) === dispName);
+  if (existing) {
+    existing.isDisplacedStarter = true;
+    // 把替补席上随赛季演化过的真实年龄/能力回写给 meSlot 备份字段，切位置归位时不回退成旧数据
+    meSlot.origOvr = existing.ovr ?? meSlot.origOvr;
+    meSlot.origPa = existing.pa ?? meSlot.origPa;
+    meSlot.origAge = existing.age ?? meSlot.origAge;
+    meSlot.origAffinity = existing.affinity ?? meSlot.origAffinity;
+    return;
+  }
+
+  const meta = findRealPlayerBaseMeta(club.name, dispName);
+  const dispOvr = meSlot.origOvr ?? meta?.ovr ?? meSlot.ovr ?? 70;
+  const dispPa = meSlot.origPa ?? meta?.pa ?? Math.max(dispOvr, meSlot.pa || dispOvr);
+  const dispAge = meSlot.origAge ?? meta?.age ?? (meSlot.age && meSlot.age !== 16 ? meSlot.age : 26);
+  const dispRole = meSlot.role || meta?.role || 'GK';
+  const dispLabel = meSlot.label || POSITIONS[dispRole]?.short || dispRole;
+  meSlot.origOvr = dispOvr;
+  meSlot.origPa = dispPa;
+  meSlot.origAge = dispAge;
+  if (meSlot.origAffinity === undefined && meSlot.affinity !== undefined) meSlot.origAffinity = meSlot.affinity;
+
+  club.bench.unshift({
+    id: `bn_disp_${meSlot.id || dispRole}_${dispName}`,
+    name: dispName,
+    origName: dispName,
+    role: dispRole,
+    label: dispLabel,
+    age: dispAge,
+    ovr: dispOvr,
+    origOvr: dispOvr,
+    pa: dispPa,
+    affinity: meSlot.origAffinity ?? meSlot.affinity ?? 60,
+    injuryDays: meSlot.origInjuryDays ?? 0,
+    isMe: false,
+    isDisplacedStarter: true,
+  });
 }
 
 export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, familiarity, secondaryPositions = [], posFamiliarity = null, playerObj = null) {
@@ -652,6 +739,10 @@ export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, fam
       ...p,
       name: isStaleClone && safeOrigName ? safeOrigName : baseName,
       ovr: isStaleClone && p.origOvr !== undefined ? p.origOvr : baseOvr,
+      age: isStaleClone && p.origAge !== undefined ? p.origAge : p.age,
+      pa: isStaleClone && p.origPa !== undefined ? p.origPa : p.pa,
+      affinity: isStaleClone && p.origAffinity !== undefined ? p.origAffinity : p.affinity,
+      injuryDays: isStaleClone && p.origInjuryDays !== undefined ? p.origInjuryDays : p.injuryDays,
       origName: safeOrigName || (baseName !== playerName ? baseName : undefined),
       origOvr: p.origOvr ?? (baseName !== playerName ? baseOvr : undefined),
       isMe: false,
@@ -699,6 +790,10 @@ export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, fam
             ...p,
             origName: p.origName || p.name,
             origOvr: p.origOvr ?? p.ovr,
+            origAge: p.origAge ?? p.age,
+            origPa: p.origPa ?? p.pa,
+            origAffinity: p.origAffinity ?? p.affinity,
+            origInjuryDays: p.origInjuryDays ?? p.injuryDays ?? 0,
             name: playerName,
             ovr: slotOvr,
             isMe: true,
@@ -4860,7 +4955,8 @@ export function refreshSquadRole(state) {
   (state.club.squad || []).forEach((p, idx) => {
     if (!p.id) p.id = `sq_${idx}_${p.name}`;
     if (p.injuryDays === undefined) p.injuryDays = 0;
-    seenTm.add(p.origName || p.name);
+    // 主角占据首发槽位时，p.origName 是被挤到替补席的原主力（如多纳鲁马），绝不能当重复项删掉！
+    seenTm.add(p.isMe ? p.name : (p.origName || p.name));
   });
   state.club.bench = (state.club.bench || []).filter((p, idx) => {
     if (!p.id) p.id = `bn_fix_${idx}_${p.name}`;
@@ -4869,6 +4965,7 @@ export function refreshSquadRole(state) {
     seenTm.add(p.name);
     return true;
   });
+  syncDisplacedStarterToBench(state.club, state.player.name, state.clubTransfers);
 
   state.club.squad.forEach((p) => {
     if (!p.isMe && !p.evolved && REAL_PLAYER_RATINGS[p.name]) {
@@ -5113,6 +5210,21 @@ export function refreshSquadRole(state) {
     addLog(state, `🧹 已修复阵型残影：移除了重复出现的【${state.player.name}】分身，原主力队友已归位并完整保留替补席！`);
   }
 
+  // 若替补席里已有被挤下去的原主力演化数据，排兵前先回写，防止切位置归位时回退年龄/能力
+  const curMeSlot = (state.club.squad || []).find((p) => p && p.isMe && p.origName && p.origName !== state.player.name);
+  if (curMeSlot && Array.isArray(state.club.bench)) {
+    const dispBench = state.club.bench.find((b) => (b.origName || b.name) === curMeSlot.origName);
+    if (dispBench) {
+      curMeSlot.origOvr = dispBench.ovr ?? curMeSlot.origOvr;
+      curMeSlot.origPa = dispBench.pa ?? curMeSlot.origPa;
+      curMeSlot.origAge = dispBench.age ?? curMeSlot.origAge;
+      curMeSlot.origAffinity = dispBench.affinity ?? curMeSlot.origAffinity;
+    } else if (curMeSlot.origAge === undefined) {
+      const m = findRealPlayerBaseMeta(state.club.name, curMeSlot.origName);
+      if (m?.age) curMeSlot.origAge = m.age;
+      if (m?.pa && curMeSlot.origPa === undefined) curMeSlot.origPa = m.pa;
+    }
+  }
   const ovr = calcOvr(state.player);
   const fam = state.player.posFamiliarity[state.player.position] ?? 50;
   const res = assignPlayerToSquad(state.club.squad, state.player.position, state.player.name, ovr, fam, state.player.secondaryPositions, state.player.posFamiliarity, state.player);
@@ -5120,6 +5232,8 @@ export function refreshSquadRole(state) {
   state.club.roleStatus = res.roleStatus;
   state.club.assignedPos = res.assignedPos || state.player.position;
   state.club.assignedOvr = res.assignedOvr ?? ovr;
+  // 同步被挤下首发的原主力到替补席（兼容旧存档即时修复！）
+  syncDisplacedStarterToBench(state.club, state.player.name, state.clubTransfers);
   // 同步本人槽位的真实年龄与对应位置总评（若客串/副位置首发则显示该位置真实评分，绝不拿门将评分冒充前锋！）
   [...(state.club.squad || []), ...(state.club.bench || [])].forEach((tm) => {
     if (tm && (tm.isMe || tm.name === state.player.name)) {

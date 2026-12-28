@@ -1416,7 +1416,7 @@ export function renderClubTab(state) {
             <tbody>
               ${(club.bench || []).map((b) => `
                 <tr>
-                  <td class="left"><strong>${b.isLoanReturn ? '📥 ' : b.isYouthPromo ? '🌟 ' : b.isNewSigning ? '🆕 ' : ''}${esc(b.name)}</strong>${(b.injuryDays || 0) > 0 ? ` <span class="pill pill-red tabular" style="font-size:9px">伤${b.injuryDays}天</span>` : ''}</td>
+                  <td class="left"><strong>${b.isLoanReturn ? '📥 ' : b.isYouthPromo ? '🌟 ' : b.isNewSigning ? '🆕 ' : b.isDisplacedStarter ? '🔄 ' : ''}${esc(b.name)}</strong>${b.isDisplacedStarter ? ` <span class="pill pill-gold" style="font-size:9px">竞争替补</span>` : ''}${(b.injuryDays || 0) > 0 ? ` <span class="pill pill-red tabular" style="font-size:9px">伤${b.injuryDays}天</span>` : ''}</td>
                   <td>${esc(b.label || b.role)}</td>
                   <td>${b.age || '--'}</td>
                   <td><strong>${b.ovr}</strong><span style="color:var(--ink-subtle);font-size:10px">/${b.pa || b.ovr}</span></td>
