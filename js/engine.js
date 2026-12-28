@@ -6030,7 +6030,19 @@ export function commitMatchResult(state, fixture, result) {
       addLog(state, `🟥 【停赛处罚】因本场染红${isViolent ? '（暴力行为追加处罚）' : ''}，你将在接下来的 ${banGames} 场${getSuspendBucketLabel(b)}比赛中被禁赛停赛！`);
       addHighlight(state, '红牌停赛', `染红遭禁赛：接下来 ${banGames} 场${getSuspendBucketLabel(b)}停赛（vs ${fixture.oppShort}）`);
     }
-    if (oppGoals === 0 && (result.playingPos || state.player.position) === 'GK') { ss.cleanSheets += 1; cs.cleanSheets += 1; }
+    if (oppGoals === 0 && ((result.playingPos || state.player.position) === 'GK' || (result.initialPlayingPos === 'GK' && result.gkEmergencyRush))) { ss.cleanSheets += 1; cs.cleanSheets += 1; }
+    // 临场变阵历练奖励：赛后提升客串位置熟练度
+    if (Array.isArray(result.shiftHistory) && result.shiftHistory.length > 0 && state.player?.posFamiliarity) {
+      const gainedSet = new Set();
+      result.shiftHistory.forEach((sh) => {
+        if (!sh?.to || !POSITIONS[sh.to] || gainedSet.has(sh.to)) return;
+        gainedSet.add(sh.to);
+        const curFam = Number(state.player.posFamiliarity[sh.to] || 0);
+        const bonusFam = sh.emergency ? 2 : 3;
+        state.player.posFamiliarity[sh.to] = clamp(curFam + bonusFam, 0, 100);
+        addLog(state, `🔄 【临场变阵历练】本场客串【${POSITIONS[sh.to].name}】（${sh.minute}'），位置熟练度 +${bonusFam}（当前 ${state.player.posFamiliarity[sh.to]}）。`);
+      });
+    }
 
     state.recentRatings.push(rating);
     if (state.recentRatings.length > 6) state.recentRatings.shift();

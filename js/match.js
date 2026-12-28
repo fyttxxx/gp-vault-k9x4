@@ -48,6 +48,388 @@ function getMatchPos(state, session) {
   return session?.playingPos || session?.fixture?.assignedPos || state?.club?.assignedPos || state?.player?.position || 'ST';
 }
 
+// ==================== 临场战术变阵规则（严格按比分局势驱动，门将↔外场极罕见） ====================
+const TACTICAL_SHIFT_RULES = {
+  trailing: {
+    ST: [
+      { to: 'LW', label: '拉边客串左边锋', reason: '对手收缩铁桶，拉到左路单挑边卫撕开防线' },
+      { to: 'RW', label: '拉边客串右边锋', reason: '斜插右路打对方体能下降的左后卫身后' },
+      { to: 'CAM', label: '回撤前腰接应组织', reason: '中锋被双中卫锁死，回撤拿球串联直塞破局' },
+    ],
+    LW: [
+      { to: 'ST', label: '内收顶上中锋强攻', reason: '落后压上抢点，直接冲击禁区正中完成终结' },
+      { to: 'RW', label: '左右换边爆破对手', reason: '边路被看死，与右边锋互换制造内切惊喜' },
+      { to: 'CAM', label: '内收前腰中路穿插', reason: '加强弧顶直塞与二点远射火力' },
+    ],
+    RW: [
+      { to: 'ST', label: '内收顶上中锋强攻', reason: '落后压上抢点，直插禁区寻找致命一击' },
+      { to: 'LW', label: '左右换边爆破对手', reason: '左右边锋互换位置，打懵对方防守重心' },
+      { to: 'CAM', label: '内收前腰中路穿插', reason: '收进中路用远射和直塞撕裂密集防线' },
+    ],
+    CAM: [
+      { to: 'ST', label: '顶上影锋/中锋抢点', reason: '阵型压成双前锋，直接前插禁区强吃对手中卫' },
+      { to: 'LW', label: '拉到左边锋送传中', reason: '扯开横向宽度，左路传中冲击高点' },
+      { to: 'RW', label: '拉到右边锋打突破', reason: '扯开右路空档，制造边中结合杀机' },
+    ],
+    CM: [
+      { to: 'CAM', label: '前提至前腰全力猛攻', reason: '解放进攻天性，直插对手肋部与弧顶区域' },
+      { to: 'ST', label: '前提客串中锋砸头球', reason: '落后绝境压上增加禁区高点与二点冲击', minMinute: 68 },
+      { to: 'LW', label: '拉到左边路提速冲击', reason: '用体能与冲击力拉爆对方右路' },
+      { to: 'RW', label: '拉到右边路提速冲击', reason: '右路套上撕开传中通道' },
+    ],
+    CDM: [
+      { to: 'CM', label: '前提中前卫推进反扑', reason: '撤下双后腰限制，向前推进加快传球节奏' },
+      { to: 'CAM', label: '冒险前压客串前腰', reason: '全线压上搏命一击，后插上远射与喂饼' },
+    ],
+    LB: [
+      { to: 'LW', label: '大幅压上客串左边锋', reason: '改打三后卫强攻！左后卫直接推上边锋爆破' },
+      { to: 'CM', label: '内收中场增加控球', reason: '踢成边后腰协助中路推进撕开缺口' },
+      { to: 'RB', label: '换边补位右后卫', reason: '打乱对手右路防守针对性部署' },
+    ],
+    RB: [
+      { to: 'RW', label: '大幅压上客串右边锋', reason: '改打三后卫强攻！右后卫直接推上边锋传中' },
+      { to: 'CM', label: '内收中场增加控球', reason: '内收形成局部人数优势推动进攻' },
+      { to: 'LB', label: '换边补位左后卫', reason: '错位冲击对方左路防区' },
+    ],
+    CB: [
+      { to: 'CDM', label: '前提到后腰抢断推进', reason: '前提一线就地反抢，直接把球送到前场' },
+      { to: 'CM', label: '前压中场争顶二点', reason: '压过中圈控制落点，发动波次强攻' },
+      { to: 'ST', label: '绝境客串中锋砸高空', reason: '经典中卫顶锋战术！直接冲进禁区争顶扳平', minMinute: 68 },
+    ],
+  },
+  leading: {
+    ST: [
+      { to: 'CAM', label: '回撤前腰协防串联', reason: '领先收缩阵型，回撤拦截出球并策动反击' },
+      { to: 'CM', label: '回撤中场扫荡耗时间', reason: '加强中场跑动覆盖，把胜果稳稳守住' },
+      { to: 'LW', label: '拉边回防兼顾反击', reason: '锁住对方右后卫插上，随时打身后反击' },
+      { to: 'RW', label: '拉右路回防打反击', reason: '回防封堵左路通道，趁对手压上偷袭' },
+    ],
+    LW: [
+      { to: 'LB', label: '回收边后卫协防', reason: '变阵五后卫稳守！回撤保护左路防线' },
+      { to: 'CM', label: '内收中场加强硬度', reason: '增加中路人数，拦截对手中路渗入' },
+      { to: 'RW', label: '左右换边牵制对手', reason: '用体能更充沛一侧牵制对方核心边卫' },
+    ],
+    RW: [
+      { to: 'RB', label: '回收边后卫协防', reason: '变阵五后卫稳守！回撤死守右路通道' },
+      { to: 'CM', label: '内收中场加强硬度', reason: '收紧中路空间消耗对手耐心' },
+      { to: 'LW', label: '左右换边牵制对手', reason: '换边协防压制对手主力进攻走廊' },
+    ],
+    CAM: [
+      { to: 'CM', label: '回撤中前卫控节奏', reason: '降低冒险直塞，稳稳倒脚把比赛控死' },
+      { to: 'CDM', label: '回收后腰加固屏障', reason: '退回禁区前沿锁死对手远射和直塞' },
+      { to: 'LW', label: '拉边协防边路通道', reason: '保护边路防区不给传中空间' },
+    ],
+    CM: [
+      { to: 'CDM', label: '回撤后腰死锁中路', reason: '全队站位收紧，化身禁区前铁闸' },
+      { to: 'CB', label: '回撤客串中卫踢三中卫', reason: '经典守成变阵！落位后防稳接高空传中', minMinute: 65 },
+      { to: 'RB', label: '拉边协防补位边卫', reason: '限制对方边锋起速传中' },
+    ],
+    CDM: [
+      { to: 'CB', label: '回撤客串中卫死守', reason: '直接嵌入中卫线变阵五后卫，死保胜局' },
+      { to: 'CM', label: '略微移动梳理控球', reason: '用安全传递消耗对方最后体能' },
+    ],
+    LB: [
+      { to: 'CB', label: '内收客串左中卫', reason: '变阵三中卫保护禁区腹地，严防高空球' },
+      { to: 'LW', label: '提前协防打反击', reason: '高位限制对方出球边卫插上' },
+    ],
+    RB: [
+      { to: 'CB', label: '内收客串右中卫', reason: '变阵三中卫守住禁区，锁死后点包抄' },
+      { to: 'RW', label: '提前协防打反击', reason: '压迫对手边路减少我方半场压力' },
+    ],
+    CB: [
+      { to: 'CDM', label: '小幅前提扫荡弧顶', reason: '盯死对手中路远射与二点抢射点' },
+    ],
+  },
+  tied: {
+    ST: [
+      { to: 'LW', label: '拉边客串左边锋', reason: '换位扯开中卫盯防，寻找单挑边卫机会' },
+      { to: 'RW', label: '拉边客串右边锋', reason: '换到右路内切制造错位射门空间' },
+      { to: 'CAM', label: '回撤伪九号串联', reason: '把中卫带出来，给插上队友让出空档' },
+    ],
+    LW: [
+      { to: 'RW', label: '左右边锋互换位置', reason: '僵持不下，左右换位打乱对手防守习惯' },
+      { to: 'ST', label: '内收客串中锋', reason: '改打抢点中锋直接威胁门前' },
+      { to: 'CAM', label: '内收前腰中路调度', reason: '到中路寻求配合撕开防线' },
+    ],
+    RW: [
+      { to: 'LW', label: '左右边锋互换位置', reason: '僵持不下，左右换位寻找新突破口' },
+      { to: 'ST', label: '内收客串中锋', reason: '前插禁区争抢关键破门机会' },
+      { to: 'CAM', label: '内收前腰中路调度', reason: '回收到中路用传球撬开防线' },
+    ],
+    CAM: [
+      { to: 'LW', label: '拉边客串左边锋', reason: '增加边路一对一爆破点' },
+      { to: 'RW', label: '拉边客串右边锋', reason: '换到右路切入制造冷箭' },
+      { to: 'CM', label: '回撤中前卫梳理进攻', reason: '增强中场掌控权再图后发' },
+      { to: 'ST', label: '顶上伪九号破僵', reason: '前插冲击防线寻找制胜一球' },
+    ],
+    CM: [
+      { to: 'CAM', label: '前提到前腰破僵局', reason: '压上制造直塞与弧顶远射威胁' },
+      { to: 'CDM', label: '退回后腰掌控发牌', reason: '先稳住攻守转换避免丢致命反击' },
+      { to: 'LW', label: '拉边错位打宽度', reason: '增加边路传中变化打破僵局' },
+    ],
+    CDM: [
+      { to: 'CM', label: '前提中前卫推进节奏', reason: '向前一步提速中场传递撕开防线' },
+      { to: 'CB', label: '内收稳固三中卫', reason: '保证后场出球安全并严防反击' },
+    ],
+    LB: [
+      { to: 'LW', label: '前提边锋加强突破', reason: '激活左路通道打破平衡' },
+      { to: 'RB', label: '左右边卫换边', reason: '改变攻防对位寻找突破口' },
+      { to: 'CB', label: '内收踢左中卫', reason: '稳住防线减少失误' },
+    ],
+    RB: [
+      { to: 'RW', label: '前提边锋加强突破', reason: '激活右路走廊制造传中威胁' },
+      { to: 'LB', label: '左右边卫换边', reason: '错位盯防对手核心攻击手' },
+      { to: 'CB', label: '内收踢右中卫', reason: '扎紧防线稳住局面' },
+    ],
+    CB: [
+      { to: 'CDM', label: '前压腰位出球组织', reason: '利用长传与推进打破中场僵局' },
+    ],
+  },
+};
+
+export function getTacticalShiftContext(session) {
+  const diff = (session?.myGoals || 0) - (session?.oppGoals || 0);
+  if (diff < 0) return { key: 'trailing', label: '落后强攻', diff };
+  if (diff > 0) return { key: 'leading', label: '领先稳守', diff };
+  return { key: 'tied', label: '僵持破局', diff };
+}
+
+// 获取当前比分与位置下所有合理的临场换位候选（严格遵守：门将↔外场微乎其微，除非已练副位置或终场绝境）
+export function getTacticalShiftOptions(state, session, { forAuto = false, allowEmergencyGk = false } = {}) {
+  const cur = getMatchPos(state, session);
+  const ctx = getTacticalShiftContext(session);
+  const minNow = Number(session?.minute || 0);
+  const secList = Array.isArray(state?.player?.secondaryPositions) ? state.player.secondaryPositions : [];
+  const famMap = state?.player?.posFamiliarity || {};
+  const mainPos = state?.player?.position;
+  const opts = [];
+
+  if (cur === 'GK') {
+    // 门将极少转外场：只有已注册外场副位置，或补时阶段落后时的极罕见「弃门冲锋」
+    secList.forEach((to) => {
+      if (to && to !== 'GK' && POSITIONS[to]) {
+        opts.push({
+          to,
+          label: `破格切换至副位置【${POSITIONS[to].name}】`,
+          reason: ctx.key === 'trailing'
+            ? `你有【${POSITIONS[to].name}】副位置功底！主帅豪赌让你脱下手套顶上前场！`
+            : `副位置特批轮换：客串【${POSITIONS[to].name}】登场考验`,
+          isSecondary: true,
+          emergency: false,
+          chance: clamp(78 + Math.round((famMap[to] || 35) * 0.2), 62, 95),
+        });
+      }
+    });
+    if (minNow >= 85 && ctx.diff < 0 && !opts.some((o) => o.to === 'ST')) {
+      opts.push({
+        to: 'ST',
+        label: '🧤→⚽ 弃门冲锋 · 客串中锋砸头球',
+        reason: `比赛进入尾声仍落后 ${Math.abs(ctx.diff)} 球！极罕见孤注一掷，冲进对方禁区争顶最后角球！`,
+        isSecondary: false,
+        emergency: true,
+        chance: 80,
+      });
+    }
+    return opts;
+  }
+
+  // 外场球员：读取当前比分对应的真实相邻变阵表（绝不混入门将！）
+  const rules = TACTICAL_SHIFT_RULES[ctx.key]?.[cur] || [];
+  rules.forEach((r) => {
+    if (!POSITIONS[r.to] || r.to === 'GK' || r.to === cur) return;
+    if (forAuto && r.minMinute && minNow < r.minMinute) return;
+    const fam = Number(famMap[r.to] ?? (r.to === mainPos ? 70 : secList.includes(r.to) ? 45 : 22));
+    const isTrained = r.to === mainPos || secList.includes(r.to) || fam >= 40;
+    const boss = Number(state?.relations?.boss || 58);
+    const approveChance = state?.godMode
+      ? 100
+      : clamp(Math.round(58 + (isTrained ? 18 : 0) + (fam - 30) * 0.25 + (boss - 50) * 0.3), 48, 95);
+    opts.push({ ...r, fam, isSecondary: secList.includes(r.to), isTrained, emergency: false, chance: approveChance });
+  });
+
+  // 如果球员的副位置/主位置不在该比分表中（非门将），也允许主动换回主位置或切副位置
+  [mainPos, ...secList].forEach((to) => {
+    if (!to || to === cur || to === 'GK' || !POSITIONS[to] || opts.some((o) => o.to === to)) return;
+    const fam = Number(famMap[to] ?? 45);
+    const boss = Number(state?.relations?.boss || 58);
+    opts.push({
+      to,
+      label: to === mainPos ? `申请回到主打【${POSITIONS[to].name}】` : `切至副位置【${POSITIONS[to].name}】`,
+      reason: to === mainPos ? '回到最熟悉的位置释放巅峰威力' : `启用已练成的副位置【${POSITIONS[to].name}】`,
+      fam,
+      isSecondary: secList.includes(to),
+      isTrained: true,
+      emergency: false,
+      chance: state?.godMode ? 100 : clamp(Math.round(74 + (fam - 30) * 0.2 + (boss - 50) * 0.25), 58, 96),
+    });
+  });
+
+  // 外场 → 门将：仅在极罕见应急（auto 0.8% 或已拥有 GK 副位置/熟练度 ≥35）下出现！
+  const hasGkSkill = mainPos === 'GK' || secList.includes('GK') || Number(famMap.GK || 0) >= 35;
+  if (allowEmergencyGk || (hasGkSkill && !forAuto)) {
+    opts.push({
+      to: 'GK',
+      label: allowEmergencyGk ? '🚨 戴上手套紧急客串门将' : '切换副位置【门将】',
+      reason: allowEmergencyGk
+        ? '一门突发重伤且换人名额用尽！极罕见名场面，全队推举你站上门线死守！'
+        : '启用你的门将功底镇守球门',
+      fam: Number(famMap.GK || 20),
+      isSecondary: secList.includes('GK'),
+      isTrained: hasGkSkill,
+      emergency: allowEmergencyGk,
+      chance: allowEmergencyGk ? 92 : clamp(Math.round(68 + (Number(famMap.GK || 35) - 30) * 0.25), 55, 92),
+    });
+  }
+
+  return opts;
+}
+
+// 生成「临场战术变阵」互动事件（主帅提出变阵 + 玩家可接受挑战 / 反提更合适位置 / 坚持原位）
+function buildTacticalShiftEvent(state, session, minute, { emergencyGkFromOutfield = false } = {}) {
+  const cur = getMatchPos(state, session);
+  const ctx = getTacticalShiftContext(session);
+  const rawOpts = getTacticalShiftOptions(state, session, { forAuto: true, allowEmergencyGk: emergencyGkFromOutfield });
+  if (!rawOpts.length) return null;
+
+  let chosen;
+  if (emergencyGkFromOutfield) {
+    chosen = rawOpts.find((o) => o.to === 'GK');
+  } else if (cur === 'GK') {
+    chosen = rawOpts.find((o) => o.emergency) || pick(rawOpts);
+  } else {
+    // 优先加权已训练过的相邻/副位置，提升真实感
+    const weighted = [];
+    rawOpts.forEach((o) => {
+      weighted.push(o);
+      if (o.isTrained) weighted.push(o);
+    });
+    chosen = pick(weighted);
+  }
+  if (!chosen) return null;
+
+  const alt = (!chosen.emergency && cur !== 'GK')
+    ? rawOpts.find((o) => o.to !== chosen.to && o.to !== 'GK')
+    : null;
+  const curName = POSITIONS[cur]?.name || cur;
+  const toName = POSITIONS[chosen.to]?.name || chosen.to;
+  const famNow = Number(state?.player?.posFamiliarity?.[chosen.to] ?? (chosen.to === state?.player?.position ? 75 : 25));
+  const adaptChance = state?.godMode ? 98 : clamp(Math.round(62 + (famNow - 25) * 0.42 + (chosen.isTrained ? 8 : 0)), 48, 94);
+
+  const choices = [
+    {
+      id: 'shift_accept',
+      label: chosen.emergency
+        ? (cur === 'GK' ? `🧤→⚽ 豁出去了！弃门冲进禁区客串【${toName}】！` : `🚨 接过手套！临危客串【${toName}】守住最后时间！`)
+        : `🔄 接受挑战！临场改踢【${toName}】！`,
+      sub: chosen.emergency
+        ? `极罕见名场面！本场剩余时间切换至${toName} · 成则载入队史头条`
+        : `适应把握 ${adaptChance}% · 主帅信任 +2 · 赛后【${toName}】熟练度 +3（后续回合直接按新位置剧情！）`,
+      stat: chosen.emergency ? 'bigGames' : 'decisions',
+      chance: adaptChance,
+      kind: 'tactical_shift',
+      targetPos: chosen.to,
+      shiftReason: chosen.reason,
+      isEmergency: Boolean(chosen.emergency),
+      highlightText: chosen.emergency
+        ? `临危名场面：从【${curName}】应急切换客串【${toName}】！`
+        : `接受主帅临场变阵（${ctx.label}），从【${curName}】改踢【${toName}】`,
+    },
+  ];
+
+  if (alt) {
+    const altName = POSITIONS[alt.to]?.name || alt.to;
+    const altFam = Number(state?.player?.posFamiliarity?.[alt.to] ?? 25);
+    const altChance = state?.godMode ? 96 : clamp(Math.round(58 + (altFam - 25) * 0.35 + ((state?.relations?.boss || 58) - 50) * 0.25), 44, 90);
+    choices.push({
+      id: 'shift_counter',
+      label: `💡 主动建言：“不如我去踢【${altName}】更杀伤！”`,
+      sub: `说服主帅改用你的方案（把握 ${altChance}% · 成则信任 +3 & 切至${altName}，败则按原位继续）`,
+      stat: 'decisions',
+      chance: altChance,
+      kind: 'tactical_shift',
+      targetPos: alt.to,
+      isCounterProposal: true,
+      shiftReason: `球员主动建言：${alt.reason}`,
+      isEmergency: false,
+      highlightText: `主动向主帅建言获采纳，从【${curName}】变阵至【${altName}】！`,
+    });
+  }
+
+  choices.push({
+    id: 'shift_keep',
+    label: `✋ 婉拒换位，坚守【${curName}】本位！`,
+    sub: chosen.emergency
+      ? `稳守原位指挥队友，保留本场位置数据`
+      : (session.pGoals > 0 ? `本场已有进球背书！留在【${curName}】继续开火（无负面惩罚）` : `坚持自己踢法，主帅信任可能微降 -1`),
+    stat: 'composure',
+    chance: 95,
+    kind: 'tactical_keep',
+    highlightText: `婉拒临场换位，坚守【${curName}】完成本场比赛`,
+  });
+
+  const isEmergency = Boolean(chosen.emergency);
+  return {
+    minute,
+    tag: isEmergency
+      ? (cur === 'GK' ? '🚨 极罕见 · 弃门冲锋' : '🚨 极罕见 · 客串守门')
+      : `🔄 临场变阵 · ${ctx.label}`,
+    title: isEmergency
+      ? (cur === 'GK'
+        ? `最后时刻仍落后 ${Math.abs(ctx.diff)} 球！主帅嘶吼：“冲进禁区砸头球！”`
+        : '一门重伤且换人名额用光！全队望向你：“谁来戴这副手套？！”')
+      : `比分 ${session.myGoals}-${session.oppGoals}！主帅挥手示意你从【${curName}】调去【${toName}】！`,
+    desc: `${chosen.reason}。你现在怎么回应这次临场战术挑战？`,
+    choices,
+  };
+}
+
+// 玩家在比赛中主动点击「🔄 申请换位」时结算
+export function requestMidMatchShift(state, session, toPos) {
+  if (!session || session.finished || session.usedManualShift || session.red > 0) {
+    return { ok: false, reason: '当前无法申请换位' };
+  }
+  const cur = getMatchPos(state, session);
+  if (!POSITIONS[toPos] || toPos === cur) {
+    return { ok: false, reason: '请选择不同的目标位置' };
+  }
+  const opts = getTacticalShiftOptions(state, session, { forAuto: false, allowEmergencyGk: false });
+  const opt = opts.find((o) => o.to === toPos);
+  if (!opt) {
+    return { ok: false, reason: cur === 'GK' ? '门将原则上不可临场转外场（除非已练副位置或终场落后）' : '该换位违背当前战术逻辑' };
+  }
+  session.usedManualShift = true;
+  session.showShiftPicker = false;
+  const roll = randInt(1, 100);
+  const approved = Boolean(state?.godMode) || roll <= opt.chance;
+  const curName = POSITIONS[cur]?.name || cur;
+  const toName = POSITIONS[toPos]?.name || toPos;
+  const ctx = getTacticalShiftContext(session);
+  if (approved) {
+    session.playingPos = toPos;
+    if (cur === 'GK' && opt.emergency) session.gkEmergencyRush = true;
+    if (!Array.isArray(session.shiftHistory)) session.shiftHistory = [];
+    session.shiftHistory.push({ minute: session.minute, from: cur, to: toPos, reason: opt.reason, emergency: Boolean(opt.emergency), source: 'manual' });
+    if (state?.relations) state.relations.boss = clamp((state.relations.boss || 58) + 1, 0, 100);
+    session.momentum = clamp(session.momentum + 8, 15, 85);
+    session.log.unshift({
+      min: session.minute,
+      text: `🔄 【主动变阵获批】主帅点头同意你的请求！你从【${curName}】调至【${toName}】（${ctx.label}），后续回合将按新位置踢球！`,
+      type: 'gold',
+    });
+    session.highlights.unshift(`${session.minute}' 主动申请从【${curName}】变阵至【${toName}】获批`);
+    session.lastBanner = { kind: 'save', text: `🔄 变阵获批：${curName} → ${toName}！后续回合切换新位置剧情` };
+    return { ok: true, approved: true, from: cur, to: toPos, banner: session.lastBanner };
+  }
+  if (state?.relations) state.relations.boss = clamp((state.relations.boss || 58) - 1, 0, 100);
+  session.log.unshift({
+    min: session.minute,
+    text: `✋ 主帅摇头拒绝了你换到【${toName}】的申请：“稳住，现在球队更需要你踢【${curName}】！”`,
+    type: 'info',
+  });
+  session.lastBanner = { kind: 'miss', text: `✋ 主帅婉拒换位，继续坚守【${curName}】` };
+  return { ok: true, approved: false, from: cur, to: toPos, banner: session.lastBanner };
+}
+
 function getEffectiveMatchStat(player, statKey, playingPos = null) {
   const st = player?.stats || {};
   const pVal = st[statKey] ?? 50;
@@ -652,6 +1034,12 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
     return {
     fixture,
     playingPos,
+    initialPlayingPos: playingPos,
+    usedTacticalShift: false,
+    usedManualShift: false,
+    showShiftPicker: false,
+    shiftHistory: [],
+    gkEmergencyRush: false,
     tacticId,
     isDerby,
     isEraRivalDerby,
@@ -847,6 +1235,29 @@ export function stepMatchToNextEvent(state, session) {
       session.usedBrawlEvent = true;
       session.activeEvent = buildDerbyBrawlEvent(state, session, targetMin);
       return session;
+    }
+
+    // 🔄 临场战术变阵：按比分局势触发位置调整挑战（门将↔外场极罕见！）
+    if (!session.usedTacticalShift && !session.inExtraTime && session.eventQueue.length >= 1) {
+      const scoreDiffNow = session.myGoals - session.oppGoals;
+      const hasOutfieldSec = Array.isArray(state.player.secondaryPositions) && state.player.secondaryPositions.some((c) => c && c !== 'GK');
+      let shiftEv = null;
+      if (isGkSession) {
+        if (hasOutfieldSec && targetMin >= 68 && (scoreDiffNow <= -1 || scoreDiffNow >= 3) && Math.random() < 0.12) {
+          shiftEv = buildTacticalShiftEvent(state, session, targetMin);
+        } else if (targetMin >= 85 && scoreDiffNow === -1 && Math.random() < 0.015) {
+          shiftEv = buildTacticalShiftEvent(state, session, targetMin);
+        }
+      } else if (targetMin >= 78 && scoreDiffNow >= 0 && Math.random() < 0.008) {
+        shiftEv = buildTacticalShiftEvent(state, session, targetMin, { emergencyGkFromOutfield: true });
+      } else if (targetMin >= 42 && targetMin <= 84 && Math.random() < 0.36) {
+        shiftEv = buildTacticalShiftEvent(state, session, targetMin);
+      }
+      if (shiftEv) {
+        session.usedTacticalShift = true;
+        session.activeEvent = shiftEv;
+        return session;
+      }
     }
 
     // 如果是死敌战且对手刚好有宿命仇敌，有机会直接触发「仇敌正面对决」特殊剧情！（门将切换为门前十指关对决）
@@ -1272,6 +1683,61 @@ export function resolveMatchChoice(state, session, choiceId) {
       session.log.unshift({ min: ev.minute, text: `🟨 主裁亮出${session.red ? '红牌将你罚下！' : '黄牌警告！'}球迷一片嘘声。`, type: 'opp-goal' });
       banner = { kind: 'miss', text: session.red ? '🟥 红牌离场！' : '🟨 吃到黄牌！' };
     }
+  } else if (choice.kind === 'tactical_shift') {
+    const fromPos = getMatchPos(state, session);
+    const toPos = choice.targetPos;
+    const fromName = POSITIONS[fromPos]?.name || fromPos;
+    const toName = POSITIONS[toPos]?.name || toPos;
+    if (choice.isCounterProposal && !success) {
+      if (state?.relations) state.relations.boss = clamp((state.relations.boss || 58) - 1, 0, 100);
+      session.log.unshift({ min: ev.minute, text: `✋ 主帅没有采纳你改踢【${toName}】的建议：“先照既定战术留在【${fromName}】踢！”`, type: 'info' });
+      banner = { kind: 'miss', text: `主帅驳回建言，继续留在【${fromName}】` };
+    } else {
+      session.playingPos = toPos;
+      if (fromPos === 'GK' && choice.isEmergency) session.gkEmergencyRush = true;
+      if (!Array.isArray(session.shiftHistory)) session.shiftHistory = [];
+      session.shiftHistory.push({
+        minute: ev.minute,
+        from: fromPos,
+        to: toPos,
+        reason: choice.shiftReason || '',
+        emergency: Boolean(choice.isEmergency),
+        source: choice.isCounterProposal ? 'counter' : 'coach',
+      });
+      if (state?.relations) state.relations.boss = clamp((state.relations.boss || 58) + (choice.isCounterProposal ? 3 : 2), 0, 100);
+      if (choice.isEmergency) {
+        state.player.fame += 12;
+        state.player.followers += 22000;
+      }
+      if (success) {
+        session.rating = clamp(session.rating + (choice.isEmergency ? 0.55 : 0.35), 4.5, 10);
+        session.momentum = clamp(session.momentum + 12, 15, 85);
+        session.log.unshift({ min: ev.minute, text: `🔄 【变阵奇效！】${choice.highlightText}，你迅速进入角色带动全队攻防！`, type: 'gold' });
+        session.highlights.unshift(`${ev.minute}' 🔄 ${choice.highlightText}`);
+        banner = { kind: 'goal', text: `🔄 临场变阵成功：${fromName} → ${toName}！后续切换新位置剧情` };
+      } else {
+        session.rating = clamp(session.rating + 0.05, 4.5, 10);
+        session.momentum = clamp(session.momentum + 4, 15, 85);
+        session.log.unshift({ min: ev.minute, text: `🔄 临场客串【${toName}】略显生疏，但你咬牙跑位完成战术任务（${fromName} → ${toName}）。`, type: 'info' });
+        session.highlights.unshift(`${ev.minute}' 临场咬牙客串【${toName}】`);
+        banner = { kind: 'save', text: `🔄 已改踢【${toName}】，慢慢寻找新位置节奏！` };
+      }
+      // 保证换位后至少还有 1 波回合体验新位置专属剧情！
+      if (ev.minute <= 86 && !session.eventQueue.some((m) => m > ev.minute)) {
+        session.eventQueue.push(Math.min(92, ev.minute + 5));
+      }
+    }
+  } else if (choice.kind === 'tactical_keep') {
+    const curName = POSITIONS[getMatchPos(state, session)]?.name || getMatchPos(state, session);
+    if (session.pGoals > 0) {
+      session.rating = clamp(session.rating + 0.15, 4.5, 10);
+      session.log.unshift({ min: ev.minute, text: `✋ 你用本场进球说话，主帅点头认可你坚守【${curName}】继续威胁对手！`, type: 'info' });
+      banner = { kind: 'save', text: `坚守【${curName}】获主帅认可` };
+    } else {
+      if (state?.relations) state.relations.boss = clamp((state.relations.boss || 58) - 1, 0, 100);
+      session.log.unshift({ min: ev.minute, text: `✋ ${choice.highlightText}，主帅皱眉望了一眼替补席。`, type: 'info' });
+      banner = { kind: 'save', text: `坚持踢【${curName}】本位` };
+    }
   } else {
     // team / safe（若玩家主动选择「收手倒脚打卡下班」，清空后续突发事件直接稳稳收官！）
     if (choice.id === 'no_mercy_stop') {
@@ -1687,6 +2153,9 @@ export function finishMatch(session, state = null) {
     allOutRival: Boolean(session.allOutRival),
     noMercyMode: Boolean(session.noMercyMode),
     playingPos: getMatchPos(state, session),
+    initialPlayingPos: session.initialPlayingPos || getMatchPos(state, session),
+    shiftHistory: Array.isArray(session.shiftHistory) ? session.shiftHistory : [],
+    gkEmergencyRush: Boolean(session.gkEmergencyRush),
     wentExtraTime: Boolean(session.extraTimeDone),
     wentShootout: Boolean(session.shootoutDone),
     ...(typeof session.soWon === 'boolean' ? { soWon: session.soWon } : {}),

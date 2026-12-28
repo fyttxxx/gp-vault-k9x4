@@ -40,7 +40,7 @@ import {
   getPregnancyInfo, checkDuePregnancies,
   getInvestmentSnapshot,
 } from './engine.js';
-import { TACTICS } from './match.js';
+import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext } from './match.js';
 import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
 import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js';
 import { WORLD_LEAGUES } from './leagues.js';
@@ -4150,6 +4150,44 @@ export function renderLiveMatchModal(state, session) {
           <div class="mini-metric"><div class="mini-metric-label">个人数据</div><div class="mini-metric-val">${session.pGoals}球 ${session.pAssists}助</div></div>
           <div class="mini-metric"><div class="mini-metric-label">体能</div><div class="mini-metric-val">${session.stamina}</div></div>
         </div>
+
+        ${(() => {
+          const curPosCode = session.playingPos || state.player.position || 'ST';
+          const curPosName = POSITIONS[curPosCode]?.name || curPosCode;
+          const shifts = Array.isArray(session.shiftHistory) ? session.shiftHistory : [];
+          const lastShift = shifts.length ? shifts[shifts.length - 1] : null;
+          const canManualShift = !session.finished && !session.shootout && !session.pendingVar && !session.pendingCelebration && !session.usedManualShift && session.red === 0;
+          return `
+            <div class="flex-between small" style="gap:6px;margin-bottom:6px;flex-wrap:wrap;align-items:center">
+              <span class="pill ${shifts.length ? 'pill-gold' : 'pill-soft'}" style="font-size:10.5px">
+                📍 ${lastShift ? `变阵：${esc(POSITIONS[lastShift.from]?.short || lastShift.from)} → ${esc(curPosName)}（${lastShift.minute}'）` : `位置：${esc(curPosName)}`}
+              </span>
+              ${canManualShift ? `<button type="button" class="pill pill-soft" data-action="${session.showShiftPicker ? 'close-mid-shift' : 'open-mid-shift'}" style="cursor:pointer;font-size:10.5px;font-weight:900">${session.showShiftPicker ? '✕ 收起换位' : '🔄 申请换位'}</button>` : session.usedManualShift && !session.finished ? `<span class="small muted">本场已申请换位</span>` : ''}
+            </div>
+          `;
+        })()}
+
+        ${session.showShiftPicker && !session.finished && !session.shootout ? (() => {
+          const ctx = getTacticalShiftContext(session);
+          const opts = getTacticalShiftOptions(state, session, { forAuto: false, allowEmergencyGk: false });
+          return `
+            <div class="match-event-box" style="border-color:var(--green)">
+              <div class="match-event-tag">🔄 临场申请换位 · ${esc(ctx.label)}（${session.myGoals}-${session.oppGoals}）</div>
+              <h3 class="match-event-title">向主帅主动提出战术换位挑战（每场限 1 次）</h3>
+              ${opts.length ? `
+                <div class="choice-list mt-6">
+                  ${opts.map((o) => `
+                    <button type="button" class="choice-btn" data-action="request-mid-shift" data-pos="${o.to}">
+                      <div class="choice-top"><span>${esc(o.label)}</span><span class="pill ${o.isTrained ? 'pill-green' : 'pill-soft'} tabular">${o.chance}%</span></div>
+                      <div class="choice-sub">${esc(o.reason)}</div>
+                    </button>
+                  `).join('')}
+                </div>
+              ` : `<div class="small muted mt-6">门将原则上不临场转外场（可先在球员页新增外场副位置，或终场前落后时触发弃门冲锋）。</div>`}
+              <button type="button" class="btn btn-sm btn-full mt-6" data-action="close-mid-shift">返回当前比赛事件</button>
+            </div>
+          `;
+        })() : ''}
 
         ${session.lastBanner ? `<div class="goal-banner">${esc(session.lastBanner.text)}</div>` : ''}
         ${session.inExtraTime && !session.finished ? `<div class="pill pill-gold" style="align-self:flex-start;margin-bottom:4px">⏱️ 加时赛 91'–120' · 取消客场进球，仍打平进入点球大战！</div>` : ''}

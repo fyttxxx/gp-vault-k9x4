@@ -44,7 +44,7 @@ import {
 import {
   createMatchSession, stepMatchToNextEvent, resolveMatchChoice, finishMatch,
   resolveCelebration, buildFanComments, resolveGoalGridShot, resolveShootoutRound,
-  resolveVarReview, resolveVarReaction,
+  resolveVarReview, resolveVarReaction, requestMidMatchShift,
 } from './match.js';
 import { SFX, isSoundEnabled, setSoundEnabled } from './audio.js';
 import { downloadTotyCardPng } from './cardExporter.js';
@@ -1927,6 +1927,30 @@ async function handleAction(action, target) {
       }
     }
     persist();
+    renderModal();
+    return;
+  }
+  if (action === 'open-mid-shift' && liveMatch) {
+    SFX.click();
+    liveMatch.showShiftPicker = true;
+    renderModal();
+    return;
+  }
+  if (action === 'close-mid-shift' && liveMatch) {
+    SFX.click();
+    liveMatch.showShiftPicker = false;
+    renderModal();
+    return;
+  }
+  if (action === 'request-mid-shift' && liveMatch) {
+    const out = requestMidMatchShift(state, liveMatch, target.dataset.pos);
+    if (out?.ok) {
+      if (out.approved) { SFX.upgrade(); toast(out.banner?.text || '临场变阵获批！', 'gold'); }
+      else { SFX.postHit(); toast(out.banner?.text || '主帅拒绝换位', 'danger'); }
+      persist();
+    } else if (out?.reason) {
+      toast(out.reason, 'danger');
+    }
     renderModal();
     return;
   }
