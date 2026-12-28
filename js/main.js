@@ -105,6 +105,7 @@ let liveMatch = null;
 let preMatchFixture = null;
 let selectedTactic = 'control';
 let selectedPress = 'humble';
+let selectedMatchPos = null;
 let negoOffer = null;
 let negoTerms = { wageMult: 1.0, years: 3, clauseMode: 'std' };
 let modalMode = null; // 'prematch' | 'match' | 'event' | 'season' | 'retire' | 'menu' | 'nego' | 'injuryChoice' | 'confirm'
@@ -319,7 +320,7 @@ function renderModal() {
   }
   elModal.classList.remove('hidden');
   if (modalMode === 'prematch' && preMatchFixture) {
-    elModal.innerHTML = renderPreMatchModal(state, preMatchFixture, selectedTactic, selectedPress);
+    elModal.innerHTML = renderPreMatchModal(state, preMatchFixture, selectedTactic, selectedPress, selectedMatchPos);
   } else if (modalMode === 'match' && liveMatch) {
     elModal.innerHTML = renderLiveMatchModal(state, liveMatch);
   } else if (modalMode === 'event' && state?.pendingEvent) {
@@ -545,6 +546,7 @@ function openNextMatchFlow() {
   }
 
   preMatchFixture = nextFix;
+  selectedMatchPos = state?.club?.assignedPos || state?.player?.position || null;
   modalMode = 'prematch';
   persist();
   render();
@@ -574,7 +576,7 @@ function startLiveMatch(fixture) {
   } else {
     SFX.whistle();
   }
-  liveMatch = createMatchSession(state, fixture, selectedTactic, pressCtx);
+  liveMatch = createMatchSession(state, fixture, selectedTactic, pressCtx, selectedMatchPos);
   stepMatchToNextEvent(state, liveMatch);
   modalMode = 'match';
   persist();
@@ -1813,6 +1815,12 @@ async function handleAction(action, target) {
   if (action === 'pick-tactic') {
     SFX.click();
     selectedTactic = target.dataset.tactic;
+    renderModal();
+    return;
+  }
+  if (action === 'pick-match-pos') {
+    SFX.click();
+    selectedMatchPos = target.dataset.pos || null;
     renderModal();
     return;
   }

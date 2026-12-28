@@ -6030,7 +6030,7 @@ export function commitMatchResult(state, fixture, result) {
       addLog(state, `🟥 【停赛处罚】因本场染红${isViolent ? '（暴力行为追加处罚）' : ''}，你将在接下来的 ${banGames} 场${getSuspendBucketLabel(b)}比赛中被禁赛停赛！`);
       addHighlight(state, '红牌停赛', `染红遭禁赛：接下来 ${banGames} 场${getSuspendBucketLabel(b)}停赛（vs ${fixture.oppShort}）`);
     }
-    if (oppGoals === 0 && state.player.position === 'GK') { ss.cleanSheets += 1; cs.cleanSheets += 1; }
+    if (oppGoals === 0 && (result.playingPos || state.player.position) === 'GK') { ss.cleanSheets += 1; cs.cleanSheets += 1; }
 
     state.recentRatings.push(rating);
     if (state.recentRatings.length > 6) state.recentRatings.shift();

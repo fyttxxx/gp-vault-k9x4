@@ -44,11 +44,16 @@ const GK_SYNERGY_BY_STYLE = {
   },
 };
 
-function getEffectiveMatchStat(player, statKey) {
+function getMatchPos(state, session) {
+  return session?.playingPos || session?.fixture?.assignedPos || state?.club?.assignedPos || state?.player?.position || 'ST';
+}
+
+function getEffectiveMatchStat(player, statKey, playingPos = null) {
   const st = player?.stats || {};
   const pVal = st[statKey] ?? 50;
+  const activePos = playingPos || player?.position || 'ST';
   const synMap = GK_SYNERGY_BY_STYLE[player?.gkStyle || 'shot_stopper'] || GK_SYNERGY_BY_STYLE.shot_stopper;
-  if (player?.position === 'GK' && synMap[statKey]) {
+  if (activePos === 'GK' && synMap[statKey]) {
     const [sKey, tKey] = synMap[statKey];
     return Math.round(pVal * 0.72 + (st[sKey] ?? pVal) * 0.16 + (st[tKey] ?? pVal) * 0.12);
   }
@@ -61,7 +66,7 @@ function getEffectiveMatchStat(player, statKey) {
 // 根据球员属性 + 技能 + 士气 + 体能 + 教练分析师计算行动成功率
 function calcChance(state, session, statKey, bonus = 0) {
   const p = state.player;
-  const statVal = getEffectiveMatchStat(p, statKey);
+  const statVal = getEffectiveMatchStat(p, statKey, getMatchPos(state, session));
   const moraleMod = (p.morale - 60) * 0.16;
   const staminaMod = session.stamina < 45 ? -10 : session.stamina < 65 ? -4 : 2;
   const analystBonus = (state.trainers.analyst || 0) * 3;
@@ -88,8 +93,15 @@ function calcChance(state, session, statKey, bonus = 0) {
 
 // 为当前突发事件注入已解锁的匹配主动技能
 function attachSkills(state, session, tags, choices) {
+  const activePos = getMatchPos(state, session);
+  const isGkPos = activePos === 'GK';
   const unlocked = MATCH_SKILLS
-    .filter((s) => (state.player.skills[s.id] || 0) > 0 && s.trigger.some((t) => tags.includes(t)))
+    .filter((s) => {
+      if ((state.player.skills[s.id] || 0) <= 0) return false;
+      const isGkOnlySkill = Array.isArray(s.positions) && s.positions.length === 1 && s.positions[0] === 'GK';
+      if (isGkPos ? (!s.positions?.includes('GK')) : isGkOnlySkill) return false;
+      return s.trigger.some((t) => tags.includes(t));
+    })
     .sort((a, b) => {
       // 优先展示匹配主事件标签（如 penalty）且等级更高的主动技能，避免扑点神技被排在后面永远上不了场
       const aPri = a.trigger.includes(tags[0]) ? 1 : 0;
@@ -99,8 +111,7 @@ function attachSkills(state, session, tags, choices) {
   unlocked.slice(0, 2).forEach((s) => {
     const lv = state.player.skills[s.id];
     const bonus = s.baseBonus + (lv - 1) * s.bonusPerLv;
-    // 严格区分防守扑救 / 传球助攻 / 射门得分技能，杜绝门将扑点、后卫长传或前锋头球抢点串台！
-    const isGkPos = state.player.position === 'GK';
+    // 严格区分防守扑救 / 传球助攻 / 射门得分技能，并按本场实际出战位置 playingPos 分流！
     const isGkOnly = Array.isArray(s.positions) && s.positions.length === 1 && s.positions[0] === 'GK';
     const isPassSkill = s.id === 'scalpel_pass' || s.id === 'gk_long_throw' || s.id === 'cb_build_up' || s.id === 'fb_inverted' || s.id === 'fb_cutback_cross'
       || ((s.trigger.includes('playmake') || s.trigger.includes('longpass') || s.trigger.includes('pass')) && !s.trigger.includes('shot') && !s.trigger.includes('onevone') && !s.trigger.includes('longshot'));
@@ -149,7 +160,7 @@ function attachSkills(state, session, tags, choices) {
   const allClubMates = isNatMatch ? [] : [...(state.club?.squad || []), ...(state.club?.bench || [])].filter((m) => m && !m.isMe && !isGkMate(m));
   const sonMate = allClubMates.find((m) => m.isSon);
   const bestBuddy = sonMate || getBestBuddy(state, session);
-  if (bestBuddy && state.player.position !== 'GK' && !tags.includes('defense') && (bestBuddy.isSon || bestBuddy.isNatMate || (bestBuddy.affinity || 0) >= 80) && Math.random() < (bestBuddy.isNatMate ? 0.35 : 0.45)) {
+  if (bestBuddy && getMatchPos(state, session) !== 'GK' && !tags.includes('defense') && (bestBuddy.isSon || bestBuddy.isNatMate || (bestBuddy.affinity || 0) >= 80) && Math.random() < (bestBuddy.isNatMate ? 0.35 : 0.45)) {
     const isParentSon = Boolean(bestBuddy.isSon);
     const isNat = Boolean(bestBuddy.isNatMate);
     choices.unshift({
@@ -231,7 +242,7 @@ function tagRiskChoices(choices) {
 
 // 生成一场比赛的突发事件剧本
 function buildSuddenEvent(state, session, minute) {
-  const pos = state.player.position;
+  const pos = getMatchPos(state, session);
   const isClutch = minute >= 83;
   const isDefender = pos === 'CB' || pos === 'CDM';
   const isFullback = pos === 'LB' || pos === 'RB';
@@ -588,9 +599,14 @@ function buildDerbyBrawlEvent(state, session, minute) {
 }
 
 // 创建一个互动比赛会话
-export function createMatchSession(state, fixture, tacticId = 'control', pressCtx = null) {
+export function createMatchSession(state, fixture, tacticId = 'control', pressCtx = null, playingPosOverride = null) {
   const isStarter = state.club.roleStatus === 'starter' && state.player.injuryDays === 0;
   const isSub = state.club.roleStatus === 'sub' && state.player.injuryDays === 0;
+  const playingPos = (playingPosOverride && POSITIONS[playingPosOverride])
+    ? playingPosOverride
+    : (fixture?.assignedPos && POSITIONS[fixture.assignedPos]
+      ? fixture.assignedPos
+      : (state.club?.assignedPos && POSITIONS[state.club.assignedPos] ? state.club.assignedPos : state.player.position));
   const allowRivalry = canFormRivalry(state, fixture);
   const rivalHeat = allowRivalry ? (state.rivals?.clubs?.[fixture.oppName]?.heat || 0) : 0;
   const nemesisHere = allowRivalry && Boolean(state.rivals?.nemesis && state.rivals.nemesis.clubName === fixture.oppName);
@@ -600,7 +616,7 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
   const allOutRival = allowRivalry && (Boolean(pressCtx?.allOutRival) || rivalHeat >= 65 || nemesisHere);
   const isCallUp = Boolean(fixture.isCallUp);
   const isStarterNow = (isCallUp ? (fixture.callUpRole === 'starter' || state.godMode) : isStarter) && state.player.injuryDays === 0;
-  const isGkPos = state.player.position === 'GK';
+  const isGkPos = playingPos === 'GK';
   const startsOnBench = !state.godMode && !isStarterNow;
   // 门将极少常规换人：若开局坐替补席，按真实足坛设为「一门伤退 / 一门直红罚下」突发救急！
   const gkEmergencyReason = (isGkPos && startsOnBench) ? (Math.random() < 0.65 ? 'injury' : 'red_card') : null;
@@ -635,6 +651,7 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
           : '';
     return {
     fixture,
+    playingPos,
     tacticId,
     isDerby,
     isEraRivalDerby,
@@ -750,7 +767,7 @@ export function stepMatchToNextEvent(state, session) {
     // 替补登场专属剧情！门将绝不走“常规58分钟替补奇兵换人”，而是真实的一门伤退/直红救急！
     if (session.startsOnBench && !session.subbedOn) {
       session.subbedOn = true;
-      const isGkSub = state.player.position === 'GK';
+      const isGkSub = getMatchPos(state, session) === 'GK';
       if (isGkSub) {
         const isRed = session.gkEmergencyReason === 'red_card';
         session.log.unshift({
@@ -789,7 +806,7 @@ export function stepMatchToNextEvent(state, session) {
       return session;
     }
     // 🤫 隐藏彩蛋：大比分领先 ≥ 3 球时触发「战车不松油门」（门将不强行触发前锋射门彩蛋）
-    const isGkSession = state.player.position === 'GK';
+    const isGkSession = getMatchPos(state, session) === 'GK';
     if (!isGkSession && session.myGoals - session.oppGoals >= 3 && !session.usedNoMercyEvent && (isGermanNoMercyEligible(state) || session.allOutRival)) {
       session.usedNoMercyEvent = true;
       session.activeEvent = {
@@ -1274,7 +1291,7 @@ export function resolveMatchChoice(state, session, choiceId) {
   const injuryTraitMult = state.player.injuryMult || 1;
   if (!state.godMode && Math.random() < (session.tacticId === 'protect' ? 0.008 : 0.025) * injuryTraitMult * (1 - (state.trainers.physio || 0) * 0.14)) {
     session.injuryDays = randInt(5, 16);
-    const injText = state.player.position === 'GK'
+    const injText = getMatchPos(state, session) === 'GK'
       ? `🩹 扑救落地手指/肩膀轻微挫伤，赛后需休养 ${session.injuryDays} 天。`
       : `🩹 对抗中脚踝轻微扭伤，赛后需休养 ${session.injuryDays} 天。`;
     session.log.unshift({ min: ev.minute, text: injText, type: 'opp-goal' });
@@ -1286,8 +1303,8 @@ export function resolveMatchChoice(state, session, choiceId) {
     session.red = 0;
   }
 
-  // ⚡ 技能连招窗口：按位置与触发技能类型严格分流（彻底杜绝门将扑救/出击后弹出「晃懵防线迎球爆射死角」！）
-  const isGkPos = state.player.position === 'GK';
+  // ⚡ 技能连招窗口：按本场实际出战位置 playingPos 与触发技能类型严格分流
+  const isGkPos = getMatchPos(state, session) === 'GK';
   const comboLimit = state.godMode ? 3 : 2;
   const comboChance = state.godMode ? 0.72 : session.isRivalMatch ? 0.55 : 0.45;
   const goalCapNow = session.noMercyMode ? 15 : 10;
@@ -1518,7 +1535,7 @@ export function buildFanComments(state, session) {
   const opp = session.fixture.oppShort;
   const won = session.myGoals > session.oppGoals;
   const lost = session.myGoals < session.oppGoals;
-  if (state.player.position === 'GK' && session.oppGoals === 0) {
+  if (getMatchPos(state, session) === 'GK' && session.oppGoals === 0) {
     return [
       { user: '门前叹息之墙', text: `零封！！${name}今晚这双手跟涂了强力胶一样，${opp}射得再猛也别想进！` },
       { user: '熬夜看球老哥', text: `后防线今天全靠${name}一个人擦屁股，不给本场MVP真说不过去！` },
@@ -1615,7 +1632,7 @@ export function finishMatch(session, state = null) {
     session.minute = 120;
     session.activeEvent = null;
     session.pendingCelebration = null;
-    const isGkSo = state.player.position === 'GK';
+    const isGkSo = getMatchPos(state, session) === 'GK';
     session.shootout = {
       isGkMode: isGkSo,
       round: 1,
@@ -1669,6 +1686,7 @@ export function finishMatch(session, state = null) {
     highlights: session.highlights,
     allOutRival: Boolean(session.allOutRival),
     noMercyMode: Boolean(session.noMercyMode),
+    playingPos: getMatchPos(state, session),
     wentExtraTime: Boolean(session.extraTimeDone),
     wentShootout: Boolean(session.shootoutDone),
     ...(typeof session.soWon === 'boolean' ? { soWon: session.soWon } : {}),

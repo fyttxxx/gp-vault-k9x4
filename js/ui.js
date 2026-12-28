@@ -3994,7 +3994,7 @@ export function renderProfileTab(state) {
 }
 
 // ==================== 7. 弹窗模板集合 ====================
-export function renderPreMatchModal(state, fixture, selectedTactic, selectedPress = 'humble') {
+export function renderPreMatchModal(state, fixture, selectedTactic, selectedPress = 'humble', selectedMatchPos = null) {
   const isNat = Boolean(fixture.isNationalMatch);
   const isCallUp = Boolean(fixture.isCallUp);
   const myTeamName = isNat ? `${state.nat.name}国家队` : (fixture.tempClubName || state.club.name);
@@ -4037,7 +4037,8 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
           你的身份：<strong>${(() => {
             if ((state.player.injuryDays || 0) > 0) return `🏥 伤病休战（剩余 ${state.player.injuryDays} 天，禁止登场 · 仅可观战）`;
             if (getSuspendMatchesLeft(state, fixture) > 0) return `🟥 红牌停赛禁赛（${getSuspendBucketLabel(getFixtureSuspendBucket(fixture))}剩余 ${getSuspendMatchesLeft(state, fixture)} 场 · 仅可观战）`;
-            const isGkPos = state.player.position === 'GK';
+            const curPlayPos = selectedMatchPos || state.club.assignedPos || state.player.position;
+            const isGkPos = curPlayPos === 'GK';
             if (isCallUp) {
               if (state.godMode || fixture.callUpRole === 'starter') return '临时抽调 · 临危首发（预计5次关键突发事件）';
               return isGkPos
@@ -4066,6 +4067,21 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
             </button>
           `).join('')}
         </div>` : `<div class="small muted" style="background:var(--bg-soft);padding:6px 10px;border-radius:6px;border:1.5px dashed rgba(23,26,28,.2)">青年赛阶段（${esc(state.club.squadLevel)}）不开启恩怨狠话，升入成年队（二队/一线队）后解锁！</div>`}
+        ${(state.player.secondaryPositions || []).length ? (() => {
+          const posOpts = [state.player.position, ...state.player.secondaryPositions].filter((c, i, a) => POSITIONS[c] && a.indexOf(c) === i);
+          const curPlayPos = selectedMatchPos || state.club.assignedPos || state.player.position;
+          return `
+            <div class="badge-navy" style="font-size:11.5px;align-self:flex-start">📍 本场出战位置（按所选位置触发专属剧情与评分）</div>
+            <div class="btn-row" style="flex-wrap:wrap;gap:6px">
+              ${posOpts.map((code) => {
+                const active = curPlayPos === code;
+                const posOvr = calcOvrAtPosition(state.player, code);
+                const roleTag = code === state.player.position ? '主' : '副';
+                return `<button type="button" class="btn btn-sm ${active ? 'btn-orange' : ''}" data-action="pick-match-pos" data-pos="${code}">${code === 'GK' ? '🧤' : '⚽'} ${esc(POSITIONS[code]?.short || code)}（${roleTag}·评${posOvr}）</button>`;
+              }).join('')}
+            </div>
+          `;
+        })() : ''}
         <div class="badge-navy" style="font-size:11.5px;align-self:flex-start">🧠 本场战术选择</div>
         <div class="choice-list">
           ${TACTICS.map((t) => `
@@ -4100,7 +4116,7 @@ export function renderLiveMatchModal(state, session) {
   return `
     <div class="modal-card">
       <div class="modal-header ${session.finished ? 'dark' : 'orange'}">
-        <span class="modal-title">${esc(f.type)} · ${session.finished ? '终场哨响' : '实时激战'}</span>
+        <span class="modal-title">${esc(f.type)}${session.playingPos && session.playingPos !== state.player.position ? ` · 客串${esc(POSITIONS[session.playingPos]?.short || session.playingPos)}` : ''} · ${session.finished ? '终场哨响' : '实时激战'}</span>
         <span class="pill pill-gold tabular">${session.minute}'</span>
       </div>
       <div class="modal-body">
