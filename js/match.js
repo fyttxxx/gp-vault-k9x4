@@ -1560,7 +1560,8 @@ export function finishMatch(session, state = null) {
   const isKoTie = !isLeg1Tie && Boolean(
     isLeg2Tie
     || f?.isCupFinal
-    || (f?.cupGroup && ['euro', 'domestic', 'ic', 'mega_cwc', 'intl', 'intl_ko', 'youth_nat'].includes(f.cupGroup) && f.cupStage !== 'group')
+    || (f?.cupGroup && ['euro', 'domestic', 'ic', 'mega_cwc', 'intl', 'intl_ko', 'youth_nat', 'youth_euro', 'youth_intl'].includes(f.cupGroup) && f.cupStage !== 'group' && f.cupStage !== 'league')
+    || (f?.type && /决赛|淘汰赛|附加赛|铜牌战/.test(f.type) && !/首回合|小组|联赛阶段|第\d+轮/.test(f.type))
   );
   const aggMy = isLeg2Tie ? (Number(f.firstLegMy || 0) + session.myGoals) : session.myGoals;
   const aggOpp = isLeg2Tie ? (Number(f.firstLegOpp || 0) + session.oppGoals) : session.oppGoals;

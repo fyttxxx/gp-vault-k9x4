@@ -6288,8 +6288,14 @@ export function commitMatchResult(state, fixture, result) {
 
   const trophyYear = fixture.tourYear || Number(String(fixture.date || '').slice(0, 4)) || state.seasonYear;
 
+  // 严格判定真正的决赛（排除半决赛 / 1/4决赛 / 8强 / 铜牌战，杜绝“欧冠半冠军 / 1/4冠军”！）
+  const isTrueFinal = Boolean(fixture.isCupFinal)
+    && !fixture.isBronzeMatch
+    && !/半决赛|1\/4决赛|8强|16强|32强|三四名|铜牌战/.test(fixture.type || '');
+  const wonFinal = typeof result?.soWon === 'boolean' ? result.soWon : isWon;
+
   // 奥运铜牌战与奥运决赛银牌结算
-  if (fixture.isOlympic && fixture.isBronzeMatch && isWon) {
+  if (fixture.isOlympic && fixture.isBronzeMatch && wonFinal) {
     const ys = ensureYouthNatState(state);
     const title = `🥉 ${fixture.cupLabel || '奥运男足'}铜牌`;
     ys.medals.unshift({ year: trophyYear, medal: 'bronze', label: title });
@@ -6301,7 +6307,7 @@ export function commitMatchResult(state, fixture, result) {
     if (state.olympicCampaign) state.olympicCampaign.phase = 'bronze';
   } else if (fixture.isOlympic && fixture.isCupFinal) {
     const ys = ensureYouthNatState(state);
-    if (isWon) {
+    if (wonFinal) {
       const title = `🥇 ${fixture.cupLabel || '奥运男足'}金牌`;
       ys.medals.unshift({ year: trophyYear, medal: 'gold', label: title });
       if (state.olympicCampaign) state.olympicCampaign.phase = 'champion';
@@ -6316,24 +6322,19 @@ export function commitMatchResult(state, fixture, result) {
     }
   }
 
-  // 严格判定真正的决赛（排除半决赛 / 1/4决赛 / 8强 / 铜牌战，杜绝“欧冠半冠军 / 1/4冠军”！）
-  const isTrueFinal = Boolean(fixture.isCupFinal)
-    && !fixture.isBronzeMatch
-    && !/半决赛|1\/4决赛|8强|16强|32强|三四名|铜牌战/.test(fixture.type || '');
-
   // 任意顶级杯赛/欧冠/国王杯/世俱杯/世界杯/超级杯决赛夺冠！
   if (isTrueFinal) {
     if (fixture.cupGroup === 'youth_nat' && state.youthNatCampaign) {
-      state.youthNatCampaign.phase = isWon ? 'champion' : 'runner_up';
+      state.youthNatCampaign.phase = wonFinal ? 'champion' : 'runner_up';
     } else if (fixture.cupGroup === 'intl_ko' && state.natCampaign) {
-      state.natCampaign.phase = isWon ? 'champion' : 'runner_up';
+      state.natCampaign.phase = wonFinal ? 'champion' : 'runner_up';
     } else if (fixture.cupGroup === 'euro' && state.euroCampaign) {
-      state.euroCampaign.phase = isWon ? 'champion' : 'runner_up';
+      state.euroCampaign.phase = wonFinal ? 'champion' : 'runner_up';
     } else if (fixture.cupGroup === 'mega_cwc' && state.cwcCampaign) {
-      state.cwcCampaign.phase = isWon ? 'champion' : 'runner_up';
+      state.cwcCampaign.phase = wonFinal ? 'champion' : 'runner_up';
     }
   }
-  if (isTrueFinal && isWon) {
+  if (isTrueFinal && wonFinal) {
     const tName = fixture.trophyName || `${fixture.type.replace(/决赛.*$/, '')}冠军`;
     const isMega = /超级大世俱杯/.test(tName);
     const isHuge = /欧冠|世俱杯|世界杯|奥运/.test(tName);
@@ -6608,6 +6609,34 @@ export function quickSimulateMatch(state, fixture) {
     pGoals = Math.min(pGoals, myGoals);
   }
 
+  // 快速模拟遇到决赛/单场淘汰赛或两回合次回合总比分战平 → 自动补模拟加时与点球分胜负，绝不再把 2-2 平局直接判负！
+  const isSimLeg1 = fixture.leg === 1;
+  const isSimLeg2 = fixture.leg === 2;
+  const isSimKo = !isSimLeg1 && Boolean(
+    isSimLeg2
+    || fixture.isCupFinal
+    || (fixture.cupGroup && ['euro', 'domestic', 'ic', 'mega_cwc', 'intl', 'intl_ko', 'youth_nat', 'youth_euro', 'youth_intl'].includes(fixture.cupGroup) && fixture.cupStage !== 'group' && fixture.cupStage !== 'league')
+    || /决赛|半决赛|1\/4|8强|16强|铜牌战/.test(fixture.type || '')
+  );
+  const simAggMy = isSimLeg2 ? (Number(fixture.firstLegMy || 0) + myGoals) : myGoals;
+  const simAggOpp = isSimLeg2 ? (Number(fixture.firstLegOpp || 0) + oppGoals) : oppGoals;
+  let wentExtraTime = false;
+  let wentShootout = false;
+  let soWon = undefined;
+  if (isSimKo && simAggMy === simAggOpp) {
+    wentExtraTime = true;
+    const etRoll = Math.random();
+    if (etRoll < 0.32) { myGoals += 1; }
+    else if (etRoll < 0.56) { oppGoals += 1; }
+    else {
+      wentShootout = true;
+      soWon = (!isInjuredOut && state.godMode) ? true : Math.random() < 0.52;
+      if (soWon) myGoals += 1;
+      else oppGoals += 1;
+      addLog(state, `🥅 【${fixture.type}】120 分钟加时战平，点球大战${soWon ? '惊险胜出' : '遗憾惜败'}（终场记分 ${myGoals}-${oppGoals}）！`);
+    }
+  }
+
   const baseRating = 6.2 + (myGoals > oppGoals ? 0.5 : myGoals === oppGoals ? 0.1 : -0.4) + pGoals * 0.85 + pAssists * 0.55 + (Math.random() - 0.4) * 0.8;
   const rating = isInjuredOut ? 0 : clamp(Number(baseRating.toFixed(1)), 5.0, 10.0);
   const isMvp = !isInjuredOut && (rating >= 8.3 || pGoals >= 2);
@@ -6615,6 +6644,9 @@ export function quickSimulateMatch(state, fixture) {
   const result = {
     myGoals, oppGoals, pGoals, pAssists, rating, isMvp,
     didNotPlay: isInjuredOut,
+    wentExtraTime,
+    wentShootout,
+    ...(typeof soWon === 'boolean' ? { soWon } : {}),
     yellow: (isInjuredOut || state.godMode) ? 0 : (Math.random() < 0.12 ? 1 : 0),
     red: 0,
     injuryDays: 0,

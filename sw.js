@@ -1,5 +1,5 @@
-// 自动生成的原子预缓存秒开 Service Worker（build 431fd03f1c）
-const CACHE_NAME = 'green-pitch-pwa-431fd03f1c';
+// 自动生成的原子预缓存秒开 Service Worker（build 89f295eac1）
+const CACHE_NAME = 'green-pitch-pwa-89f295eac1';
 const PRECACHE = ["./","index.html","styles.css","manifest.json","js/audio.js","js/cardExporter.js","js/config.js","js/engine.js","js/events.js","js/leaguePyramids.js","js/leagues.js","js/main.js","js/manager.js","js/managerUi.js","js/match.js","js/playerDb.js","js/realAssets.js","js/realPlayersData.js","js/realPlayersDataBatch3.js","js/realPlayersDataBatch4.js","js/realPlayersDataCompleteA.js","js/realPlayersDataCompleteB.js","js/realPlayersDataMore.js","js/realPlayersDataWorldC.js","js/storage.js","js/ui.js","assets/hero-stadium.jpg","assets/match-tunnel.jpg","assets/trophy-night.jpg"];
 
 self.addEventListener('install', (event) => {
