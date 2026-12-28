@@ -211,6 +211,18 @@ export function listSaveSlots() {
   return [1, 2, 3].map((slot) => {
     const data = loadGame(slot);
     if (!data) return { slot, empty: true };
+    const honorsList = Array.isArray(data.honors) ? data.honors : [];
+    let trophies = 0;
+    let personalAwards = 0;
+    honorsList.forEach((h) => {
+      const cat = String(h?.category || '');
+      const title = String(h?.title || '');
+      if (cat === 'personal' || /金靴|助攻王|金球|世界足球先生|最佳|MVP|金手套|雅辛|银靴|铜靴|一阵|阵容|新秀|金童/i.test(title)) {
+        personalAwards += 1;
+      } else if (!/银牌|铜牌|亚军/.test(title)) {
+        trophies += 1;
+      }
+    });
     return {
       slot,
       empty: false,
@@ -220,7 +232,9 @@ export function listSaveSlots() {
       date: data.date || '',
       pos: data.player?.position || 'ST',
       goals: data.careerStats?.goals || 0,
-      honors: (data.honors || []).length,
+      honors: honorsList.length,
+      trophies,
+      personalAwards,
     };
   });
 }

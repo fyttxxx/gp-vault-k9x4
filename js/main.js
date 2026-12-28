@@ -61,7 +61,7 @@ import {
   cloudListSlots, cloudUploadSlot, cloudDownloadSlot,
 } from './cloud.js';
 import {
-  renderSetupScreen, renderAttrTab, renderClubTab, renderCalendarTab,
+  renderCoverScreen, renderSetupScreen, renderChangelogModal, renderAttrTab, renderClubTab, renderCalendarTab,
   renderNationalTab, renderMyClubTab, renderProfileTab, renderPreMatchModal,
   renderLiveMatchModal, renderCareerEventModal, renderSeasonSummaryModal, renderSkillDraftModal,
   renderRetirementModal, renderOfferNegoModal, renderNatCallModal, renderCallUpModal,
@@ -113,6 +113,8 @@ let confirmReturnMode = null;
 let proposePartnerId = null;
 let fmPickFilter = { league: '全部', q: '' };
 let lastEventOutcome = null;
+let screenMode = 'cover'; // 'cover' | 'setup'（未进入存档时默认先展示独立封面首页）
+let changelogReturnMode = null;
 let secretTapCount = 0;
 let secretTapTimer = null;
 const AUTO_UPLOAD_INTERVAL_MS = 5 * 60 * 1000; // 5 分钟自动保存并上传周期
@@ -342,6 +344,8 @@ function renderModal() {
     const pt = (state.partners || []).find((x) => x.id === proposePartnerId);
     elModal.innerHTML = pt ? renderProposeModal(state, pt) : '';
     if (!pt) modalMode = null;
+  } else if (modalMode === 'changelog') {
+    elModal.innerHTML = renderChangelogModal();
   } else if (modalMode === 'menu') {
     const cloudInfo = {
       cfg: getCloudConfig(),
@@ -374,7 +378,13 @@ function render() {
     elHeader.classList.add('hidden');
     elBottomWrap.classList.add('hidden');
     elBottomNav.classList.add('hidden');
-    elContent.innerHTML = renderSetupScreen(setupState, listSaveSlots(), getActiveSlot());
+    const cloudInfo = {
+      cfg: getCloudConfig(),
+      session: getCloudSession(),
+    };
+    elContent.innerHTML = screenMode === 'setup'
+      ? renderSetupScreen(setupState, listSaveSlots(), getActiveSlot())
+      : renderCoverScreen(setupState, listSaveSlots(), getActiveSlot(), cloudInfo);
     renderModal();
     return;
   }
@@ -793,8 +803,52 @@ async function handleAction(action, target) {
     render();
     return;
   }
+  if (action === 'cover-new-game') {
+    SFX.click();
+    screenMode = 'setup';
+    render();
+    resetScrollTop();
+    return;
+  }
+  if (action === 'cover-back') {
+    SFX.click();
+    screenMode = 'cover';
+    render();
+    resetScrollTop();
+    return;
+  }
+  if (action === 'cover-load-local') {
+    SFX.click();
+    modalMode = 'menu';
+    renderModal();
+    return;
+  }
+  if (action === 'cover-load-cloud') {
+    SFX.click();
+    modalMode = 'menu';
+    renderModal();
+    const sess = getCloudSession();
+    if (sess && getCloudConfig().configured) refreshCloudSlotsUi(true);
+    setTimeout(() => {
+      document.getElementById('cloud-save-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    return;
+  }
+  if (action === 'open-changelog') {
+    SFX.click();
+    changelogReturnMode = modalMode;
+    modalMode = 'changelog';
+    renderModal();
+    return;
+  }
   if (action === 'close-modal') {
     SFX.click();
+    if (modalMode === 'changelog' && changelogReturnMode === 'menu') {
+      modalMode = 'menu';
+      changelogReturnMode = null;
+      renderModal();
+      return;
+    }
     if (modalMode === 'event' && state?.pendingEvent && !lastEventOutcome) return;
     if (modalMode === 'injuryChoice' && state?.pendingInjuryChoice) return;
     if (modalMode === 'season') state.pendingSeasonSummary = null;

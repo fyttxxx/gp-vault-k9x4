@@ -7,6 +7,7 @@ import {
   PERSONALITY_META, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, LICENSE_LEVELS,
   WEDDING_TIERS, AGENTS_POOL,
   PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
+  APP_VERSION, CHANGELOG,
 } from './config.js';
 import {
   calcOvr, calcOvrAtPosition, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
@@ -148,6 +149,90 @@ export function renderSeasonTrendSvg(state) {
   </div>`;
 }
 
+// ==================== 0. 独立游戏封面首页 & 版本更新日志 ====================
+export function renderCoverScreen(setup, slotsInfo = [], activeSlot = 1, cloudInfo = null) {
+  const slots = Array.isArray(slotsInfo) ? slotsInfo : [];
+  const usedCount = slots.filter((s) => !s.empty).length;
+  const hasSaved = Boolean(setup?.hasSaved);
+  const buildTag = (typeof window !== 'undefined' && window.__GP_BUILD__) ? ` · ${window.__GP_BUILD__}` : '';
+  const ci = cloudInfo || null;
+  const cloudBadge = ci?.session
+    ? `已登录：${esc(ci.session.user?.email || '云端账号')}`
+    : (ci?.cfg?.configured ? '登录即可跨设备读取' : '支持 Supabase 同步');
+  return `
+    <div class="card setup-hero photo-hero" style="min-height:calc(100vh - 56px);display:flex;flex-direction:column;justify-content:space-between;background-image:linear-gradient(180deg, rgba(10,20,16,0.48) 0%, rgba(10,20,16,0.82) 55%, rgba(8,14,12,0.95) 100%), url('assets/hero-stadium.jpg');padding:26px 18px 18px">
+      <div class="flex-between" style="align-items:flex-start;gap:8px">
+        <span class="pill pill-gold" style="font-size:10.5px;font-weight:900">⚽ 绿茵轨迹</span>
+        <button type="button" class="pill pill-soft" data-action="open-changelog" style="font-size:10.5px;cursor:pointer;border:1px solid rgba(255,255,255,0.35);background:rgba(16,32,48,0.68);color:#fff">
+          📋 ${esc(APP_VERSION)}${esc(buildTag)} · 更新日志
+        </button>
+      </div>
+
+      <div style="text-align:center;margin:28px 0 22px">
+        <div class="setup-logo" data-action="secret-tap" style="cursor:pointer;margin:0 auto 10px" title="绿茵轨迹">⚽</div>
+        <h1 class="setup-title" style="color:#fff;font-size:28px;text-shadow:0 3px 12px rgba(0,0,0,0.65);margin-bottom:6px">绿茵轨迹</h1>
+        <div style="color:#ffd166;font-weight:900;font-size:13px;letter-spacing:1.5px;margin-bottom:10px">足球球员生涯模拟</div>
+        <p class="setup-sub" style="color:rgba(255,255,255,0.88);font-size:12.5px;line-height:1.6">
+          从 15 岁青训少年到传奇名宿<br/>
+          真实多级别金字塔 · 欧冠两回合加时点球 · 云端跨设备续踢
+        </p>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        ${hasSaved ? `
+          <button class="btn-orange btn-full" style="padding:13px 14px;font-size:15px" data-action="continue-saved" type="button">
+            ▶ 继续游戏 · 槽位 ${activeSlot}（${esc(setup.savedHint)}）
+          </button>
+        ` : ''}
+        <button class="${hasSaved ? 'btn' : 'btn-orange'} btn-full" style="padding:12px 14px;font-size:14.5px;${hasSaved ? 'background:#fff;color:var(--navy);border:2px solid var(--navy)' : ''}" data-action="cover-new-game" type="button">
+          🎮 开始新游戏
+        </button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="btn" style="padding:11px 8px;background:rgba(255,255,255,0.92);color:var(--navy);border:1.5px solid rgba(255,255,255,0.4);flex-direction:column;gap:2px" data-action="cover-load-local" type="button">
+            <span style="font-size:13px;font-weight:900">📂 读取存档</span>
+            <span style="font-size:10px;opacity:.75">本地 ${usedCount}/3 · JSON导入</span>
+          </button>
+          <button class="btn" style="padding:11px 8px;background:rgba(37,99,235,0.92);color:#fff;border:1.5px solid rgba(147,197,253,0.6);flex-direction:column;gap:2px" data-action="cover-load-cloud" type="button">
+            <span style="font-size:13px;font-weight:900">☁️ 云端读取</span>
+            <span style="font-size:10px;opacity:.9">${cloudBadge}</span>
+          </button>
+        </div>
+        <button class="btn btn-full" style="padding:10px 12px;background:rgba(16,32,48,0.72);color:#fff;border:1.5px solid rgba(255,255,255,0.28)" data-action="open-fm-mode" type="button">
+          🎓 足球经理（FM 主帅）模式
+        </button>
+        <div class="small" style="text-align:center;color:rgba(255,255,255,0.7);margin-top:4px">
+          新设备不用先建临时球员，直接点「☁️ 云端读取」登录即可拉取云端存档
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderChangelogModal() {
+  const buildTag = (typeof window !== 'undefined' && window.__GP_BUILD__) ? ` · ${window.__GP_BUILD__}` : '';
+  return `
+    <div class="modal-card" style="max-width:480px">
+      <div class="modal-header dark">
+        <span class="modal-title">📋 版本更新日志（${esc(APP_VERSION)}${esc(buildTag)}）</span>
+        <button class="icon-btn" data-action="close-modal" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:72vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
+        ${CHANGELOG.map((entry, idx) => `
+          <div class="card compact" style="${idx === 0 ? 'border-color:var(--accent);background:#fff9f2' : ''}">
+            <div class="flex-between mb-4">
+              <strong style="font-size:13px;color:var(--navy)">${esc(entry.ver)} · ${esc(entry.title)}</strong>
+              <span class="pill ${idx === 0 ? 'pill-gold' : 'pill-soft'}" style="font-size:9.5px">${esc(entry.tag)}</span>
+            </div>
+            <ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;line-height:1.55;color:#2c3e50">
+              ${entry.items.map((it) => `<li style="margin-bottom:2px">${esc(it)}</li>`).join('')}
+            </ul>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
 // ==================== 1. 开局创建 & 青训学院概率抽取 ====================
 export function renderSetupScreen(setup, slotsInfo = null, activeSlot = 1) {
   const academy = setup.academy;
@@ -161,6 +246,10 @@ export function renderSetupScreen(setup, slotsInfo = null, activeSlot = 1) {
 
   return `
     <div class="card setup-hero photo-hero" style="background-image:linear-gradient(180deg, rgba(16,28,22,0.60) 0%, rgba(16,28,22,0.88) 100%), url('assets/hero-stadium.jpg')">
+      <div class="flex-between mb-6">
+        <button type="button" class="btn btn-sm" data-action="cover-back" style="background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.35)">← 返回封面</button>
+        <button type="button" class="btn btn-sm" data-action="cover-load-cloud" style="background:rgba(37,99,235,0.85);color:#fff;border:1px solid rgba(147,197,253,0.5)">☁️ 云端读取</button>
+      </div>
       <div class="setup-logo" data-action="secret-tap" style="cursor:pointer" title="点击开始你的绿茵故事">⚽</div>
       <h1 class="setup-title" style="color:#fff;text-shadow:0 2px 6px rgba(0,0,0,0.6)">绿茵轨迹 · 球员生涯</h1>
       <p class="setup-sub" style="color:rgba(255,255,255,0.92)">
@@ -4646,7 +4735,7 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
                   ${s.empty
                     ? `<div class="small muted mt-6">暂无存档（可开新档或导入）</div>`
                     : `<div class="small mt-6"><strong>${esc(s.name)}</strong> · ${s.pos} · ${s.age}岁</div>
-                       <div class="small muted tabular">${esc(s.club)} · ${s.goals}球 · ${s.honors}冠</div>`}
+                       <div class="small muted tabular">${esc(s.club)} · ${s.goals}球 · ${s.trophies ?? s.honors}冠${s.personalAwards ? `·${s.personalAwards}奖` : ''}</div>`}
                 </button>
               `).join('')}
             </div>
@@ -4664,7 +4753,7 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
         ` : ''}
 
         ${ci ? `
-          <div class="card compact" style="border-color:#2563eb;background:#f8fbff">
+          <div id="cloud-save-section" class="card compact" style="border-color:#2563eb;background:#f8fbff">
             <div class="card-head">
               <span class="badge-navy" style="background:#1d4ed8">☁️ 云存档（Supabase 独立账号）</span>
               ${ci.cfg?.configured && !ci.cfg?.fromWindow ? `<button class="btn btn-sm btn-ghost" data-action="cloud-toggle-cfg" type="button">${ci.cfgOpen ? '收起配置' : '配置'}</button>` : ''}
@@ -4783,8 +4872,11 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
             </div>
           `).join('') : `<div class="small muted">可直接点击右上角试玩「足球经理模式」，或退役后自动继承执教档案！</div>`}
         </div>
+        <button type="button" class="btn btn-sm btn-full mt-6" data-action="open-changelog" style="margin-bottom:2px">
+          📋 查看版本更新日志（${esc(APP_VERSION)} · 全部历史版本）
+        </button>
         <div data-action="secret-tap" style="text-align:center;font-size:10.5px;color:var(--ink-subtle);cursor:pointer;user-select:none;padding-top:4px">
-          绿茵轨迹 · Build v1.3.0
+          绿茵轨迹 · ${esc(APP_VERSION)}${(typeof window !== 'undefined' && window.__GP_BUILD__) ? ` · ${esc(window.__GP_BUILD__)}` : ''}
         </div>
       </div>
     </div>
