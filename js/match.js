@@ -48,24 +48,25 @@ function getMatchPos(state, session) {
   return session?.playingPos || session?.fixture?.assignedPos || state?.club?.assignedPos || state?.player?.position || 'ST';
 }
 
-// 赛场评分边际递减曲线（对齐 WhoScored / Sofascore / 队报真实尺度：7.5 优秀、8.5 惊艳、9.2 封神、9.7+ 史诗、10.0 凤毛麟角！）
+// 赛场评分边际递减曲线（常规对标 WhoScored/Sofascore：普通 6.8~7.5、梅西级爆发偶尔拿 10.0；炸鱼模式更容易打出 10.0！）
 function applyRatingDelta(session, delta) {
   const cur = Number(session.rating ?? 6.2);
   let next = cur;
   if (delta > 0) {
-    const scale = cur >= 9.6 ? 0.06
-      : cur >= 9.3 ? 0.11
-      : cur >= 8.8 ? 0.20
-      : cur >= 8.3 ? 0.30
-      : cur >= 7.8 ? 0.42
-      : cur >= 7.2 ? 0.56
-      : 0.74;
-    next = cur + delta * scale;
+    const scale = cur >= 9.6 ? 0.14
+      : cur >= 9.3 ? 0.22
+      : cur >= 8.8 ? 0.32
+      : cur >= 8.3 ? 0.42
+      : cur >= 7.8 ? 0.52
+      : cur >= 7.2 ? 0.64
+      : 0.78;
+    const godBoost = session.isGodMode ? 1.15 : 1.0;
+    next = cur + delta * scale * godBoost;
   } else {
-    const scale = cur >= 8.2 ? 1.15 : 1.0;
+    const scale = cur >= 8.2 ? 1.12 : 1.0;
     next = cur + delta * scale;
   }
-  session.rating = clamp(next, 4.2, 9.95);
+  session.rating = clamp(next, 4.2, 10.0);
   return session.rating;
 }
 
@@ -1069,6 +1070,7 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
     formState,
     formBanner,
     noMercyMode: false,
+    isGodMode: Boolean(state.godMode),
     usedNoMercyEvent: false,
     usedBrawlEvent: false,
     rivalHeat,
@@ -2152,9 +2154,21 @@ export function finishMatch(session, state = null) {
   session.finished = true;
   session.activeEvent = null;
   session.pendingCelebration = null;
-  // 真实 10.0 封顶门槛：只有零失球、零牌且打出 5球 / 4球2助 / 门将史诗级零封点球封神夜才能拿满分 10.0，其余封顶 9.8！
-  const isPerfectTen = session.yellow === 0 && session.red === 0 && session.oppGoals === 0 && session.rating >= 9.6
-    && (session.pGoals >= 5 || (session.pGoals >= 4 && session.pAssists >= 2) || (getMatchPos(state, session) === 'GK' && (session.highlights || []).length >= 6 && session.shootoutDone && session.soWon));
+  // 梅西级 10.0 判定：常规模式需戴帽+助攻 / 4球 / 2球2助 / 门将零封神扑夜；炸鱼模式打出戴帽 / 2球1助即可上 10.0！
+  const isGkEnd = getMatchPos(state, session) === 'GK';
+  const messiNight = session.red === 0 && (
+    session.pGoals >= 4
+    || (session.pGoals >= 3 && session.pAssists >= 1)
+    || (session.pGoals >= 2 && session.pAssists >= 2)
+    || (isGkEnd && session.oppGoals === 0 && (session.highlights || []).length >= 4)
+  );
+  const godPerfect = Boolean(state?.godMode || session.isGodMode) && session.red === 0 && (
+    session.pGoals >= 4
+    || (session.pGoals >= 3 && session.pAssists >= 1)
+    || (isGkEnd && session.oppGoals === 0 && (session.highlights || []).length >= 4)
+  );
+  const isPerfectTen = messiNight || godPerfect;
+  if (isPerfectTen && session.rating >= 9.5) session.rating = Math.min(10.0, session.rating + 0.35);
   session.rating = clamp(Number(session.rating.toFixed(1)), 4.2, isPerfectTen ? 10.0 : 9.8);
   const isMvp = (session.myGoals >= session.oppGoals && session.rating >= 7.6) || session.pGoals >= 2 || session.rating >= 8.5;
   const endLabel = session.shootoutDone ? '点球大战结束' : session.extraTimeDone ? '加时赛终场哨响' : '终场哨响';

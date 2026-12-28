@@ -1850,10 +1850,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'study_trust', name: '海外留学/成长信托', icon: '🎓', cost: 1000000, talent: 2, discipline: 6, happiness: 10, desc: '为孩子存下独立教育创业基金，全家安心感直接拉满。' },
 ];
 
-export const APP_VERSION = 'v1.4.5';
+export const APP_VERSION = 'v1.4.6';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.4.6',
+    tag: '平衡',
+    title: '优化 10.0 满分曲线：常规梅西级爆发可达，炸鱼模式畅拿满分',
+    items: [
+      '放宽过严的 10.0 门槛（取消必须零失球限制）：常规模式打出 4 球 / 3球1助 / 2球2助 / 门将零封神扑夜且评分达标，即可像梅西一样偶尔拿到 10.0。',
+      '炸鱼模式恢复爽感：正向加成提升至 1.15x，达成高光爆发即可自然冲击 10.0；普通发挥依旧维持写实分布。',
+    ],
+  },
   {
     ver: 'v1.4.5',
     tag: '平衡',
