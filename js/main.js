@@ -2822,9 +2822,15 @@ async function handleAction(action, target) {
     return;
   }
   if (action === 'home-play-pet') {
-    const res = playWithFamilyPet(state);
-    if (res.ok) { SFX.click(); toast(`${res.pet.icon} 陪【${res.pet.name}】玩得超开心，士气+5！`, 'good'); persist(); render(); }
-    else toast(res.reason, 'bad');
+    const res = playWithFamilyPet(state, target.dataset.uid || null);
+    if (res.ok) {
+      SFX.click();
+      toast(res.all && res.count >= 2
+        ? `🐾 陪家里 ${res.count} 只毛孩子玩疯了，士气+${res.moraleGain}！`
+        : `${res.pet.icon} 陪【${res.pet.name}】玩得超开心，士气+${res.moraleGain}！`, 'good');
+      persist();
+      render();
+    } else toast(res.reason, 'bad');
     return;
   }
   if (action === 'home-set-asset') {

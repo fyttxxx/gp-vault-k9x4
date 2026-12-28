@@ -3417,13 +3417,24 @@ export function renderProfileTab(state) {
       </div>
 
       <div class="card">
-        <div class="card-head"><span class="badge-navy">🐾 家庭萌宠</span><span class="small muted">${hl.pet ? '已收养' : '可从基金领养'}</span></div>
-        ${hl.pet ? `
-          <div class="flex-between" style="flex-wrap:wrap;gap:6px">
-            <div><strong style="font-size:14px">${hl.pet.icon} ${esc(hl.pet.name)}</strong><div class="small muted tabular">亲密度 ${hl.pet.bond}/100 · 每年自动从基金扣养护费</div></div>
-            <button class="btn btn-sm btn-orange" data-action="home-play-pet" type="button" ${hl.lastPetPlayDate === state.date ? 'disabled' : ''}>${hl.lastPetPlayDate === state.date ? '今天已陪玩' : '🎾 陪玩解压(+士气)'}</button>
+        <div class="card-head">
+          <span class="badge-navy">🐾 家庭萌宠（${(hl.pets || []).length}/6）</span>
+          ${(hl.pets || []).length >= 2
+            ? `<button class="btn btn-sm btn-orange" data-action="home-play-pet" type="button" ${hl.lastPetPlayDate === state.date ? 'disabled' : ''}>${hl.lastPetPlayDate === state.date ? '今天已陪玩' : '🎾 一起陪玩(+士气)'}</button>`
+            : `<span class="small muted">${(hl.pets || []).length ? '可继续领养至 6 只' : '可从基金领养'}</span>`}
+        </div>
+        ${(hl.pets || []).length ? `
+          <div class="stat-list mb-6">
+            ${(hl.pets || []).map((pItem) => `
+              <div class="ticker-item flex-between" style="flex-wrap:wrap;gap:6px">
+                <div><strong style="font-size:13.5px">${pItem.icon} ${esc(pItem.name)}</strong><div class="small muted tabular">亲密度 ${pItem.bond}/100 · 年养护费 ${formatMoney(FAMILY_PETS.find((x) => x.id === pItem.id)?.yearlyCost || 8000)}</div></div>
+                <button class="btn btn-sm btn-orange" data-action="home-play-pet" data-uid="${esc(pItem.uid)}" type="button" ${hl.lastPetPlayDate === state.date ? 'disabled' : ''}>${hl.lastPetPlayDate === state.date ? '已互动' : '🎾 陪玩'}</button>
+              </div>
+            `).join('')}
           </div>
-        ` : `
+        ` : ''}
+        ${(hl.pets || []).length < 6 ? `
+          ${(hl.pets || []).length ? `<div class="small muted mb-4">继续领养新毛孩子（支持同品种或混养，上限 6 只）：</div>` : ''}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
             ${FAMILY_PETS.map((pet) => `
               <button class="btn btn-sm" data-action="home-adopt-pet" data-id="${pet.id}" type="button" style="flex-direction:column;gap:2px;padding:6px">
@@ -3432,7 +3443,7 @@ export function renderProfileTab(state) {
               </button>
             `).join('')}
           </div>
-        `}
+        ` : `<div class="small muted">🎉 家里已经凑齐 6 只毛孩子，幸福感爆棚！</div>`}
       </div>
 
       <div class="card compact">

@@ -10905,6 +10905,7 @@ export function ensureHomeLifeState(state) {
       fundLedger: startFund > 0 ? [{ date: state.date || '2026-08-01', dir: 'in', tag: '家庭启动金', amount: startFund, note: '家人攒下的家庭备用金' }] : [],
       members: buildInitialFamilyMembers(state),
       pet: null,
+      pets: [],
       homeAssetId: null,
       familyLog: [{ date: state.date || '2026-08-01', text: '🏡 建起专属家庭档案，家人永远是你球场背后的港湾。' }],
       lastMatchInviteYear: 0,
@@ -10918,6 +10919,13 @@ export function ensureHomeLifeState(state) {
   if (typeof hl.fund !== 'number' || !Number.isFinite(hl.fund)) hl.fund = 0;
   if (typeof hl.happiness !== 'number' || !Number.isFinite(hl.happiness)) hl.happiness = 72;
   if (typeof hl.fundAutoRate !== 'number') hl.fundAutoRate = 0.15;
+  // 旧存档单宠物无损迁移至多宠物列表 hl.pets（上限 6 只）
+  if (!Array.isArray(hl.pets)) hl.pets = [];
+  if (hl.pet && typeof hl.pet === 'object' && !hl.pets.some((x) => x && (x.uid && hl.pet.uid ? x.uid === hl.pet.uid : x.name === hl.pet.name))) {
+    hl.pets.push({ ...hl.pet, uid: hl.pet.uid || `pet_mig_${hl.pet.id || '0'}` });
+  }
+  hl.pets = hl.pets.filter(Boolean).map((x, idx) => ({ ...x, uid: x.uid || `pet_${idx}_${x.id || 'p'}` }));
+  hl.pet = hl.pets[0] || null;
   (state.partners || []).forEach((pt) => ensurePartnerCareer(pt));
   return hl;
 }
@@ -10959,7 +10967,7 @@ export function getFamilyCashflowPreview(state) {
   const estPlayerWageYear = Math.round((state.club?.wage || 0) * 52 * (hl.fundAutoRate || 0));
   const yieldRate = Number((0.04 + yieldBonus).toFixed(2));
   const interestEst = Math.round((hl.fund || 0) * yieldRate);
-  const petCost = hl.pet ? (FAMILY_PETS.find((x) => x.id === hl.pet.id)?.yearlyCost || 8000) : 0;
+  const petCost = (hl.pets || []).reduce((sum, pItem) => sum + (FAMILY_PETS.find((x) => x.id === pItem.id)?.yearlyCost || 8000), 0);
   const totalIn = estPlayerWageYear + membersIn + spouseIn + gfIn + secretIn + interestEst;
   return { estPlayerWageYear, membersIn, spouseIn, gfIn, secretIn, yieldRate, interestEst, petCost, totalIn, netEst: totalIn - petCost };
 }
@@ -11022,12 +11030,13 @@ function settleHomeLifeSeason(state, passiveIncome = 0) {
   if (flow.petCost > 0) {
     const pay = Math.min(hl.fund, flow.petCost);
     hl.fund -= pay;
-    recordFundLedger(hl, { date: state.date, dir: 'out', tag: '宠物养护', amount: pay, note: `${hl.pet.name} 年度口粮与体检` });
+    const petCnt = (hl.pets || []).length;
+    recordFundLedger(hl, { date: state.date, dir: 'out', tag: '宠物养护', amount: pay, note: petCnt > 1 ? `共 ${petCnt} 只毛孩子年度口粮与体检` : `${hl.pets?.[0]?.name || '萌宠'} 年度口粮与体检` });
   }
   // 6) 全职太太 / 宠物温暖加成
   const sp = state.marriage ? (state.partners || []).find((p) => p.id === state.marriage.spouseId) : null;
   if (sp && sp.careerId === 'homemaker') hl.happiness = clamp(hl.happiness + 4, 10, 100);
-  if (hl.pet) hl.happiness = clamp(hl.happiness + 2, 10, 100);
+  if ((hl.pets || []).length > 0) hl.happiness = clamp(hl.happiness + Math.min(6, hl.pets.length * 2), 10, 100);
   const netYear = autoTake + memSum + flow.spouseIn + flow.gfIn + interest - flow.petCost;
   if (netYear !== 0) {
     addFamilyLog(hl, `${state.seasonYear - 1}季家庭基金净增 ${formatMoney(Math.max(0, netYear))}（余额 ${formatMoney(hl.fund)}）`, state.date);
@@ -11284,35 +11293,50 @@ export function meetWholesomePartner(state) {
   return { ok: true, partner: pt };
 }
 
+export const MAX_FAMILY_PETS = 6;
+
 export function adoptFamilyPet(state, petId) {
   const hl = ensureHomeLifeState(state);
   const pet = FAMILY_PETS.find((x) => x.id === petId);
   if (!pet) return { ok: false, reason: '未找到该宠物' };
+  if (hl.pets.length >= MAX_FAMILY_PETS) {
+    return { ok: false, reason: `家里毛孩子已满 ${MAX_FAMILY_PETS} 只啦，热闹得像小型宠物乐园！` };
+  }
   const payFromFund = hl.fund >= pet.adoptCost;
   if (!payFromFund && state.player.cash < pet.adoptCost) {
     return { ok: false, reason: `领养需 ${formatMoney(pet.adoptCost)}（基金与个人存款均不足）` };
   }
+  const sameCount = hl.pets.filter((x) => x.id === pet.id).length;
+  const displayName = sameCount > 0 ? `${pet.name} #${sameCount + 1}` : pet.name;
   if (payFromFund) {
     hl.fund -= pet.adoptCost;
-    recordFundLedger(hl, { date: state.date, dir: 'out', tag: `领养${pet.name}`, amount: pet.adoptCost, note: '家庭新增萌宠成员' });
+    recordFundLedger(hl, { date: state.date, dir: 'out', tag: `领养${displayName}`, amount: pet.adoptCost, note: '家庭新增萌宠成员' });
   } else {
     state.player.cash -= pet.adoptCost;
   }
-  hl.pet = { id: pet.id, name: pet.name, icon: pet.icon, bond: 78 };
+  const adopted = { uid: `pet_${Date.now().toString(36)}_${randInt(10, 999)}`, id: pet.id, name: displayName, icon: pet.icon, bond: 78 };
+  hl.pets.push(adopted);
+  hl.pet = hl.pets[0] || null;
   hl.happiness = clamp(hl.happiness + pet.happinessBonus, 10, 100);
-  addFamilyLog(hl, `${pet.icon} 欢迎新成员【${pet.name}】回家！家庭幸福度 +${pet.happinessBonus}！`, state.date);
-  return { ok: true, pet: hl.pet };
+  addFamilyLog(hl, `${pet.icon} 欢迎新成员【${displayName}】回家（当前共 ${hl.pets.length} 只萌宠）！家庭幸福度 +${pet.happinessBonus}！`, state.date);
+  return { ok: true, pet: adopted, count: hl.pets.length };
 }
 
-export function playWithFamilyPet(state) {
+export function playWithFamilyPet(state, petUid = null) {
   const hl = ensureHomeLifeState(state);
-  if (!hl.pet) return { ok: false, reason: '家里还没有领养宠物' };
+  if (!hl.pets.length) return { ok: false, reason: '家里还没有领养宠物' };
   if (hl.lastPetPlayDate === state.date) return { ok: false, reason: '今天已经陪毛孩子玩过啦，明天再互动吧！' };
   hl.lastPetPlayDate = state.date;
-  hl.pet.bond = clamp((hl.pet.bond || 78) + 6, 0, 100);
-  hl.happiness = clamp(hl.happiness + 3, 10, 100);
-  state.player.morale = clamp(state.player.morale + 5, 15, 100);
-  return { ok: true, pet: hl.pet };
+  const target = petUid ? hl.pets.find((x) => x.uid === petUid) : null;
+  if (target) {
+    target.bond = clamp((target.bond || 78) + 8, 0, 100);
+  } else {
+    hl.pets.forEach((pItem) => { pItem.bond = clamp((pItem.bond || 78) + 6, 0, 100); });
+  }
+  const multiMorale = hl.pets.length >= 3 ? 7 : hl.pets.length === 2 ? 6 : 5;
+  hl.happiness = clamp(hl.happiness + (hl.pets.length >= 2 ? 4 : 3), 10, 100);
+  state.player.morale = clamp(state.player.morale + multiMorale, 15, 100);
+  return { ok: true, pet: target || hl.pets[0], all: !target, count: hl.pets.length, moraleGain: multiMorale };
 }
 
 export function setFamilyHomeAsset(state, assetId) {

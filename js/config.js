@@ -1849,12 +1849,16 @@ export const PARTNER_CAREERS = [
   { id: 'homemaker', name: '全职顾家主心骨', icon: '🏡', annualIncome: 0, fundYieldBonus: 0, happinessBonus: 8, upgradeBase: 0, maxLv: 1, matchRe: /^全职/, desc: '虽无职场年薪，但全力打理家庭与育儿，全家幸福度大幅提升。' },
 ];
 
-// 家庭宠物库
+// 家庭宠物库（支持多只混养，上限 6 只！）
 export const FAMILY_PETS = [
   { id: 'golden', name: '金毛犬·土豆', icon: '🐕', adoptCost: 12000, yearlyCost: 8000, happinessBonus: 7, desc: '温顺黏人的大暖男，每天训练回家摇尾巴迎接你。' },
   { id: 'shiba', name: '柴犬·阿呆', icon: '🐕‍🦺', adoptCost: 15000, yearlyCost: 8000, happinessBonus: 7, desc: '表情包制造机，全家笑点担当，孩子最爱跟他疯跑。' },
   { id: 'ragdoll', name: '布偶猫·团子', icon: '🐈', adoptCost: 18000, yearlyCost: 6000, happinessBonus: 6, desc: '安静优雅的小仙女，最适合赛后窝在沙发上撸猫解压。' },
   { id: 'labrador', name: '拉布拉多·球球', icon: '🐶', adoptCost: 10000, yearlyCost: 8000, happinessBonus: 6, desc: '精力旺盛爱叼足球，完美陪娃在院子里练习停球！' },
+  { id: 'corgi', name: '柯基·短腿', icon: '🐾', adoptCost: 16000, yearlyCost: 7000, happinessBonus: 7, desc: '扭着电动小马达满屋跑，一秒治愈输球坏心情。' },
+  { id: 'british_shorthair', name: '英短·煤球', icon: '🐈‍⬛', adoptCost: 14000, yearlyCost: 5000, happinessBonus: 6, desc: '圆滚滚的佛系干饭猫，窝在沙发上看你踢欧冠回放。' },
+  { id: 'samoyed', name: '萨摩耶·棉花', icon: '🐻‍❄️', adoptCost: 22000, yearlyCost: 9000, happinessBonus: 8, desc: '微笑天使雪白毛团，带出门散步回头率爆表。' },
+  { id: 'border_collie', name: '边牧·闪闪', icon: '🐺', adoptCost: 25000, yearlyCost: 9000, happinessBonus: 8, desc: '狗界爱因斯坦，甚至能陪你做简单的球感反应训练！' },
 ];
 
 // 家庭基金日常/父母/品质生活/公益慈善开支（14 项分层，从 3 万小康消费到 5,000 万家族慈善基金会！）
@@ -1887,10 +1891,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.5.0';
+export const APP_VERSION = 'v1.5.1';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.5.1',
+    tag: '优化',
+    title: '家庭萌宠支持多只混养（上限 6 只）并新增 4 种毛孩子',
+    items: [
+      '宠物从单只升级为多只共存（最多 6 只，旧存档已领养宠物自动无损迁入），可重复领养并自动编号。',
+      '新增柯基·短腿、英短·煤球、萨摩耶·棉花、边牧·闪闪 4 种萌宠；年度养护费与幸福加成按总只数计算，支持单只或全家一起陪玩解压。',
+    ],
+  },
   {
     ver: 'v1.5.0',
     tag: '重大更新',
