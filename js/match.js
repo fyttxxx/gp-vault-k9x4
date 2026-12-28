@@ -1593,8 +1593,25 @@ export function finishMatch(session, state = null) {
     });
     return session;
   }
-  // 阶段 2：加时赛 120 分钟仍战平（或染红无法继续踢加时）→ 开启 5 轮「九宫格点球大战」！
-  if (state && !session.shootoutDone && isKoTie && aggMy === aggOpp) {
+  // 若球员已被红牌罚下且淘汰赛/决赛当前仍战平 → 不能继续亲自踢加时或点球，由少打一人的队友在场外模拟加时+点球分胜负，并保证写入 finalResult！
+  if (state && session.red > 0 && isKoTie && aggMy === aggOpp && !session.shootoutDone) {
+    session.shootoutDone = true;
+    const soWon = Math.random() < 0.42;
+    session.soWon = soWon;
+    if (soWon) session.myGoals += 1;
+    else session.oppGoals += 1;
+    session.log.unshift({
+      min: session.minute,
+      text: `🟥 你已被红牌罚下离场！少打一人的队友苦战至点球大战，最终${soWon ? '奇迹般顶住压力胜出' : '遗憾惜败'}（终场记分 ${session.myGoals}-${session.oppGoals}）！`,
+      type: soWon ? 'goal' : 'opp-goal',
+    });
+    session.lastBanner = {
+      kind: soWon ? 'goal' : 'miss',
+      text: soWon ? '🟥 染红离场 · 队友奇迹点球胜出！' : '🟥 染红离场 · 队友惜败点球大战',
+    };
+  }
+  // 阶段 2：加时赛 120 分钟仍战平（仅在未被红牌罚下时由玩家亲自踢点球！）→ 开启 5 轮「九宫格点球大战」！
+  if (state && session.red === 0 && !session.shootoutDone && isKoTie && aggMy === aggOpp) {
     session.minute = 120;
     session.activeEvent = null;
     session.pendingCelebration = null;
@@ -1625,7 +1642,9 @@ export function finishMatch(session, state = null) {
     });
     return session;
   }
-  session.minute = (session.extraTimeDone || session.inExtraTime || session.shootoutDone) ? 120 : 90;
+  const aggMyEnd = isLeg2Tie ? (Number(f.firstLegMy || 0) + session.myGoals) : session.myGoals;
+  const aggOppEnd = isLeg2Tie ? (Number(f.firstLegOpp || 0) + session.oppGoals) : session.oppGoals;
+  session.minute = (session.extraTimeDone || session.inExtraTime || (session.shootoutDone && session.red === 0)) ? 120 : (session.red > 0 ? session.minute : 90);
   session.finished = true;
   session.activeEvent = null;
   session.pendingCelebration = null;
@@ -1633,7 +1652,7 @@ export function finishMatch(session, state = null) {
   const isMvp = (session.myGoals >= session.oppGoals && session.rating >= 7.6) || session.pGoals >= 2 || session.rating >= 8.5;
   const endLabel = session.shootoutDone ? '点球大战结束' : session.extraTimeDone ? '加时赛终场哨响' : '终场哨响';
   const scoreSummary = isLeg2Tie
-    ? `次回合 ${session.myGoals}-${session.oppGoals}（总比分 ${aggMy}-${aggOpp}）`
+    ? `次回合 ${session.myGoals}-${session.oppGoals}（总比分 ${aggMyEnd}-${aggOppEnd}）`
     : `最终比分 ${session.myGoals}-${session.oppGoals}`;
   session.log.unshift({ min: session.minute, text: `${endLabel}！${scoreSummary}，你的赛后评分 ${session.rating.toFixed(1)}！`, type: 'info' });
   if (state) session.fanComments = buildFanComments(state, session);

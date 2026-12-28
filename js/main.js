@@ -1766,7 +1766,11 @@ async function handleAction(action, target) {
     }
     if (liveMatch.red > 0) {
       finishMatch(liveMatch, state);
-      liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
+      if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
+        liveMatch.fanComments = buildFanComments(state, liveMatch);
+        liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
+        persist();
+      }
       triggerFxBanner('RED CARD!', 'red', false, true);
       renderModal();
       return;
@@ -2685,9 +2689,13 @@ async function handleAction(action, target) {
     const txt = resolveVarReaction(state, liveMatch, target.dataset.kind);
     if (liveMatch.red > 0) {
       finishMatch(liveMatch, state);
-      liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
+      if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
+        liveMatch.fanComments = buildFanComments(state, liveMatch);
+        liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
+        persist();
+      }
       triggerFxBanner('RED CARD!', 'red', false, true);
-    } else if (liveMatch.finished && !liveMatch.finalSummary) {
+    } else if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
       liveMatch.fanComments = buildFanComments(state, liveMatch);
       liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
       SFX.whistle();
