@@ -1977,11 +1977,7 @@ export function renderNationalTab(state) {
                           <button class="btn btn-sm" data-action="dyn-friend-interact" data-name="${esc(tm.name)}" data-kind="coffee" type="button">☕+10</button>
                           <button class="btn btn-sm btn-orange" data-action="dyn-friend-interact" data-name="${esc(tm.name)}" data-kind="gift" type="button" ${p.cash < 15000 ? 'disabled' : ''}>🎁1.5w</button>
                         </div>`
-                      : tm.inDb
-                        ? `<button class="btn btn-sm btn-orange" data-action="meet-world-friend" data-name="${esc(tm.name)}" type="button" ${p.cash < tm.meetCost ? 'disabled' : ''}>结交(${formatMoney(tm.meetCost)})</button>`
-                        : tm.isRegen
-                          ? `<span class="pill pill-green" style="font-size:10px">新生代国脚</span>`
-                          : `<span class="pill pill-soft" style="font-size:10px">候补国脚</span>`
+                      : `<button class="btn btn-sm btn-orange" data-action="meet-world-friend" data-name="${esc(tm.name)}" type="button" ${p.cash < tm.meetCost ? 'disabled' : ''}>结交(${formatMoney(tm.meetCost)})</button>`
                   }
                 </div>
               `).join('')}

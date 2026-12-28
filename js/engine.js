@@ -9024,8 +9024,17 @@ export function meetWorldFriend(state, playerName) {
   ensureFriendMeta(state);
   if (!playerName || playerName === state.player.name) return { ok: false, reason: '无效好友对象' };
   if ((state.friendships[playerName] || 0) >= 65) return { ok: false, reason: `【${playerName}】已经是你的好友啦！` };
-  const wp = getWorldPlayerDb().find((x) => x.name === playerName);
-  if (!wp) return { ok: false, reason: '球员库中未找到该球员' };
+  const natTeammate = (getNationalTeamSquad(state)?.players || []).find((x) => x && !x.isMe && x.name === playerName);
+  const wp = getWorldPlayerDb().find((x) => x.name === playerName) || (natTeammate ? {
+    name: natTeammate.name,
+    pos: natTeammate.pos,
+    ovr: natTeammate.ovr,
+    age: natTeammate.age,
+    club: natTeammate.club,
+    nat: state.nat?.name || '国际',
+    isRegen: Boolean(natTeammate.isRegen),
+  } : null);
+  if (!wp) return { ok: false, reason: '球员库与当前国家队名单中均未找到该球员' };
   const ovr = wp.ovr || 72;
   const cost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
   if (state.player.cash < cost) return { ok: false, reason: `社交招待需 ${formatMoney(cost)}（现金不足）` };
