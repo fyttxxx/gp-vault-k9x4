@@ -1386,7 +1386,7 @@ export const CLUB_TIERS = [
     league: '欧洲五大联赛 / 顶级联赛',
     clubs: [
       { name: '皇家社会', short: '皇社', strength: 77, wage: 42000 },
-      { name: '亚特兰大', short: '真蓝', strength: 78, wage: 46000 },
+      { name: '亚特兰大', short: '亚特兰大', strength: 78, wage: 46000 },
       { name: '塞维利亚', short: '塞维', strength: 77, wage: 44000 },
       { name: '布莱顿', short: '海鸥', strength: 78, wage: 52000 },
       { name: '勒沃库森', short: '药厂', strength: 80, wage: 56000 },

@@ -538,7 +538,7 @@ export const YOUTH_POOLS_BY_COUNTRY = {
   意大利: [
     { name: '国际米兰U19', short: '国米' }, { name: 'AC米兰U19', short: '米兰' },
     { name: '尤文图斯U19', short: '尤文' }, { name: '那不勒斯U19', short: '那不' },
-    { name: '亚特兰大U19', short: '真蓝' }, { name: '罗马U19', short: '罗马' },
+    { name: '亚特兰大U19', short: '亚特兰大' }, { name: '罗马U19', short: '罗马' },
     { name: '拉齐奥U19', short: '拉齐' }, { name: '佛罗伦萨U19', short: '紫百' },
     { name: '博洛尼亚U19', short: '博洛' }, { name: '都灵U19', short: '都灵' },
     { name: '恩波利U19', short: '恩波' }, { name: '乌迪内斯U19', short: '乌迪' },
@@ -941,7 +941,7 @@ const OFFICIAL_RESERVE_NAMES = {
   毕尔巴鄂: { clubName: '毕尔巴鄂竞技B', shortName: '毕巴B' },
   尤文图斯: { clubName: '尤文图斯新一代', shortName: '尤文NG' },
   AC米兰: { clubName: 'AC米兰未来', shortName: '米兰U23' },
-  亚特兰大: { clubName: '亚特兰大U23', shortName: '真蓝U23' },
+  亚特兰大: { clubName: '亚特兰大U23', shortName: '亚特兰大U23' },
   国际米兰: { clubName: '国际米兰U23', shortName: '国米U23' },
   阿贾克斯: { clubName: '阿贾克斯青年队', shortName: 'Jong贾' },
   埃因霍温: { clubName: '埃因霍温青年队', shortName: 'JongP' },

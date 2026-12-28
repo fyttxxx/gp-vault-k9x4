@@ -794,7 +794,7 @@ const REAL_LEAGUE_POOLS = {
   seriea: [
     { name: '国际米兰', short: '国米' }, { name: 'AC米兰', short: '米兰' },
     { name: '尤文图斯', short: '尤文' }, { name: '那不勒斯', short: '那不' },
-    { name: '亚特兰大', short: '真蓝' }, { name: '罗马', short: '罗马' },
+    { name: '亚特兰大', short: '亚特兰大' }, { name: '罗马', short: '罗马' },
     { name: '拉齐奥', short: '拉齐' }, { name: '佛罗伦萨', short: '紫百' },
     { name: '博洛尼亚', short: '博洛' }, { name: '都灵', short: '都灵' },
     { name: '乌迪内斯', short: '乌迪' }, { name: '热那亚', short: '热那' },
@@ -5015,6 +5015,19 @@ export function refreshSquadRole(state) {
   if (fixedQualCount > 0) {
     addLog(state, `🧹 已修复 ${fixedQualCount} 场跨大洲错配的国家队预选赛对手，已全部替换为本大洲真实对手！`);
   }
+  // 旧存档简称修正：将“真蓝 / 真蓝U23”还原为正式简称“亚特兰大 / 亚特兰大U23”
+  const fixAtaShort = (v) => (v === '真蓝' ? '亚特兰大' : v === '真蓝U23' ? '亚特兰大U23' : v);
+  if (state.club?.shortName) state.club.shortName = fixAtaShort(state.club.shortName);
+  (state.fixtures || []).forEach((f) => {
+    if (f?.oppShort) f.oppShort = fixAtaShort(f.oppShort);
+    if (f?.tempClubShort) f.tempClubShort = fixAtaShort(f.tempClubShort);
+  });
+  (state.standings || []).forEach((r) => {
+    if (r?.short) r.short = fixAtaShort(r.short);
+  });
+  (state.ownedClubs || []).forEach((oc) => {
+    if (oc?.shortName) oc.shortName = fixAtaShort(oc.shortName);
+  });
   checkLeagueTitleClinched(state);
 
   // 旧存档兼容修复：若年满 18 岁且已有国家队出场记录却未标 capTied，按 FIFA 规则补锁唯一代表权！
