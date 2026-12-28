@@ -10,10 +10,34 @@ export const TACTICS = [
   { id: 'protect', name: '留力保护', desc: '受伤风险大幅降低，但进攻存在感稍弱', atkBonus: -4, defBonus: 2 },
 ];
 
+// 门将 15 项计分属性实战联动映射（主属性 72% + 关联属性 16% / 12%），让弹跳/敏捷/强壮/长短传/冷静/预判/决断/大心脏全部在比赛中真实生效！
+const GK_SYNERGY_MAP = {
+  gkDiving: ['jumping', 'agility'],
+  gkReflexes: ['agility', 'anticipation'],
+  gkHandling: ['jumping', 'strength'],
+  gkPositioning: ['anticipation', 'decisions'],
+  gkKicking: ['longPass', 'shortPass'],
+  longPass: ['gkKicking', 'ballControl'],
+  composure: ['decisions', 'bigGames'],
+};
+
+function getEffectiveMatchStat(player, statKey) {
+  const st = player?.stats || {};
+  const pVal = st[statKey] ?? 50;
+  if (player?.position === 'GK' && GK_SYNERGY_MAP[statKey]) {
+    const [sKey, tKey] = GK_SYNERGY_MAP[statKey];
+    return Math.round(pVal * 0.72 + (st[sKey] ?? pVal) * 0.16 + (st[tKey] ?? pVal) * 0.12);
+  }
+  if (statKey === 'heading' && st.jumping !== undefined) {
+    return Math.round(pVal * 0.80 + st.jumping * 0.20);
+  }
+  return pVal;
+}
+
 // 根据球员属性 + 技能 + 士气 + 体能 + 教练分析师计算行动成功率
 function calcChance(state, session, statKey, bonus = 0) {
   const p = state.player;
-  const statVal = p.stats[statKey] || 50;
+  const statVal = getEffectiveMatchStat(p, statKey);
   const moraleMod = (p.morale - 60) * 0.16;
   const staminaMod = session.stamina < 45 ? -10 : session.stamina < 65 ? -4 : 2;
   const analystBonus = (state.trainers.analyst || 0) * 3;
@@ -283,7 +307,7 @@ function buildSuddenEvent(state, session, minute) {
 
   if (pickType === 'corner_header') {
     const choices = tagRiskChoices(attachSkills(state, session, ['header', 'shot'], [
-      { id: 'near_post', label: '前点冲顶狮子甩头', sub: '依赖头球与跑位', stat: 'heading', chance: calcChance(state, session, 'heading', 0), kind: 'goal', highlightText: '力压两名后卫泰山压顶头球破门' },
+      { id: 'near_post', label: '前点冲顶狮子甩头', sub: '依赖头球+弹跳与跑位', stat: 'heading', chance: calcChance(state, session, 'heading', 0), kind: 'goal', highlightText: '力压两名后卫泰山压顶头球破门' },
       { id: 'back_flick', label: '后蹭摆渡给后点队友', sub: '聪明的团队做球', stat: 'anticipation', chance: calcChance(state, session, 'anticipation', 8), kind: 'assist', highlightText: '机敏前点头球后蹭助攻破门' },
     ]));
     return {
@@ -326,9 +350,9 @@ function buildSuddenEvent(state, session, minute) {
   if (isGk && (pickType === 'gk_longshot' || pickType === 'gk_corner_aerial' || pickType === 'gk_sweeper_pass' || pickType === 'gk_clutch_save')) {
     if (pickType === 'gk_longshot') {
       const choices = attachSkills(state, session, ['defense'], [
-        { id: 'gk_tip_over', label: '飞身单掌将球托出横梁！', sub: '依赖扑救 · 神扑上十佳球，评分大涨', stat: 'gkDiving', chance: calcChance(state, session, 'gkDiving', 3), kind: 'save', highlightText: '飞身单掌将世界波远射托出横梁！' },
-        { id: 'gk_parry_wide', label: '横移侧扑稳稳抱住/拨出底线', sub: '依赖手型与反应 · 稳健零脱手', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 6), kind: 'save', highlightText: '稳健侧扑没收对手禁区外重炮' },
-        { id: 'gk_wall_cmd', label: '高声指挥后卫封堵射门角度', sub: '依赖站位 · 稳压丢球概率', stat: 'gkPositioning', chance: calcChance(state, session, 'gkPositioning', 9), kind: 'safe', highlightText: '精准指挥防线逼偏对手远射' },
+        { id: 'gk_tip_over', label: '飞身单掌将球托出横梁！', sub: '依赖扑救+弹跳+敏捷 · 神扑上十佳球', stat: 'gkDiving', chance: calcChance(state, session, 'gkDiving', 3), kind: 'save', highlightText: '飞身单掌将世界波远射托出横梁！' },
+        { id: 'gk_parry_wide', label: '横移侧扑稳稳抱住/拨出底线', sub: '依赖手型+弹跳+强壮 · 稳健零脱手', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 6), kind: 'save', highlightText: '稳健侧扑没收对手禁区外重炮' },
+        { id: 'gk_wall_cmd', label: '高声指挥后卫封堵射门角度', sub: '依赖站位+预判+决断 · 稳压丢球概率', stat: 'gkPositioning', chance: calcChance(state, session, 'gkPositioning', 9), kind: 'safe', highlightText: '精准指挥防线逼偏对手远射' },
       ]);
       return {
         minute,
@@ -340,9 +364,9 @@ function buildSuddenEvent(state, session, minute) {
     }
     if (pickType === 'gk_corner_aerial') {
       const choices = attachSkills(state, session, ['defense'], [
-        { id: 'gk_claim', label: '霸气高空跃起稳稳摘球！', sub: '依赖手型 · 彻底瓦解角球威胁', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 5), kind: 'save', highlightText: '力压群雄稳稳摘下致命角球！' },
-        { id: 'gk_punch', label: '果断出击双拳击远解围！', sub: '依赖出击 · 保护小禁区统治力', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', 7), kind: 'save', highlightText: '霸气双拳出击击飞禁区高空球' },
-        { id: 'gk_org_box', label: '死守门线紧盯后点头球包抄', sub: '依赖站位与反应 · 化解近距离抢点', stat: 'gkReflexes', chance: calcChance(state, session, 'gkReflexes', 4), kind: 'save', highlightText: '门线上反应神速封堵近距离头球！' },
+        { id: 'gk_claim', label: '霸气高空跃起稳稳摘球！', sub: '依赖手型+弹跳+强壮 · 制空摘球不脱手', stat: 'gkHandling', chance: calcChance(state, session, 'gkHandling', 5), kind: 'save', highlightText: '力压群雄稳稳摘下致命角球！' },
+        { id: 'gk_punch', label: '果断出击双拳击远解围！', sub: '依赖出击+长短传 · 保护小禁区统治力', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', 7), kind: 'save', highlightText: '霸气双拳出击击飞禁区高空球' },
+        { id: 'gk_org_box', label: '死守门线紧盯后点头球包抄', sub: '依赖反应+敏捷+预判 · 化解近距离抢点', stat: 'gkReflexes', chance: calcChance(state, session, 'gkReflexes', 4), kind: 'save', highlightText: '门线上反应神速封堵近距离头球！' },
       ]);
       return {
         minute,
@@ -355,8 +379,8 @@ function buildSuddenEvent(state, session, minute) {
     if (pickType === 'gk_sweeper_pass') {
       const choices = attachSkills(state, session, ['longpass', 'pass', 'playmake'], [
         { id: 'gk_long_assist', label: buddy ? `大脚长传精准制导找【${buddy.name}】！` : '60 米手抛/大脚直塞打穿身后！', sub: buddy ? '死党反击默契加成！门将直接刷助攻！' : '诺伊尔式发动闪击，有机会刷助攻！', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', buddy ? 10 : 4), kind: 'assist', highlightText: buddy ? `60米神级手抛/大脚精准连线【${buddy.name}】单刀破门！` : '门将精确长传直接助攻队友单刀破门！' },
-        { id: 'gk_quick_roll', label: '快速手抛球发动边路快攻', sub: '依赖手型与长传 · 稳健策动反击', stat: 'longPass', chance: calcChance(state, session, 'longPass', 9), kind: 'assist', highlightText: '快发手抛球撕开对手尚未落位的防线' },
-        { id: 'gk_safe_build', label: '冷静短传中卫化解高位逼抢', sub: '依赖冷静 · 绝不后场玩火', stat: 'composure', chance: calcChance(state, session, 'composure', 14), kind: 'safe', highlightText: '门前冷静脚下摆脱化解逼抢' },
+        { id: 'gk_quick_roll', label: '快速手抛球发动边路快攻', sub: '依赖长传+出击+控球 · 稳健策动反击', stat: 'longPass', chance: calcChance(state, session, 'longPass', 9), kind: 'assist', highlightText: '快发手抛球撕开对手尚未落位的防线' },
+        { id: 'gk_safe_build', label: '冷静短传中卫化解高位逼抢', sub: '依赖冷静+决断+大心脏 · 绝不后场玩火', stat: 'composure', chance: calcChance(state, session, 'composure', 14), kind: 'safe', highlightText: '门前冷静脚下摆脱化解逼抢' },
       ]);
       return {
         minute,

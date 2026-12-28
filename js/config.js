@@ -478,13 +478,13 @@ export const POSITIONS = {
   },
   GK: {
     code: 'GK', name: '门将', short: '门将', group: 'GK',
-    // 现代门将四维融合总评模型：扑救五维 72% + 脚下出球 12% + 精神门线 10% + 身体素质 6%（总和精确 1.00）
-    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking', 'longPass', 'composure', 'anticipation'],
+    // 实况比例现代门将总评模型：扑救五维 78% + 身体素质(弹跳/敏捷/强壮) 8% + 脚下出球(长传/短传/控球) 8% + 精神门线(冷静/预判/决断/大心脏) 6%（精确 1.00）
+    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking', 'jumping', 'longPass', 'composure'],
     weights: {
-      gkReflexes: 0.18, gkDiving: 0.17, gkHandling: 0.13, gkPositioning: 0.13, gkKicking: 0.11,
-      shortPass: 0.04, longPass: 0.05, ballControl: 0.03,
-      composure: 0.04, anticipation: 0.03, decisions: 0.03,
-      agility: 0.03, strength: 0.03,
+      gkReflexes: 0.20, gkDiving: 0.18, gkHandling: 0.14, gkPositioning: 0.14, gkKicking: 0.12,
+      jumping: 0.03, agility: 0.03, strength: 0.02,
+      longPass: 0.04, shortPass: 0.02, ballControl: 0.02,
+      composure: 0.02, anticipation: 0.02, decisions: 0.01, bigGames: 0.01,
     },
   },
 };
@@ -590,6 +590,7 @@ export const STAT_CATEGORIES = [
     stats: [
       { key: 'stamina', name: '体能', desc: '影响下半场与补时阶段动作变形程度及出场时间。' },
       { key: 'strength', name: '强壮', desc: '影响背身倚人、高空对抗与扛住飞铲。' },
+      { key: 'jumping', name: '弹跳', desc: '影响门将高空摘球与飞扑高度，以及外场球员头球争顶制空能力。' },
       { key: 'injuryRes', name: '抗伤', desc: '降低比赛与高频训练中的拉伤、重伤概率。' },
     ],
   },

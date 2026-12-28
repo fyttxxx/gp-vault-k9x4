@@ -332,15 +332,15 @@ export function getPlayerGoldenBootRace(state) {
   return rows.sort((a, b) => b.goals - a.goals || Number(b.isMe) - Number(a.isMe));
 }
 
-// 现代门将四维融合总评拆解：扑救五维 72% + 脚下出球 12% + 精神门线 10% + 身体素质 6%
+// 实况比例现代门将总评拆解：扑救五维 78% + 身体素质 8% + 脚下出球 8% + 精神门线 6%
 export function calcGkOvrBreakdown(player) {
   const weights = POSITIONS.GK.weights;
   const stats = player?.stats || {};
   const groupDefs = [
     { id: 'gk', label: '🧤 扑救五维', keys: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'] },
+    { id: 'phys', label: '💪 身体制空', keys: ['jumping', 'agility', 'strength'] },
     { id: 'dist', label: '🎯 脚下出球', keys: ['longPass', 'shortPass', 'ballControl'] },
-    { id: 'mental', label: '🧠 精神门线', keys: ['composure', 'anticipation', 'decisions'] },
-    { id: 'phys', label: '💪 身体素质', keys: ['agility', 'strength'] },
+    { id: 'mental', label: '🧠 精神门线', keys: ['composure', 'anticipation', 'decisions', 'bigGames'] },
   ];
   let base = 0;
   const terms = [];
@@ -387,7 +387,7 @@ export function calcGkOvrBreakdown(player) {
   };
 }
 
-// 计算综合评分 OVR（门将采用独立纯五维规则，与外场球员完全分开计算）
+// 计算综合评分 OVR（门将采用实况比例四维模型，与外场球员分开计算）
 export function calcOvr(player) {
   if (player?.position === 'GK') {
     return calcGkOvrBreakdown(player).ovr;
@@ -415,14 +415,16 @@ export function xpForNextLevel(level) {
 export function getStatUpgradeInfo(player, statKey) {
   const meta = STAT_META[statKey];
   const pos = POSITIONS[player.position] || POSITIONS.ST;
+  const isGkPos = player.position === 'GK';
   const isCore = pos.core.includes(statKey);
+  const isGkWeightedSub = isGkPos && !isCore && Boolean(POSITIONS.GK.weights[statKey]);
   const current = player.stats[statKey];
   const cap = player.caps[statKey];
 
-  // 同类守恒规则：单项不能高于同类最低值 + 15
+  // 同类守恒规则：外场按组内最低值+15；门将仅限制「门将五维」组内均衡，绝不因射术/任意球/盘带锁死门将冷静/长传/控球/弹跳！
   const cat = STAT_CATEGORIES.find((c) => c.id === meta.category);
   const catMin = Math.min(...cat.stats.map((s) => player.stats[s.key]));
-  const blockedByBalance = current >= catMin + 15;
+  const blockedByBalance = (isGkPos && meta.category !== 'goalkeeping') ? false : current >= catMin + 15;
   const atCap = current >= cap;
 
   let tierMult = 1;
@@ -431,13 +433,18 @@ export function getStatUpgradeInfo(player, statKey) {
   else if (current >= 80) tierMult = 2;
 
   const base = 15000;
-  const roleMult = isCore ? 0.5 : 1.6;
+  // 门将成长节奏平衡：8 项核心 ×0.65（告别旧版纯5维半价秒满），7 项关联 ×0.85，纯外场 ×1.6
+  const roleMult = isGkPos
+    ? (isCore ? 0.65 : isGkWeightedSub ? 0.85 : 1.6)
+    : (isCore ? 0.5 : 1.6);
   const cost = Math.round(base * roleMult * tierMult);
 
   return {
     current,
     cap,
     isCore,
+    isGkWeightedSub,
+    roleMult,
     cost,
     catMin,
     blockedByBalance,
@@ -4574,14 +4581,28 @@ export function refreshSquadRole(state) {
     }
     if (isGkPos) {
       state._gkFormulaV2Migrated = true;
-      // 现代门将四维迁移：放宽关联出球/精神/身体属性的潜力上限，避免老存档门将死卡 86！
-      if (!state._gkFormulaV3Migrated) {
-        const gkKeys = ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'];
-        const gkCapRef = Math.max(84, Math.round(gkKeys.reduce((s, k) => s + (state.player.caps[k] || 84), 0) / gkKeys.length));
+      // 实况比例现代门将迁移（V4）：补齐新增「弹跳」属性并放开 15 项门将关联潜力上限，确保老档不再死卡 86！
+      const gkKeys = ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'];
+      const gkAvgVal = Math.round(gkKeys.reduce((s, k) => s + (st[k] || 60), 0) / gkKeys.length);
+      const gkCapRef = Math.max(84, Math.round(gkKeys.reduce((s, k) => s + (state.player.caps[k] || 84), 0) / gkKeys.length));
+      if (st.jumping === undefined) {
+        st.jumping = clamp(Math.max(Math.round(((st.strength || 60) + (st.agility || 60)) / 2), gkAvgVal - 4), 40, 99);
+      }
+      if (state.player.caps.jumping === undefined) {
+        state.player.caps.jumping = clamp(Math.max(st.jumping + 8, gkCapRef), 45, 99);
+      }
+      if (!state._gkFormulaV3Migrated || !state._gkFormulaV4Migrated) {
+        const capFloor = Math.max(gkCapRef, Math.max(...gkKeys.map((k) => state.player.caps[k] || 84)));
         Object.keys(POSITIONS.GK.weights).forEach((k) => {
-          state.player.caps[k] = clamp(Math.max(state.player.caps[k] || 75, (st[k] || 50) + 6, gkCapRef - 2), 45, 99);
+          state.player.caps[k] = clamp(Math.max(state.player.caps[k] || 78, (st[k] || 50) + 8, capFloor - 2), 45, 99);
         });
         state._gkFormulaV3Migrated = true;
+        state._gkFormulaV4Migrated = true;
+      }
+    } else if (st.jumping === undefined) {
+      st.jumping = clamp(Math.round(((st.strength || 60) + (st.agility || 60)) / 2), 38, 95);
+      if (state.player.caps.jumping === undefined) {
+        state.player.caps.jumping = clamp(Math.max(st.jumping + 8, state.player.caps.heading || 80), 45, 99);
       }
     }
   }

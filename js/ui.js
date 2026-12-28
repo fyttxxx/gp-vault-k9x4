@@ -616,9 +616,9 @@ export function renderAttrTab(state) {
         </div>
 
         <div class="small muted mb-6" style="padding:6px 8px;border-radius:7px;background:rgba(24,52,82,0.06);line-height:1.45">
-          ${p.position === 'GK' ? '🧤 <strong>现代门将综合加点指南</strong>' : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>`}（标 ★ 享半价）：<strong style="color:var(--orange)">${coreLabels}</strong>
+          ${p.position === 'GK' ? '🧤 <strong>实况比例门将加点指南</strong>（标 ★ 核心 ×0.65，关联项 ×0.85）' : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>（标 ★ 享半价）`}：<strong style="color:var(--orange)">${coreLabels}</strong>
           ${p.position === 'GK'
-            ? '<br/><span>采用<strong>现代门将四维融合模型</strong>：扑救五维 <strong>72%</strong> + 脚下出球(短传/长传/控球) <strong>12%</strong> + 精神门线(冷静/预判/决断) <strong>10%</strong> + 身体素质(敏捷/强壮) <strong>6%</strong>，只堆 5 项扑救无法封顶 99！</span>'
+            ? '<br/><span>按真实比例加权：扑救五维 <strong>78%</strong> + 身体制空(弹跳/敏捷/强壮) <strong>8%</strong> + 脚下出球(长传/短传/控球) <strong>8%</strong> + 精神门线(冷静/预判/决断/大心脏) <strong>6%</strong>；所有 15 项<strong>全部接入门将实战判定</strong>，且<strong>不受外场无关属性守恒锁死</strong>！</span>'
             : '<br/><span>门将属性位于末尾「🧤 门将」页签（外场总评不计入门将属性）。</span>'}
         </div>
 
@@ -627,7 +627,7 @@ export function renderAttrTab(state) {
           return `
             <div class="mb-8" style="padding:8px;border-radius:8px;border:1.5px solid var(--navy);background:#fff9f2">
               <div class="flex-between mb-6">
-                <span class="small" style="font-weight:900;color:var(--navy)">📐 现代门将总评四维构成</span>
+                <span class="small" style="font-weight:900;color:var(--navy)">📐 门将总评实况四维构成（15项实战联动）</span>
                 <span class="pill pill-gold tabular">OVR ${bd.ovr}</span>
               </div>
               <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-bottom:6px">
@@ -656,10 +656,10 @@ export function renderAttrTab(state) {
         <div class="subtabs">
           ${orderedCats.map((c) => {
             const isGkTab = c.id === 'goalkeeping';
-            const tabLabel = isGkTab ? (p.position === 'GK' ? '🧤 门将(72%)' : '🧤 门将') : c.name;
+            const tabLabel = isGkTab ? (p.position === 'GK' ? '🧤 门将(78%)' : '🧤 门将') : c.name;
             const hasGkWeight = p.position === 'GK' && c.stats.some((s) => POSITIONS.GK.weights[s.key]);
             const tabTitle = p.position === 'GK' && !isGkTab
-              ? (hasGkWeight ? '包含影响门将总评的出球/精神/身体关键属性' : '外场辅助属性（不计入门将总评）')
+              ? (hasGkWeight ? '包含按比例计入门将总评与实战判定的属性（不受外场守恒锁死）' : '外场专属属性（不影响门将总评与扑救五维）')
               : '';
             return `<button type="button" class="subtab ${(activeCat.id === c.id) ? 'active' : ''}" data-action="stat-cat" data-cat="${c.id}" ${tabTitle ? `title="${tabTitle}"` : ''}>${tabLabel}</button>`;
           }).join('')}
@@ -669,10 +669,10 @@ export function renderAttrTab(state) {
           const hitNames = activeCat.stats.filter((s) => POSITIONS.GK.weights[s.key]).map((s) => `${s.name}(${Math.round(POSITIONS.GK.weights[s.key] * 100)}%)`);
           return hitNames.length
             ? `<div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:#eefaf0;color:#1f6430;border:1px solid #9fd3ac">
-                💡 本页含现代门将<strong>计分属性</strong>：<strong>${hitNames.join('、')}</strong>，升级它们可继续提升门将总评并突破单维上限！
+                💡 本页含门将总评<strong>比例计分项</strong>：<strong>${hitNames.join('、')}</strong>（已接入门将实战判定，<strong>自由加点不被外场属性锁死</strong>）。
               </div>`
-            : `<div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:#fff2e5;color:#9a4300;border:1px solid #f0c299">
-                ⚠️ 本页为纯外场属性，<strong>不计入门将总评</strong>（可点「🧤 门将(72%)」或「传球/带球/精神/身体」提升总评）。
+            : `<div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:rgba(24,52,82,0.06);color:var(--navy);border:1px solid rgba(24,52,82,0.18)">
+                ℹ️ 本页为纯外场属性，<strong>不影响门将总评</strong>与扑救五维（仅在客串或特殊回合中生效，可按喜好自由选点）。
               </div>`;
         })() : ''}
 
@@ -705,7 +705,7 @@ export function renderAttrTab(state) {
                     ? `<span class="cap-hint">已达当前潜力上限</span>`
                     : info.blockedByBalance
                       ? `<span class="cap-hint">需先补强同组最低项（当前 ${info.catMin}，差值上限 15）</span>`
-                      : `<span class="stat-cost">+1 需 ${formatXp(info.cost)} 经验</span> ${info.isCore ? '（★核心半价）' : '（非核心 ×1.6）'}`
+                      : `<span class="stat-cost">+1 需 ${formatXp(info.cost)} 经验</span> ${p.position === 'GK' ? (info.isCore ? '（★门将核心 ×0.65）' : info.isGkWeightedSub ? '（门将关联 ×0.85）' : '（外场项 ×1.6）') : (info.isCore ? '（★核心半价）' : '（非核心 ×1.6）')}`
                   }
                 </div>
               </div>
