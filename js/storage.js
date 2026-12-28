@@ -7,6 +7,7 @@ const SLOT_KEYS = {
 };
 const ACTIVE_SLOT_KEY = 'green_pitch_active_slot_v1';
 const AUTO_BACKUP_KEY = 'green_pitch_auto_backup_v1';
+const PRE_MATCH_SNAPSHOT_KEY = 'green_pitch_pre_match_snapshot_v1';
 const COACH_ARCHIVE_KEY = 'green_pitch_coach_archives_v1';
 
 let lastSaveErr = null;
@@ -154,6 +155,49 @@ export function restoreAutoBackup(preferredSlot = null) {
   return { ok: true, slot: targetSlot, state: bk.state, name: bk.name };
 }
 
+// 赛前自动快照（每次实况开球前保存一份滚动快照，决赛或关键战遇异常可一键回档重踢！）
+export function savePreMatchSnapshot(state, fixture, slot = getActiveSlot()) {
+  try {
+    if (!state?.player || !state?.club) return false;
+    const snap = JSON.parse(JSON.stringify(state));
+    compactSaveState(snap);
+    localStorage.setItem(PRE_MATCH_SNAPSHOT_KEY, JSON.stringify({
+      savedAt: new Date().toISOString(),
+      slot: Number(slot) || 1,
+      matchLabel: fixture?.type || '实况比赛',
+      oppShort: fixture?.oppShort || fixture?.oppName || '',
+      date: state.date || '',
+      state: snap,
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getPreMatchSnapshot() {
+  try {
+    const raw = localStorage.getItem(PRE_MATCH_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (!obj?.state?.player || !obj?.state?.club) return null;
+    return obj;
+  } catch {
+    return null;
+  }
+}
+
+export function restorePreMatchSnapshot() {
+  const snap = getPreMatchSnapshot();
+  if (!snap) return { ok: false, reason: '暂无赛前快照' };
+  const targetSlot = SLOT_KEYS[snap.slot] ? snap.slot : getActiveSlot();
+  if (slotHasData(targetSlot)) backupSlotBeforeOverwrite(targetSlot);
+  const saved = saveGame(snap.state, targetSlot);
+  if (!saved) return { ok: false, reason: lastSaveErr === 'quota' ? '本地存储空间已满，无法恢复赛前快照' : '恢复赛前快照失败' };
+  setActiveSlot(targetSlot);
+  return { ok: true, slot: targetSlot, state: snap.state, matchLabel: snap.matchLabel, oppShort: snap.oppShort, date: snap.date };
+}
+
 export function clearGame(slot = getActiveSlot()) {
   try {
     backupSlotBeforeOverwrite(slot);
@@ -220,5 +264,15 @@ export function loadCoachArchives() {
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
+  }
+}
+
+export function saveCoachArchivesBulk(list) {
+  try {
+    const arr = Array.isArray(list) ? list.slice(0, 12) : [];
+    localStorage.setItem(COACH_ARCHIVE_KEY, JSON.stringify(arr));
+    return true;
+  } catch {
+    return false;
   }
 }

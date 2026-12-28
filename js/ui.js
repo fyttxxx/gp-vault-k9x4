@@ -4599,10 +4599,20 @@ export function renderConfirmModal(cfg) {
   `;
 }
 
-export function renderMenuModal(soundOn, archives, state = null, slotsInfo = null, activeSlot = 1, autoBackup = null) {
+export function renderMenuModal(soundOn, archives, state = null, slotsInfo = null, activeSlot = 1, autoBackup = null, cloudInfo = null, preMatchSnap = null) {
   const secretUnlocked = Boolean(state?.secretUnlocked);
   const slots = Array.isArray(slotsInfo) ? slotsInfo : [];
   const hasEmptySlot = slots.some((s) => s.empty);
+  const ci = cloudInfo || null;
+  const fmtCloudTime = (iso) => {
+    if (!iso) return '未同步';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  const remoteMap = {};
+  (ci?.remoteSlots || []).forEach((r) => { remoteMap[r.slot] = r; });
   return `
     <div class="modal-card">
       <div class="modal-header">
@@ -4641,6 +4651,72 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
                 🛟 恢复上次被覆盖/清空的备份（原槽位${autoBackup.fromSlot}：${esc(autoBackup.name)} · ${autoBackup.age}岁）
               </button>
             ` : ''}
+            ${preMatchSnap ? `
+              <button class="btn btn-sm btn-full mt-6" data-action="restore-prematch-snapshot" type="button">
+                ⏪ 恢复赛前快照（槽位${preMatchSnap.slot} · ${esc(preMatchSnap.date)} ${esc(preMatchSnap.matchLabel)} vs ${esc(preMatchSnap.oppShort)}）
+              </button>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        ${ci ? `
+          <div class="card compact" style="border-color:#2563eb;background:#f8fbff">
+            <div class="card-head">
+              <span class="badge-navy" style="background:#1d4ed8">☁️ 云存档（Supabase 独立账号）</span>
+              ${ci.cfg?.configured && !ci.cfg?.fromWindow ? `<button class="btn btn-sm btn-ghost" data-action="cloud-toggle-cfg" type="button">${ci.cfgOpen ? '收起配置' : '配置'}</button>` : ''}
+            </div>
+            ${ci.lastError ? `<div class="small mb-6" style="padding:5px 8px;border-radius:6px;background:#fef2f2;color:#991b1b;border:1px solid #fecaca">⚠️ ${esc(ci.lastError)}</div>` : ''}
+            ${ci.lastMsg ? `<div class="small mb-6" style="padding:5px 8px;border-radius:6px;background:#eefaf0;color:#1f6430;border:1px solid #9fd3ac">✅ ${esc(ci.lastMsg)}</div>` : ''}
+
+            ${(!ci.cfg?.configured || ci.cfgOpen) ? `
+              <div class="small muted mb-6">填写 Supabase 项目的 <strong>Project URL</strong> 与 <strong>anon public key</strong>（仅存本机，<strong>切勿填写 service_role</strong>；建表 SQL 见 <code>docs/supabase-setup.sql</code>）。</div>
+              <input id="cloud-cfg-url" class="input-text mb-6" type="text" value="${esc(ci.cfg?.url || '')}" placeholder="https://xxxxxxxx.supabase.co" style="width:100%;font-size:11.5px" />
+              <input id="cloud-cfg-key" class="input-text mb-6" type="text" value="${esc(ci.cfg?.anonKey || '')}" placeholder="anon public key (eyJ...)" style="width:100%;font-size:11.5px;font-family:monospace" />
+              <div class="btn-row" style="gap:6px">
+                <button class="btn btn-sm btn-orange" style="flex:1" data-action="cloud-save-cfg" type="button" ${ci.busy ? 'disabled' : ''}>保存云端配置</button>
+                ${ci.cfg?.configured ? `<button class="btn btn-sm btn-ghost" data-action="cloud-clear-cfg" type="button" ${ci.busy ? 'disabled' : ''}>清除</button>` : ''}
+              </div>
+            ` : ci.session ? `
+              <div class="flex-between mb-6" style="font-size:12px;gap:6px;flex-wrap:wrap">
+                <span>👤 <strong>${esc(ci.session.user?.email || '已登录账号')}</strong></span>
+                <button class="btn btn-sm btn-ghost" data-action="cloud-signout" type="button" ${ci.busy ? 'disabled' : ''}>退出登录</button>
+              </div>
+              <div class="btn-row mb-6" style="gap:6px;flex-wrap:wrap">
+                <button class="btn btn-sm btn-orange" style="flex:1" data-action="cloud-upload-all" type="button" ${ci.busy ? 'disabled' : ''}>☁️ 上传全部槽位</button>
+                <button class="btn btn-sm" style="flex:1" data-action="cloud-download-all" type="button" ${ci.busy ? 'disabled' : ''}>📥 拉取全部槽位</button>
+                <button class="btn btn-sm btn-ghost" data-action="cloud-refresh" type="button" ${ci.busy ? 'disabled' : ''}>🔄</button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:4px">
+                ${[1, 2, 3, 0].map((slotNum) => {
+                  const rm = remoteMap[slotNum];
+                  const localSlot = slotNum === 0 ? null : slots.find((x) => x.slot === slotNum);
+                  const canUp = slotNum === 0 ? (archives.length > 0) : Boolean(localSlot && !localSlot.empty);
+                  const title = slotNum === 0 ? '教练档案包' : `槽位 ${slotNum}`;
+                  return `
+                    <div class="flex-between" style="padding:5px 7px;border-radius:7px;background:#fff;border:1px solid rgba(24,52,82,0.14);gap:6px">
+                      <div style="min-width:0;flex:1">
+                        <div class="small" style="font-weight:800;color:var(--navy)">${title}${rm ? ` <span class="pill pill-soft tabular" style="font-size:9.5px">${fmtCloudTime(rm.updated_at)}</span>` : ' <span class="small muted">（云端空）</span>'}</div>
+                        <div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${rm ? esc(rm.label || rm.game_date || '已存云端') : (slotNum === 0 ? `本地 ${archives.length} 份` : (localSlot && !localSlot.empty ? `本地：${esc(localSlot.name)} · ${localSlot.age}岁` : '本地为空'))}</div>
+                      </div>
+                      <div style="display:flex;gap:4px;flex-shrink:0">
+                        <button class="btn btn-sm" style="padding:3px 7px;font-size:11px" data-action="cloud-upload-slot" data-slot="${slotNum}" type="button" ${ci.busy || !canUp ? 'disabled' : ''}>上传</button>
+                        <button class="btn btn-sm" style="padding:3px 7px;font-size:11px" data-action="cloud-download-slot" data-slot="${slotNum}" type="button" ${ci.busy || !rm ? 'disabled' : ''}>拉取</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <div class="small muted mt-6">账号通过 Supabase RLS（<code>auth.uid() = user_id</code>）隔离；上传遇到另一台设备更新的云档时会自动弹窗提醒防覆盖。</div>
+            ` : `
+              <div class="small muted mb-6">每个玩家用自己的邮箱注册登录，数据库底层按账号严格隔离，跨电脑 / 手机无缝同步。</div>
+              <input id="cloud-auth-email" class="input-text mb-6" type="email" autocomplete="email" placeholder="邮箱地址（如 you@example.com）" style="width:100%;font-size:12px" />
+              <input id="cloud-auth-pw" class="input-text mb-6" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" style="width:100%;font-size:12px" />
+              <div class="btn-row" style="gap:6px">
+                <button class="btn btn-sm btn-orange" style="flex:1" data-action="cloud-signin" type="button" ${ci.busy ? 'disabled' : ''}>登录</button>
+                <button class="btn btn-sm" style="flex:1" data-action="cloud-signup" type="button" ${ci.busy ? 'disabled' : ''}>注册新账号</button>
+                <button class="btn btn-sm btn-ghost" data-action="cloud-reset-pw" type="button" ${ci.busy ? 'disabled' : ''}>忘记密码</button>
+              </div>
+            `}
           </div>
         ` : ''}
 

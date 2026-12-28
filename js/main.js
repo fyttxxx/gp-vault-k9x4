@@ -48,10 +48,16 @@ import {
 import { SFX, isSoundEnabled, setSoundEnabled } from './audio.js';
 import { downloadTotyCardPng } from './cardExporter.js';
 import {
-  saveGame, loadGame, clearGame, saveCoachArchive, loadCoachArchives,
+  saveGame, loadGame, clearGame, saveCoachArchive, loadCoachArchives, saveCoachArchivesBulk,
   getActiveSlot, setActiveSlot, listSaveSlots, exportCareerJson, importCareerJson, getLastSaveError,
   findFirstEmptySlot, slotHasData, backupSlotBeforeOverwrite, getAutoBackup, restoreAutoBackup,
+  savePreMatchSnapshot, getPreMatchSnapshot, restorePreMatchSnapshot,
 } from './storage.js';
+import {
+  getCloudConfig, saveCloudConfig, clearCloudConfig, getCloudSession,
+  cloudSignUp, cloudSignIn, cloudSignOut, cloudResetPassword,
+  cloudListSlots, cloudUploadSlot, cloudDownloadSlot,
+} from './cloud.js';
 import {
   renderSetupScreen, renderAttrTab, renderClubTab, renderCalendarTab,
   renderNationalTab, renderMyClubTab, renderProfileTab, renderPreMatchModal,
@@ -107,6 +113,36 @@ let fmPickFilter = { league: '全部', q: '' };
 let lastEventOutcome = null;
 let secretTapCount = 0;
 let secretTapTimer = null;
+const cloudState = {
+  cfgOpen: false,
+  busy: false,
+  remoteSlots: [],
+  lastError: '',
+  lastMsg: '',
+  loadedForUserId: '',
+};
+
+async function refreshCloudSlotsUi(silent = false) {
+  const sess = getCloudSession();
+  if (!sess) {
+    cloudState.remoteSlots = [];
+    cloudState.loadedForUserId = '';
+    return;
+  }
+  cloudState.busy = true;
+  if (!silent) { cloudState.lastError = ''; cloudState.lastMsg = ''; }
+  if (modalMode === 'menu') renderModal();
+  const res = await cloudListSlots();
+  cloudState.busy = false;
+  if (!res.ok) {
+    cloudState.lastError = res.reason || '刷新云端失败';
+  } else {
+    cloudState.remoteSlots = res.slots || [];
+    cloudState.loadedForUserId = res.user?.id || sess.user.id;
+    if (!silent) cloudState.lastMsg = `已刷新云端列表（${cloudState.remoteSlots.length} 项）`;
+  }
+  if (modalMode === 'menu') renderModal();
+}
 
 const savedInitial = loadGame();
 const setupState = {
@@ -251,7 +287,16 @@ function renderModal() {
     elModal.innerHTML = pt ? renderProposeModal(state, pt) : '';
     if (!pt) modalMode = null;
   } else if (modalMode === 'menu') {
-    elModal.innerHTML = renderMenuModal(isSoundEnabled(), loadCoachArchives(), state, listSaveSlots(), getActiveSlot(), getAutoBackup());
+    const cloudInfo = {
+      cfg: getCloudConfig(),
+      session: getCloudSession(),
+      cfgOpen: cloudState.cfgOpen,
+      busy: cloudState.busy,
+      remoteSlots: cloudState.remoteSlots,
+      lastError: cloudState.lastError,
+      lastMsg: cloudState.lastMsg,
+    };
+    elModal.innerHTML = renderMenuModal(isSoundEnabled(), loadCoachArchives(), state, listSaveSlots(), getActiveSlot(), getAutoBackup(), cloudInfo, getPreMatchSnapshot());
   } else if (modalMode === 'fmPick') {
     elModal.innerHTML = renderFmClubPicker(loadCoachArchives(), state?.player || null, state?.empire?.ownedClub || null, fmPickFilter);
   } else if (modalMode === 'fm' && fmState) {
@@ -444,6 +489,7 @@ function startLiveMatch(fixture) {
     return;
   }
   const pressCtx = applyPreMatchPress(state, fixture, selectedPress);
+  savePreMatchSnapshot(state, fixture, getActiveSlot());
   if (pressCtx.createdNemesis) {
     SFX.ssr();
     toast(`⚔️ 诞生一生之敌：【${pressCtx.createdNemesis.name}】(${fixture.oppShort})！`, 'gold');
@@ -460,7 +506,7 @@ function startLiveMatch(fixture) {
   renderModal();
 }
 
-function handleAction(action, target) {
+async function handleAction(action, target) {
   // ===== 秘密开关彩蛋（连点 5 次解锁） =====
   if (action === 'secret-tap') {
     clearTimeout(secretTapTimer);
@@ -748,6 +794,247 @@ function handleAction(action, target) {
     render();
     resetScrollTop();
     toast(`已切至空【槽位 ${emptySlot}】，老档已完整保留！`, 'good');
+    return;
+  }
+  if (action === 'restore-prematch-snapshot') {
+    const res = restorePreMatchSnapshot();
+    if (!res.ok) {
+      toast(res.reason || '恢复赛前快照失败', 'bad');
+      return;
+    }
+    state = res.state;
+    refreshSquadRole(state);
+    liveMatch = null;
+    preMatchFixture = null;
+    modalMode = null;
+    SFX.ssr();
+    toast(`⏪ 已恢复赛前快照（槽位 ${res.slot} · ${res.date} ${res.matchLabel}）！`, 'gold');
+    render();
+    resetScrollTop();
+    return;
+  }
+  if (action === 'cloud-toggle-cfg') {
+    cloudState.cfgOpen = !cloudState.cfgOpen;
+    cloudState.lastError = '';
+    renderModal();
+    return;
+  }
+  if (action === 'cloud-save-cfg') {
+    const url = document.getElementById('cloud-cfg-url')?.value || '';
+    const key = document.getElementById('cloud-cfg-key')?.value || '';
+    const res = saveCloudConfig(url, key);
+    if (!res.ok) {
+      cloudState.lastError = res.reason;
+      renderModal();
+      return;
+    }
+    cloudState.cfgOpen = false;
+    cloudState.lastError = '';
+    cloudState.lastMsg = 'Supabase 配置已保存到本机，请登录或注册账号！';
+    SFX.click();
+    renderModal();
+    return;
+  }
+  if (action === 'cloud-clear-cfg') {
+    clearCloudConfig();
+    cloudState.remoteSlots = [];
+    cloudState.loadedForUserId = '';
+    cloudState.cfgOpen = false;
+    cloudState.lastError = '';
+    cloudState.lastMsg = '已清除本机云存档配置';
+    renderModal();
+    return;
+  }
+  if (action === 'cloud-signin' || action === 'cloud-signup') {
+    const email = document.getElementById('cloud-auth-email')?.value || '';
+    const pw = document.getElementById('cloud-auth-pw')?.value || '';
+    cloudState.busy = true;
+    cloudState.lastError = '';
+    cloudState.lastMsg = '';
+    renderModal();
+    const res = action === 'cloud-signup' ? await cloudSignUp(email, pw) : await cloudSignIn(email, pw);
+    cloudState.busy = false;
+    if (!res.ok) {
+      cloudState.lastError = res.reason || '认证失败';
+      renderModal();
+      return;
+    }
+    if (res.needEmailConfirm) {
+      cloudState.lastMsg = res.reason;
+      renderModal();
+      return;
+    }
+    cloudState.lastMsg = `已登录：${res.session?.user?.email || email}`;
+    SFX.levelUp();
+    await refreshCloudSlotsUi(true);
+    return;
+  }
+  if (action === 'cloud-reset-pw') {
+    const email = document.getElementById('cloud-auth-email')?.value || '';
+    cloudState.busy = true;
+    cloudState.lastError = '';
+    cloudState.lastMsg = '';
+    renderModal();
+    const res = await cloudResetPassword(email);
+    cloudState.busy = false;
+    if (!res.ok) cloudState.lastError = res.reason;
+    else cloudState.lastMsg = res.reason;
+    renderModal();
+    return;
+  }
+  if (action === 'cloud-signout') {
+    await cloudSignOut();
+    cloudState.remoteSlots = [];
+    cloudState.loadedForUserId = '';
+    cloudState.lastError = '';
+    cloudState.lastMsg = '已退出云端账号';
+    renderModal();
+    return;
+  }
+  if (action === 'cloud-refresh') {
+    await refreshCloudSlotsUi(false);
+    return;
+  }
+  if (action === 'cloud-upload-slot') {
+    const slotNum = Number(target.dataset.slot || 0);
+    if (slotNum === getActiveSlot() && state) persist();
+    const payload = slotNum === 0 ? loadCoachArchives() : loadGame(slotNum);
+    if (slotNum !== 0 && !payload) {
+      cloudState.lastError = `本地槽位 ${slotNum} 为空，无法上传`;
+      renderModal();
+      return;
+    }
+    const doUpload = async (force) => {
+      cloudState.busy = true;
+      cloudState.lastError = '';
+      cloudState.lastMsg = '';
+      renderModal();
+      const res = await cloudUploadSlot(slotNum, payload, { force });
+      cloudState.busy = false;
+      if (res.conflict) {
+        const rmTime = String(res.remote?.updated_at || '').slice(0, 16).replace('T', ' ');
+        openConfirmModal({
+          title: '云端已有较新存档',
+          desc: `${slotNum === 0 ? '教练档案包' : `槽位 ${slotNum}`} 在云端有另一设备保存的版本（${res.remote?.label || ''} · ${rmTime}）。是否强行用本机进度覆盖云端？`,
+          danger: true,
+          confirmLabel: '强行覆盖云端',
+          onConfirm: () => { modalMode = 'menu'; doUpload(true); },
+        });
+        return;
+      }
+      if (!res.ok) {
+        cloudState.lastError = res.reason || '上传失败';
+        renderModal();
+        return;
+      }
+      SFX.click();
+      cloudState.lastMsg = `${slotNum === 0 ? '教练档案包' : `槽位 ${slotNum}`} 已同步上传至云端！`;
+      await refreshCloudSlotsUi(true);
+    };
+    await doUpload(false);
+    return;
+  }
+  if (action === 'cloud-download-slot') {
+    const slotNum = Number(target.dataset.slot || 0);
+    cloudState.busy = true;
+    cloudState.lastError = '';
+    cloudState.lastMsg = '';
+    renderModal();
+    const res = await cloudDownloadSlot(slotNum);
+    cloudState.busy = false;
+    if (!res.ok) {
+      cloudState.lastError = res.reason || '拉取失败';
+      renderModal();
+      return;
+    }
+    if (slotNum === 0) {
+      saveCoachArchivesBulk(res.payload);
+      cloudState.lastMsg = `已拉取云端教练档案（${Array.isArray(res.payload) ? res.payload.length : 0} 份）！`;
+      SFX.ssr();
+      renderModal();
+      return;
+    }
+    if (!res.payload?.player || !res.payload?.club) {
+      cloudState.lastError = '云端存档格式异常';
+      renderModal();
+      return;
+    }
+    if (slotHasData(slotNum)) backupSlotBeforeOverwrite(slotNum);
+    saveGame(res.payload, slotNum);
+    if (slotNum === getActiveSlot()) {
+      state = res.payload;
+      refreshSquadRole(state);
+      liveMatch = null;
+      preMatchFixture = null;
+      render();
+    }
+    SFX.ssr();
+    cloudState.lastMsg = `已拉取云端槽位 ${slotNum}（${res.payload.player.name}）并覆盖本机（原档已自动备份）！`;
+    renderModal();
+    return;
+  }
+  if (action === 'cloud-upload-all') {
+    if (state) persist();
+    cloudState.busy = true;
+    cloudState.lastError = '';
+    cloudState.lastMsg = '';
+    renderModal();
+    let okCount = 0;
+    const conflicts = [];
+    for (const sNum of [1, 2, 3, 0]) {
+      const payload = sNum === 0 ? loadCoachArchives() : loadGame(sNum);
+      if (sNum === 0 ? (!Array.isArray(payload) || !payload.length) : !payload) continue;
+      const res = await cloudUploadSlot(sNum, payload, { force: false });
+      if (res.conflict) conflicts.push(sNum === 0 ? '教练档案' : `槽位${sNum}`);
+      else if (res.ok) okCount += 1;
+      else { cloudState.busy = false; cloudState.lastError = res.reason || '批量上传失败'; renderModal(); return; }
+    }
+    cloudState.busy = false;
+    if (conflicts.length) {
+      cloudState.lastError = `以下项云端有较新版本，已跳过防覆盖（如需覆盖请单独点「上传」）：${conflicts.join('、')}`;
+    }
+    cloudState.lastMsg = `已成功上传 ${okCount} 项至云端！`;
+    SFX.levelUp();
+    await refreshCloudSlotsUi(true);
+    return;
+  }
+  if (action === 'cloud-download-all') {
+    cloudState.busy = true;
+    cloudState.lastError = '';
+    cloudState.lastMsg = '';
+    renderModal();
+    const listRes = await cloudListSlots();
+    if (!listRes.ok) {
+      cloudState.busy = false;
+      cloudState.lastError = listRes.reason || '获取云端列表失败';
+      renderModal();
+      return;
+    }
+    let pulled = 0;
+    for (const rm of (listRes.slots || [])) {
+      const dl = await cloudDownloadSlot(rm.slot);
+      if (!dl.ok) continue;
+      if (rm.slot === 0) {
+        saveCoachArchivesBulk(dl.payload);
+        pulled += 1;
+      } else if (dl.payload?.player && dl.payload?.club) {
+        if (slotHasData(rm.slot)) backupSlotBeforeOverwrite(rm.slot);
+        saveGame(dl.payload, rm.slot);
+        if (rm.slot === getActiveSlot()) {
+          state = dl.payload;
+          refreshSquadRole(state);
+          liveMatch = null;
+          preMatchFixture = null;
+        }
+        pulled += 1;
+      }
+    }
+    cloudState.busy = false;
+    cloudState.remoteSlots = listRes.slots || [];
+    cloudState.lastMsg = `已从云端拉取 ${pulled} 项存档（被覆盖的本地档已自动备份）！`;
+    SFX.ssr();
+    render();
+    renderModal();
     return;
   }
   if (action === 'restore-auto-backup') {
@@ -3456,6 +3743,10 @@ document.getElementById('btn-header-menu')?.addEventListener('click', () => {
   SFX.click();
   modalMode = 'menu';
   renderModal();
+  const sess = getCloudSession();
+  if (sess && getCloudConfig().configured && cloudState.loadedForUserId !== sess.user.id) {
+    refreshCloudSlotsUi(true);
+  }
 });
 elHeaderTitle?.addEventListener('click', () => handleAction('secret-tap'));
 
