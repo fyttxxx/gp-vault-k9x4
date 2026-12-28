@@ -6950,8 +6950,13 @@ export function quickSimulateMatch(state, fixture) {
     }
   }
 
-  const baseRating = 6.2 + (myGoals > oppGoals ? 0.5 : myGoals === oppGoals ? 0.1 : -0.4) + pGoals * 0.85 + pAssists * 0.55 + (Math.random() - 0.4) * 0.8;
-  const rating = isUnableOut ? 0 : clamp(Number(baseRating.toFixed(1)), 5.0, 10.0);
+  // 与互动赛一致的边际递减曲线，杜绝模拟赛轻易刷出 10.0！
+  const rawPerf = (myGoals > oppGoals ? 0.45 : myGoals === oppGoals ? 0.08 : -0.35) + pGoals * 0.62 + pAssists * 0.40 + (Math.random() - 0.45) * 0.6;
+  const curved = rawPerf >= 0
+    ? 6.3 + 3.55 * (1 - Math.exp(-rawPerf / 2.25))
+    : 6.3 + rawPerf;
+  const isPerfectSim = !isUnableOut && oppGoals === 0 && (pGoals >= 5 || (pGoals >= 4 && pAssists >= 2)) && curved >= 9.5;
+  const rating = isUnableOut ? 0 : clamp(Number(curved.toFixed(1)), 4.5, isPerfectSim ? 10.0 : 9.7);
   const isMvp = !isUnableOut && (rating >= 8.3 || pGoals >= 2);
 
   const result = {

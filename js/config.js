@@ -1850,10 +1850,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'study_trust', name: '海外留学/成长信托', icon: '🎓', cost: 1000000, talent: 2, discipline: 6, happiness: 10, desc: '为孩子存下独立教育创业基金，全家安心感直接拉满。' },
 ];
 
-export const APP_VERSION = 'v1.4.4';
+export const APP_VERSION = 'v1.4.5';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.4.5',
+    tag: '平衡',
+    title: '重做赛后评分曲线，告别动辄 10.0 满分虚高',
+    items: [
+      '实时互动赛与快速模拟赛统一接入边际递减评分曲线（对齐 WhoScored / Sofascore 尺度）：普通发挥约 6.8~7.5，1球1助约 7.8~8.4，帽子戏法约 8.8~9.4。',
+      '增设史诗级 10.0 门槛：必须零失球、零红黄牌且达成 5 球 / 4球2助 / 门将点球大战史诗零封夜才能拿 10.0，其余封顶 9.8。',
+    ],
+  },
   {
     ver: 'v1.4.4',
     tag: '优化',

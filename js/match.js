@@ -48,6 +48,27 @@ function getMatchPos(state, session) {
   return session?.playingPos || session?.fixture?.assignedPos || state?.club?.assignedPos || state?.player?.position || 'ST';
 }
 
+// 赛场评分边际递减曲线（对齐 WhoScored / Sofascore / 队报真实尺度：7.5 优秀、8.5 惊艳、9.2 封神、9.7+ 史诗、10.0 凤毛麟角！）
+function applyRatingDelta(session, delta) {
+  const cur = Number(session.rating ?? 6.2);
+  let next = cur;
+  if (delta > 0) {
+    const scale = cur >= 9.6 ? 0.06
+      : cur >= 9.3 ? 0.11
+      : cur >= 8.8 ? 0.20
+      : cur >= 8.3 ? 0.30
+      : cur >= 7.8 ? 0.42
+      : cur >= 7.2 ? 0.56
+      : 0.74;
+    next = cur + delta * scale;
+  } else {
+    const scale = cur >= 8.2 ? 1.15 : 1.0;
+    next = cur + delta * scale;
+  }
+  session.rating = clamp(next, 4.2, 9.95);
+  return session.rating;
+}
+
 // ==================== 临场战术变阵规则（严格按比分局势驱动，门将↔外场极罕见） ====================
 const TACTICAL_SHIFT_RULES = {
   trailing: {
@@ -1120,7 +1141,7 @@ export function stepMatchToNextEvent(state, session) {
     if (Math.random() < oppChance) {
       session.oppGoals += 1;
       session.momentum = clamp(session.momentum - 10, 15, 85);
-      session.rating = clamp(session.rating - 0.1, 4.5, 10);
+      applyRatingDelta(session, -0.1);
       session.log.unshift({
         min: session.minute + randInt(3, gap - 2),
         text: `⚽ 丢球！${session.fixture.oppShort}趁我方防线空虚推射破门（${session.myGoals}-${session.oppGoals}）。`,
@@ -1361,7 +1382,7 @@ export function resolveGoalGridShot(state, session, zoneId) {
     session.myGoals += 1;
     session.pGoals += 1;
     const swagBonus = (zone.id === 'tm' || zone.id === 'bm') ? 0.35 : (zone.id === 'tl' || zone.id === 'tr') ? 0.2 : 0;
-    session.rating = clamp(session.rating + 0.85 + swagBonus, 4.5, 10);
+    applyRatingDelta(session, 0.85 + swagBonus);
     session.momentum = clamp(session.momentum + 16, 15, 85);
     session.log.unshift({
       min: ev.minute,
@@ -1371,11 +1392,11 @@ export function resolveGoalGridShot(state, session, zoneId) {
     session.highlights.unshift(`${ev.minute}' 九宫格「${zone.label}」${zone.style}破门`);
     banner = { kind: 'goal', text: `🎯 命中${zone.label}！${zone.style}破门！` };
   } else if (capped) {
-    session.rating = clamp(session.rating + 0.15, 4.5, 10);
+    applyRatingDelta(session, 0.15);
     session.log.unshift({ min: ev.minute, text: `💥 击中${zone.label}门框弹出！本场炸鱼已达封顶（${goalCap}球）。`, type: 'info' });
     banner = { kind: 'save', text: '💥 横梁震颤！给门将留点尊严' };
   } else {
-    session.rating = clamp(session.rating - 0.18, 4.5, 10);
+    applyRatingDelta(session, -0.18);
     const missText = guessedRight ? `被门将提前预判扑向${diveCn}神勇化解！` : `用力过猛擦着${zone.label}横梁飞出！`;
     session.log.unshift({ min: ev.minute, text: `❌ 九宫格瞄准「${zone.label}」——${missText}`, type: 'info' });
     banner = { kind: 'miss', text: guessedRight ? '🧤 被门将猜中方向扑出！' : '差之毫厘擦框而出！' };
@@ -1414,7 +1435,7 @@ export function resolveShootoutRound(state, session, zoneId) {
     oppScored = !isGkSaved;
     so.oppHistory.push(oppScored);
     if (oppScored) so.oppScore += 1;
-    if (isGkSaved) session.rating = clamp(session.rating + 0.45, 4.5, 10);
+    if (isGkSaved) applyRatingDelta(session, 0.45);
 
     const sideCn = { left: '左侧', mid: '中路', right: '右侧' }[oppShotZone.side];
     session.log.unshift({
@@ -1456,7 +1477,7 @@ export function resolveShootoutRound(state, session, zoneId) {
     session.soWon = won;
     if (won) session.myGoals += 1;
     else session.oppGoals += 1;
-    session.rating = clamp(session.rating + (won ? 0.65 : -0.15), 4.5, 10);
+    applyRatingDelta(session, won ? 0.65 : -0.15);
     session.log.unshift({
       min: 120,
       text: won ? `🏆 点球大战 ${so.myScore}-${so.oppScore} 惊险绝杀晋级/夺冠！！` : `💔 点球大战 ${so.myScore}-${so.oppScore} 遗憾惜败…`,
@@ -1491,7 +1512,7 @@ export function resolveMatchChoice(state, session, choiceId) {
     if (success && !capped) {
       session.myGoals += 1;
       session.pGoals += 1;
-      session.rating = clamp(session.rating + (choice.isSkill ? 1.0 : 0.8), 4.5, 10);
+      applyRatingDelta(session, choice.isSkill ? 1.0 : 0.8);
       session.momentum = clamp(session.momentum + 14, 15, 85);
       const streakTxt = session.pGoals >= 3 ? '👑 帽子戏法！！' : session.pGoals === 2 ? '🔥 梅开二度！' : '';
       session.log.unshift({ min: ev.minute, text: `⚽ ${streakTxt}进球啦！！${choice.highlightText}（${session.myGoals}-${session.oppGoals}）`, type: 'goal' });
@@ -1523,11 +1544,11 @@ export function resolveMatchChoice(state, session, choiceId) {
         };
       }
     } else if (capped) {
-      session.rating = clamp(session.rating + 0.15, 4.5, 10);
+      applyRatingDelta(session, 0.15);
       session.log.unshift({ min: ev.minute, text: `门柱惨叫一声！这球已达本场炸鱼封顶（${goalCap}球），给对面门将留点尊严哈哈！`, type: 'info' });
       banner = { kind: 'save', text: '💥 震碎横梁！给对面门将留点面子' };
     } else {
-      session.rating = clamp(session.rating - 0.1, 4.5, 10);
+      applyRatingDelta(session, -0.1);
       session.log.unshift({ min: ev.minute, text: `可惜！${choice.label}被门将指尖扑出/擦柱偏出！`, type: 'info' });
       banner = { kind: 'miss', text: '差之毫厘！被门将化解' };
     }
@@ -1537,7 +1558,7 @@ export function resolveMatchChoice(state, session, choiceId) {
     if (success && !capped) {
       session.myGoals += 1;
       session.pGoals += 1;
-      session.rating = clamp(session.rating + 1.2, 4.5, 10);
+      applyRatingDelta(session, 1.2);
       session.momentum = clamp(session.momentum + 18, 15, 85);
       state.player.fame += 8;
       state.player.followers += 15000;
@@ -1545,7 +1566,7 @@ export function resolveMatchChoice(state, session, choiceId) {
       session.highlights.unshift(`${ev.minute}' 🩸 ${choice.highlightText}`);
       banner = { kind: 'goal', text: '🩸 死干碾压！正面干碎宿命仇敌！' };
     } else if (capped) {
-      session.rating = clamp(session.rating + 0.4, 4.5, 10);
+      applyRatingDelta(session, 0.4);
       session.log.unshift({ min: ev.minute, text: `🩸 你一脚爆射震碎横梁，仇敌吓得当场蹲地抱头！（已达封顶 ${goalCap} 球）`, type: 'goal' });
       banner = { kind: 'goal', text: '🩸 仇敌吓傻！横梁哀鸣！' };
     } else {
@@ -1553,7 +1574,7 @@ export function resolveMatchChoice(state, session, choiceId) {
       if (session.yellow >= 2) session.red = 1;
       state.player.fame += 5;
       state.player.followers += 8000;
-      session.rating = clamp(session.rating - 0.35, 4.5, 10);
+      applyRatingDelta(session, -0.35);
       session.log.unshift({ min: ev.minute, text: `🩸 死干太猛把仇敌连人带球铲翻！裁判出示${session.red ? '红牌罚下' : '黄牌警告'}，但主场球迷疯狂欢呼！`, type: 'opp-goal' });
       banner = { kind: 'miss', text: session.red ? '🟥 血战红牌！死干到底不后悔！' : '🟨 怒吃黄牌！但气势彻底压垮仇敌！' };
     }
@@ -1564,7 +1585,7 @@ export function resolveMatchChoice(state, session, choiceId) {
     state.player.fame += 10;
     state.player.followers += 12000;
     session.momentum = clamp(session.momentum + 20, 15, 85);
-    session.rating = clamp(session.rating + 0.5, 4.5, 10);
+    applyRatingDelta(session, 0.5);
     // 无论当前处于第几分钟（包括 84' / 补时），点了「不收手」必定追加 2 波压哨猛攻回合！
     const extra1 = Math.min(93, Math.max(ev.minute + 2, 86));
     const extra2 = Math.min(95, extra1 + 2);
@@ -1597,14 +1618,14 @@ export function resolveMatchChoice(state, session, choiceId) {
       session.yellow += 1;
       if (session.yellow >= 2) session.red = 1;
       session.momentum = clamp(session.momentum + 22, 15, 85);
-      session.rating = clamp(session.rating + 0.45, 4.5, 10);
+      applyRatingDelta(session, 0.45);
       session.log.unshift({ min: ev.minute, text: `👊 德比全武行！你铁血护队友吓退${session.fixture.oppShort}众将，全队士气燃爆（吃到${session.red ? '第二黄被罚下' : '黄牌警告'}）！`, type: 'goal' });
       session.highlights.unshift(`${ev.minute}' 👊 德比大规模冲突挺身护队友，震慑对手全场！`);
       banner = { kind: 'goal', text: session.red ? '🟥 铁血护队友！虽被罚下但燃爆主场！' : '👊 气势碾压！全队默契拉满！' };
     } else {
       session.yellow += 1;
       session.red = 1;
-      session.rating = clamp(session.rating - 0.7, 4.5, 10);
+      applyRatingDelta(session, -0.7);
       session.momentum = clamp(session.momentum - 6, 15, 85);
       session.log.unshift({ min: ev.minute, text: `🟥 德比打架失控！主裁连掏红牌把你和对方队长双双罚下！全场球迷起立高呼你的名字！`, type: 'opp-goal' });
       session.highlights.unshift(`${ev.minute}' 🟥 德比全武行与对方队长同吃红牌离场！`);
@@ -1613,7 +1634,7 @@ export function resolveMatchChoice(state, session, choiceId) {
   } else if (choice.kind === 'derby_brawl_sneaky') {
     if (success) {
       session.momentum = clamp(session.momentum + 20, 15, 85);
-      session.rating = clamp(session.rating + 0.55, 4.5, 10);
+      applyRatingDelta(session, 0.55);
       state.player.fame += 6;
       session.log.unshift({ min: ev.minute, text: `😈 暗黑艺术大成功！${session.fixture.oppShort}核心被你激怒挥拳，直接被主裁红牌罚下！我方多打一人！`, type: 'goal' });
       session.highlights.unshift(`${ev.minute}' 😈 拱火诱敌红牌！${session.fixture.oppShort}少打一人！`);
@@ -1621,12 +1642,12 @@ export function resolveMatchChoice(state, session, choiceId) {
     } else {
       session.yellow += 1;
       if (session.yellow >= 2) session.red = 1;
-      session.rating = clamp(session.rating - 0.3, 4.5, 10);
+      applyRatingDelta(session, -0.3);
       session.log.unshift({ min: ev.minute, text: `被边裁抓住小动作，裁判各打五十大板出示黄牌！`, type: 'opp-goal' });
       banner = { kind: 'miss', text: '🟨 暗算被看穿，各领一黄！' };
     }
   } else if (choice.kind === 'god_brawl') {
-    session.rating = clamp(session.rating + 0.6, 4.5, 10);
+    applyRatingDelta(session, 0.6);
     session.momentum = clamp(session.momentum + 18, 15, 85);
     state.player.fame += 6;
     state.player.followers += 10000;
@@ -1643,43 +1664,43 @@ export function resolveMatchChoice(state, session, choiceId) {
     if (success && !capped) {
       session.myGoals += 1;
       session.pAssists += 1;
-      session.rating = clamp(session.rating + (choice.isSkill ? 0.9 : 0.7), 4.5, 10);
+      applyRatingDelta(session, choice.isSkill ? 0.9 : 0.7);
       session.momentum = clamp(session.momentum + 12, 15, 85);
       session.log.unshift({ min: ev.minute, text: `🎯 助攻破门！${choice.highlightText}（${session.myGoals}-${session.oppGoals}）`, type: 'goal' });
       session.highlights.unshift(`${ev.minute}' ${choice.highlightText}`);
       banner = { kind: 'goal', text: '🎯 致命助攻！队友推射破门！' };
     } else if (capped) {
-      session.rating = clamp(session.rating + 0.15, 4.5, 10);
+      applyRatingDelta(session, 0.15);
       session.log.unshift({ min: ev.minute, text: `妙传撕开空门，队友却把球轻轻推给对面门将留点尊严！（已达封顶 ${goalCap} 球）`, type: 'info' });
       banner = { kind: 'save', text: '🤝 给对面留点面子！已达封顶' };
     } else {
-      session.rating = clamp(session.rating - 0.05, 4.5, 10);
+      applyRatingDelta(session, -0.05);
       session.log.unshift({ min: ev.minute, text: `传球思路极佳，可惜被对手中卫伸脚勉强解围。`, type: 'info' });
       banner = { kind: 'miss', text: '传球被对手提前拦截' };
     }
   } else if (choice.kind === 'save') {
     if (success) {
-      session.rating = clamp(session.rating + (choice.isSkill ? 0.95 : 0.65), 4.5, 10);
+      applyRatingDelta(session, choice.isSkill ? 0.95 : 0.65);
       session.momentum = clamp(session.momentum + 10, 15, 85);
       session.log.unshift({ min: ev.minute, text: `🧤 神级救险！${choice.highlightText}！`, type: 'info' });
       session.highlights.unshift(`${ev.minute}' ${choice.highlightText}`);
       banner = { kind: 'save', text: '🛡️ 绝境化解！力保球门不失！' };
     } else {
       session.oppGoals += 1;
-      session.rating = clamp(session.rating - 0.45, 4.5, 10);
+      applyRatingDelta(session, -0.45);
       session.momentum = clamp(session.momentum - 12, 15, 85);
       session.log.unshift({ min: ev.minute, text: `⚽ 遗憾失球！没能拦住${session.fixture.oppShort}的致命一击（${session.myGoals}-${session.oppGoals}）。`, type: 'opp-goal' });
       banner = { kind: 'miss', text: '防线失守！被对手破门' };
     }
   } else if (choice.kind === 'risk_card') {
     if (success) {
-      session.rating = clamp(session.rating + 0.3, 4.5, 10);
+      applyRatingDelta(session, 0.3);
       session.log.unshift({ min: ev.minute, text: `你气势上压倒了对手，裁判各打五十大板口头警告！`, type: 'info' });
       banner = { kind: 'save', text: '硬刚成功，气势拉满！' };
     } else {
       session.yellow += 1;
       if (session.yellow >= 2) session.red = 1;
-      session.rating = clamp(session.rating - 0.65, 4.5, 10);
+      applyRatingDelta(session, -0.65);
       session.log.unshift({ min: ev.minute, text: `🟨 主裁亮出${session.red ? '红牌将你罚下！' : '黄牌警告！'}球迷一片嘘声。`, type: 'opp-goal' });
       banner = { kind: 'miss', text: session.red ? '🟥 红牌离场！' : '🟨 吃到黄牌！' };
     }
@@ -1710,13 +1731,13 @@ export function resolveMatchChoice(state, session, choiceId) {
         state.player.followers += 22000;
       }
       if (success) {
-        session.rating = clamp(session.rating + (choice.isEmergency ? 0.55 : 0.35), 4.5, 10);
+        applyRatingDelta(session, choice.isEmergency ? 0.55 : 0.35);
         session.momentum = clamp(session.momentum + 12, 15, 85);
         session.log.unshift({ min: ev.minute, text: `🔄 【变阵奇效！】${choice.highlightText}，你迅速进入角色带动全队攻防！`, type: 'gold' });
         session.highlights.unshift(`${ev.minute}' 🔄 ${choice.highlightText}`);
         banner = { kind: 'goal', text: `🔄 临场变阵成功：${fromName} → ${toName}！后续切换新位置剧情` };
       } else {
-        session.rating = clamp(session.rating + 0.05, 4.5, 10);
+        applyRatingDelta(session, 0.05);
         session.momentum = clamp(session.momentum + 4, 15, 85);
         session.log.unshift({ min: ev.minute, text: `🔄 临场客串【${toName}】略显生疏，但你咬牙跑位完成战术任务（${fromName} → ${toName}）。`, type: 'info' });
         session.highlights.unshift(`${ev.minute}' 临场咬牙客串【${toName}】`);
@@ -1730,7 +1751,7 @@ export function resolveMatchChoice(state, session, choiceId) {
   } else if (choice.kind === 'tactical_keep') {
     const curName = POSITIONS[getMatchPos(state, session)]?.name || getMatchPos(state, session);
     if (session.pGoals > 0) {
-      session.rating = clamp(session.rating + 0.15, 4.5, 10);
+      applyRatingDelta(session, 0.15);
       session.log.unshift({ min: ev.minute, text: `✋ 你用本场进球说话，主帅点头认可你坚守【${curName}】继续威胁对手！`, type: 'info' });
       banner = { kind: 'save', text: `坚守【${curName}】获主帅认可` };
     } else {
@@ -1742,11 +1763,11 @@ export function resolveMatchChoice(state, session, choiceId) {
     // team / safe（若玩家主动选择「收手倒脚打卡下班」，清空后续突发事件直接稳稳收官！）
     if (choice.id === 'no_mercy_stop') {
       session.eventQueue = [];
-      session.rating = clamp(session.rating + 0.2, 4.5, 10);
+      applyRatingDelta(session, 0.2);
       session.log.unshift({ min: ev.minute, text: `🤝 听从主帅指示控球倒脚稳稳消耗时间，比赛再无波澜打卡下班！`, type: 'info' });
       banner = { kind: 'save', text: '🤝 控球收官！稳收三分准备终场哨' };
     } else {
-      session.rating = clamp(session.rating + (success ? 0.35 : 0.05), 4.5, 10);
+      applyRatingDelta(session, success ? 0.35 : 0.05);
       session.momentum = clamp(session.momentum + (success ? 5 : 0), 15, 85);
       session.log.unshift({ min: ev.minute, text: `✓ ${choice.highlightText || '稳健处理球权，保持场上节奏。'}`, type: 'info' });
       banner = { kind: 'save', text: '稳健处理！节奏掌握在手' };
@@ -1923,7 +1944,7 @@ export function resolveVarReview(state, session) {
   }
   session.myGoals = Math.max(0, session.myGoals - 1);
   session.pGoals = Math.max(0, session.pGoals - 1);
-  session.rating = clamp(session.rating - 0.55, 4.5, 10);
+  applyRatingDelta(session, -0.55);
   v.phase = 'disallowed';
   v.title = '❌ VAR 吹掉了你的进球！（越位 2.3 厘米！）';
   v.desc = '主裁划出争议手势宣布进球无效！你怒火直冲天灵盖，镜头死死对着你的脸：';
@@ -1950,7 +1971,7 @@ export function resolveVarReaction(state, session, kind) {
     text = '😏 笑着向主裁竖大拇指阴阳鼓掌！气势拉满、我方攻势 +14%！';
   } else {
     state.personality.discipline = clamp((state.personality.discipline || 50) + 4, 10, 100);
-    session.rating = clamp(session.rating + 0.25, 4.5, 10);
+    applyRatingDelta(session, 0.25);
     session.momentum = clamp(session.momentum + 10, 15, 85);
     text = '🧊 深呼吸挥手示意队友继续踢，冷血气质赢得解说赞誉！';
   }
@@ -2131,7 +2152,10 @@ export function finishMatch(session, state = null) {
   session.finished = true;
   session.activeEvent = null;
   session.pendingCelebration = null;
-  session.rating = clamp(Number(session.rating.toFixed(1)), 4.5, 10.0);
+  // 真实 10.0 封顶门槛：只有零失球、零牌且打出 5球 / 4球2助 / 门将史诗级零封点球封神夜才能拿满分 10.0，其余封顶 9.8！
+  const isPerfectTen = session.yellow === 0 && session.red === 0 && session.oppGoals === 0 && session.rating >= 9.6
+    && (session.pGoals >= 5 || (session.pGoals >= 4 && session.pAssists >= 2) || (getMatchPos(state, session) === 'GK' && (session.highlights || []).length >= 6 && session.shootoutDone && session.soWon));
+  session.rating = clamp(Number(session.rating.toFixed(1)), 4.2, isPerfectTen ? 10.0 : 9.8);
   const isMvp = (session.myGoals >= session.oppGoals && session.rating >= 7.6) || session.pGoals >= 2 || session.rating >= 8.5;
   const endLabel = session.shootoutDone ? '点球大战结束' : session.extraTimeDone ? '加时赛终场哨响' : '终场哨响';
   const scoreSummary = isLeg2Tie
