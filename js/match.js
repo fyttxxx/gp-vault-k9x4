@@ -10,22 +10,46 @@ export const TACTICS = [
   { id: 'protect', name: '留力保护', desc: '受伤风险大幅降低，但进攻存在感稍弱', atkBonus: -4, defBonus: 2 },
 ];
 
-// 门将 15 项计分属性实战联动映射（主属性 72% + 关联属性 16% / 12%），让弹跳/敏捷/强壮/长短传/冷静/预判/决断/大心脏全部在比赛中真实生效！
-const GK_SYNERGY_MAP = {
-  gkDiving: ['jumping', 'agility'],
-  gkReflexes: ['agility', 'anticipation'],
-  gkHandling: ['jumping', 'strength'],
-  gkPositioning: ['anticipation', 'decisions'],
-  gkKicking: ['longPass', 'shortPass'],
-  longPass: ['gkKicking', 'ballControl'],
-  composure: ['decisions', 'bigGames'],
+// 门将计分属性实战联动映射（按门线型 / 出球型 / 清道夫门卫三种风格动态切换主副联动！）
+const GK_SYNERGY_BY_STYLE = {
+  shot_stopper: {
+    gkDiving: ['jumping', 'agility'],
+    gkReflexes: ['agility', 'anticipation'],
+    gkHandling: ['jumping', 'strength'],
+    gkPositioning: ['anticipation', 'decisions'],
+    gkKicking: ['longPass', 'shortPass'],
+    longPass: ['gkKicking', 'ballControl'],
+    composure: ['decisions', 'bigGames'],
+  },
+  ball_playing: {
+    gkDiving: ['jumping', 'agility'],
+    gkReflexes: ['agility', 'anticipation'],
+    gkHandling: ['jumping', 'strength'],
+    gkPositioning: ['decisions', 'composure'],
+    gkKicking: ['longPass', 'vision'],
+    longPass: ['vision', 'shortPass'],
+    shortPass: ['ballControl', 'vision'],
+    vision: ['longPass', 'shortPass'],
+    composure: ['shortPass', 'decisions'],
+  },
+  sweeper: {
+    gkDiving: ['agility', 'jumping'],
+    gkReflexes: ['agility', 'anticipation'],
+    gkHandling: ['jumping', 'strength'],
+    gkPositioning: ['decisions', 'acceleration'],
+    gkKicking: ['acceleration', 'decisions'],
+    ballControl: ['composure', 'shortPass'],
+    longPass: ['gkKicking', 'shortPass'],
+    composure: ['decisions', 'bigGames'],
+  },
 };
 
 function getEffectiveMatchStat(player, statKey) {
   const st = player?.stats || {};
   const pVal = st[statKey] ?? 50;
-  if (player?.position === 'GK' && GK_SYNERGY_MAP[statKey]) {
-    const [sKey, tKey] = GK_SYNERGY_MAP[statKey];
+  const synMap = GK_SYNERGY_BY_STYLE[player?.gkStyle || 'shot_stopper'] || GK_SYNERGY_BY_STYLE.shot_stopper;
+  if (player?.position === 'GK' && synMap[statKey]) {
+    const [sKey, tKey] = synMap[statKey];
     return Math.round(pVal * 0.72 + (st[sKey] ?? pVal) * 0.16 + (st[tKey] ?? pVal) * 0.12);
   }
   if (statKey === 'heading' && st.jumping !== undefined) {
@@ -220,9 +244,20 @@ function buildSuddenEvent(state, session, minute) {
   let pool = [];
 
   if (isGk) {
-    pool = isClutch
-      ? ['gk_clutch_save', 'gk_penalty', 'gk_corner_aerial']
-      : ['gk_penalty', 'gk_onevone', 'gk_longshot', 'gk_corner_aerial', 'gk_sweeper_pass'];
+    const gkStyle = state.player.gkStyle || 'shot_stopper';
+    if (gkStyle === 'ball_playing') {
+      pool = isClutch
+        ? ['gk_clutch_save', 'gk_press_buildup', 'gk_penalty']
+        : ['gk_press_buildup', 'gk_press_buildup', 'gk_sweeper_pass', 'gk_sweeper_pass', 'gk_longshot', 'gk_corner_aerial', 'gk_penalty'];
+    } else if (gkStyle === 'sweeper') {
+      pool = isClutch
+        ? ['gk_clutch_save', 'gk_sweeper_rush', 'gk_penalty']
+        : ['gk_sweeper_rush', 'gk_sweeper_rush', 'gk_onevone', 'gk_sweeper_pass', 'gk_longshot', 'gk_corner_aerial', 'gk_penalty'];
+    } else {
+      pool = isClutch
+        ? ['gk_clutch_save', 'gk_penalty', 'gk_corner_aerial']
+        : ['gk_penalty', 'gk_onevone', 'gk_longshot', 'gk_corner_aerial', 'gk_sweeper_pass'];
+    }
   } else if (isFullback) {
     // 边后卫专属事件池：套边传中、回追拦截、反击长传与角球，不再像中锋一样每场刷单刀抢点球！
     pool = isClutch
@@ -347,7 +382,35 @@ function buildSuddenEvent(state, session, minute) {
     };
   }
 
-  if (isGk && (pickType === 'gk_longshot' || pickType === 'gk_corner_aerial' || pickType === 'gk_sweeper_pass' || pickType === 'gk_clutch_save')) {
+  if (isGk && (pickType === 'gk_press_buildup' || pickType === 'gk_sweeper_rush' || pickType === 'gk_longshot' || pickType === 'gk_corner_aerial' || pickType === 'gk_sweeper_pass' || pickType === 'gk_clutch_save')) {
+    if (pickType === 'gk_press_buildup') {
+      const choices = attachSkills(state, session, ['longpass', 'pass', 'playmake'], [
+        { id: 'gk_bp_through', label: buddy ? `手术刀直塞穿过三人包夹找【${buddy.name}】！` : '埃德森式手术刀直塞撕碎高压！', sub: '出球型专属 · 依赖视野+长短传，直接策动杀机刷助攻！', stat: 'vision', chance: calcChance(state, session, 'vision', buddy ? 10 : 4), kind: 'assist', highlightText: buddy ? `后场冷静一脚穿透三人包夹连线【${buddy.name}】单刀破门！` : '埃德森式后场穿透直塞直接撕碎对手高位逼抢！' },
+        { id: 'gk_bp_loft', label: '脚背外脚背挑传越过中场线', sub: '依赖长传+视野+短传 · 远距离制导反击', stat: 'longPass', chance: calcChance(state, session, 'longPass', 7), kind: 'assist', highlightText: '阿利松式精准长传瞬间完成攻守转换！' },
+        { id: 'gk_bp_turn', label: '脚下踩球扣过前锋冷静分边', sub: '依赖短传+控球+视野 · 稳稳掌控后场节奏', stat: 'shortPass', chance: calcChance(state, session, 'shortPass', 12), kind: 'safe', highlightText: '门前如后腰般从容摆脱逼抢短传分边' },
+      ]);
+      return {
+        minute,
+        tag: `${heroPrefix}🎯 出球型门将 · 破高压逼抢`,
+        title: `${opp}三名前锋疯狂扑抢禁区，你脚下拿球！`,
+        desc: `换作普通门将早已盲目开大脚解围——但你是出球大师，一眼看见对面中场身后巨大的空当！`,
+        choices,
+      };
+    }
+    if (pickType === 'gk_sweeper_rush') {
+      const choices = attachSkills(state, session, ['defense', 'counter'], [
+        { id: 'gk_sw_tackle', label: '诺伊尔式狂飙 30 米冲出禁区解围！', sub: '门卫型专属 · 依赖出击+加速+决断，化解单刀燃爆全场！', stat: 'gkKicking', chance: calcChance(state, session, 'gkKicking', 5), kind: 'save', highlightText: '诺伊尔式冲出禁区 30 米飞身化解绝杀单刀！' },
+        { id: 'gk_sw_control', label: '特尔施特根式胸停卸球长传反击', sub: '依赖控球+冷静+短传 · 解围同时发动反击', stat: 'ballControl', chance: calcChance(state, session, 'ballControl', 6), kind: 'assist', highlightText: '门卫禁区外冷静卸球发动闪电反击！' },
+        { id: 'gk_sw_hold', label: '冷静回退半步指挥中卫回追补位', sub: '依赖站位+决断+加速 · 稳守不冒吃牌风险', stat: 'gkPositioning', chance: calcChance(state, session, 'gkPositioning', 10), kind: 'safe', highlightText: '精准控制出击距离逼迫单刀偏离线路' },
+      ]);
+      return {
+        minute,
+        tag: `${heroPrefix}🏃 门卫出击 · 禁区外危机`,
+        title: `${opp}直塞打穿高位防线，单刀直扑 30 米大空当！`,
+        desc: `己方中卫已经被彻底甩在身后，整座球场瞬间沸腾——冲出禁区当第 11 名后卫，还是退守门线？`,
+        choices,
+      };
+    }
     if (pickType === 'gk_longshot') {
       const choices = attachSkills(state, session, ['defense'], [
         { id: 'gk_tip_over', label: '飞身单掌将球托出横梁！', sub: '依赖扑救+弹跳+敏捷 · 神扑上十佳球', stat: 'gkDiving', chance: calcChance(state, session, 'gkDiving', 3), kind: 'save', highlightText: '飞身单掌将世界波远射托出横梁！' },

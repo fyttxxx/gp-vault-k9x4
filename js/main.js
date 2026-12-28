@@ -3,7 +3,7 @@
 import { ACADEMIES, FAMILY_BACKGROUNDS, BODY_TYPES, PREFERRED_FEET, RARITY_META, ALL_STAT_KEYS } from './config.js';
 import {
   rollAcademy, rollFamily, rollPhysical, rollStartingSkills, applySeasonSkillDraft,
-  randomPlayerName, createNewCareer, calcOvr,
+  randomPlayerName, createNewCareer, calcOvr, setGkStyle,
   upgradeStat, upgradeSkill, exchangeSkillPts, upgradeTrainer, investPositionTraining,
   switchMainPosition, toggleSecondaryPosition, getNextFixture, advanceDays, commitMatchResult,
   quickSimulateMatch, resolveCareerEvent, acceptTransferOffer, cancelPendingTransfer, getTransferWindowStatus,
@@ -911,6 +911,18 @@ function handleAction(action, target) {
     SFX.click();
     state.selectedStatCat = target.dataset.cat;
     render();
+    return;
+  }
+  if (action === 'set-gk-style') {
+    const res = setGkStyle(state, target.dataset.style);
+    if (!res.ok) {
+      toast(res.reason || '切换失败', 'bad');
+      return;
+    }
+    SFX.click();
+    persist();
+    render();
+    toast(`${res.style.icon} 已切换为【${res.style.name}】· OVR ${res.ovr}`, 'gold');
     return;
   }
 

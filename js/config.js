@@ -489,6 +489,74 @@ export const POSITIONS = {
   },
 };
 
+export const GK_PLAYSTYLES = {
+  shot_stopper: {
+    id: 'shot_stopper',
+    name: '传统门线型',
+    short: '门线型',
+    icon: '🧤',
+    refs: '库尔图瓦 / 奥布拉克 / 布冯',
+    desc: '高接低挡门线神墙，扑救与高空摘球权重最高。',
+    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking', 'jumping', 'longPass', 'composure'],
+    groups: [
+      { id: 'gk', label: '🧤 扑救五维', keys: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'] },
+      { id: 'phys', label: '💪 身体制空', keys: ['jumping', 'agility', 'strength'] },
+      { id: 'dist', label: '🎯 脚下出球', keys: ['longPass', 'shortPass', 'ballControl'] },
+      { id: 'mental', label: '🧠 精神门线', keys: ['composure', 'anticipation', 'decisions', 'bigGames'] },
+    ],
+    weights: {
+      gkReflexes: 0.20, gkDiving: 0.18, gkHandling: 0.14, gkPositioning: 0.14, gkKicking: 0.12,
+      jumping: 0.03, agility: 0.03, strength: 0.02,
+      longPass: 0.04, shortPass: 0.02, ballControl: 0.02,
+      composure: 0.02, anticipation: 0.02, decisions: 0.01, bigGames: 0.01,
+    },
+  },
+  ball_playing: {
+    id: 'ball_playing',
+    name: '出球型门将',
+    short: '出球型',
+    icon: '🎯',
+    refs: '埃德森 / 阿利松 / 拉亚',
+    desc: '后场发牌核心：传控与视野占 20%，比赛高频触发破逼抢与长传助攻！',
+    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking', 'longPass', 'shortPass', 'vision', 'composure'],
+    groups: [
+      { id: 'gk', label: '🧤 扑救五维', keys: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'] },
+      { id: 'dist', label: '🎯 脚下出球', keys: ['longPass', 'shortPass', 'ballControl', 'vision'] },
+      { id: 'mental', label: '🧠 精神门线', keys: ['composure', 'decisions', 'anticipation', 'bigGames'] },
+      { id: 'phys', label: '💪 身体制空', keys: ['jumping', 'agility', 'strength'] },
+    ],
+    weights: {
+      gkReflexes: 0.15, gkDiving: 0.13, gkHandling: 0.12, gkPositioning: 0.12, gkKicking: 0.12,
+      longPass: 0.07, shortPass: 0.05, ballControl: 0.04, vision: 0.04,
+      composure: 0.04, decisions: 0.03, anticipation: 0.02, bigGames: 0.01,
+      jumping: 0.02, agility: 0.02, strength: 0.02,
+    },
+  },
+  sweeper: {
+    id: 'sweeper',
+    name: '清道夫门卫',
+    short: '门卫型',
+    icon: '🏃',
+    refs: '诺伊尔 / 特尔施特根',
+    desc: '防线最后一道铁闸：出击/加速/敏捷/决断权重拉高，高频冲出禁区破坏单刀！',
+    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking', 'acceleration', 'agility', 'longPass', 'decisions'],
+    groups: [
+      { id: 'gk', label: '🧤 扑救五维', keys: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'] },
+      { id: 'phys', label: '⚡ 机动制空', keys: ['acceleration', 'agility', 'jumping', 'strength'] },
+      { id: 'dist', label: '🎯 脚下出球', keys: ['longPass', 'shortPass', 'ballControl'] },
+      { id: 'mental', label: '🧠 精神门线', keys: ['decisions', 'anticipation', 'composure', 'bigGames'] },
+    ],
+    weights: {
+      gkReflexes: 0.16, gkDiving: 0.13, gkHandling: 0.11, gkPositioning: 0.13, gkKicking: 0.15,
+      acceleration: 0.04, agility: 0.04, jumping: 0.02, strength: 0.02,
+      longPass: 0.05, shortPass: 0.04, ballControl: 0.03,
+      decisions: 0.03, anticipation: 0.02, composure: 0.02, bigGames: 0.01,
+    },
+  },
+};
+
+export const GK_PLAYSTYLE_ORDER = ['shot_stopper', 'ball_playing', 'sweeper'];
+
 export const POSITION_ORDER = ['ST', 'LW', 'RW', 'CAM', 'CM', 'CDM', 'LB', 'RB', 'CB', 'GK'];
 
 // 真实世界边后卫映射表（把此前统一标为 CB 的知名边后卫精准修正为 LB / RB）

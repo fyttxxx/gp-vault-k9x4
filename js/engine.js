@@ -5,7 +5,7 @@ import {
   WEDDING_TIERS, PARTNER_TEMPERS, STAR_WAGS_POOL, AGENTS_POOL, ERA_RIVAL_POOL,
   PARTNER_NAMES, PARTNER_ROLES, BABY_NAMES_FIRST, REAL_CLUB_PLAYERS, REAL_PLAYER_RATINGS, REAL_STAR_POOL, SQUAD_LADDER, BOOTS_SHOP,
   PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
-  RARITY_META, NATIONALITIES, POSITIONS, ALL_STAT_KEYS,
+  RARITY_META, NATIONALITIES, POSITIONS, GK_PLAYSTYLES, ALL_STAT_KEYS,
   STAT_CATEGORIES, STAT_META, TRAIT_POOL, MATCH_SKILLS, SKILL_TIER_BY_LV, TRAINERS,
   CLUB_TIERS, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, FORMATIONS, resolveRealPlayerPos, calibrateRealPlayerOvr, GOAT_LEGENDS,
   CN_SURNAMES, CN_GIVEN, EURO_NAMES, OPPONENT_POOLS, LICENSE_LEVELS,
@@ -332,16 +332,39 @@ export function getPlayerGoldenBootRace(state) {
   return rows.sort((a, b) => b.goals - a.goals || Number(b.isMe) - Number(a.isMe));
 }
 
-// 实况比例现代门将总评拆解：扑救五维 78% + 身体素质 8% + 脚下出球 8% + 精神门线 6%
-export function calcGkOvrBreakdown(player) {
-  const weights = POSITIONS.GK.weights;
+// 获取门将当前风格配置（默认传统门线型，可选出球型/清道夫门卫）
+export function getGkStyleConfig(player, styleOverride = null) {
+  const sid = styleOverride || player?.gkStyle || 'shot_stopper';
+  return GK_PLAYSTYLES[sid] || GK_PLAYSTYLES.shot_stopper;
+}
+
+// 切换门将风格并同步放宽该风格新增计分属性的潜力上限
+export function setGkStyle(state, styleId) {
+  if (!state?.player || state.player.position !== 'GK') {
+    return { ok: false, reason: '仅门将位置可切换门将风格' };
+  }
+  const styleCfg = GK_PLAYSTYLES[styleId];
+  if (!styleCfg) return { ok: false, reason: '未知门将风格' };
+  state.player.gkStyle = styleCfg.id;
+  if (!state.player.caps) state.player.caps = {};
+  const st = state.player.stats || {};
+  const gkKeys = ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'];
+  const gkCapRef = Math.max(84, Math.round(gkKeys.reduce((s, k) => s + (state.player.caps[k] || 84), 0) / gkKeys.length));
+  Object.keys(styleCfg.weights).forEach((k) => {
+    state.player.caps[k] = clamp(Math.max(state.player.caps[k] || 78, (st[k] || 50) + 8, gkCapRef - 2), 45, 99);
+  });
+  refreshSquadRole(state);
+  const ovr = calcOvr(state.player);
+  addLog(state, `${styleCfg.icon} 已切换门将风格为【${styleCfg.name}】（参考：${styleCfg.refs}），当前 OVR ${ovr}！`);
+  return { ok: true, style: styleCfg, ovr };
+}
+
+// 实况比例现代门将总评拆解（支持门线型 / 出球型 / 清道夫门卫三种风格实时计算与预览）
+export function calcGkOvrBreakdown(player, styleOverride = null) {
+  const styleCfg = getGkStyleConfig(player, styleOverride);
+  const weights = styleCfg.weights;
   const stats = player?.stats || {};
-  const groupDefs = [
-    { id: 'gk', label: '🧤 扑救五维', keys: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'] },
-    { id: 'phys', label: '💪 身体制空', keys: ['jumping', 'agility', 'strength'] },
-    { id: 'dist', label: '🎯 脚下出球', keys: ['longPass', 'shortPass', 'ballControl'] },
-    { id: 'mental', label: '🧠 精神门线', keys: ['composure', 'anticipation', 'decisions', 'bigGames'] },
-  ];
+  const groupDefs = styleCfg.groups;
   let base = 0;
   const terms = [];
   const groups = groupDefs.map((g) => {
@@ -382,6 +405,8 @@ export function calcGkOvrBreakdown(player) {
     fam,
     famMod,
     ovr: clamp(Math.round(base + famMod), 35, 99),
+    styleId: styleCfg.id,
+    styleName: styleCfg.name,
     terms,
     groups,
   };
@@ -416,8 +441,9 @@ export function getStatUpgradeInfo(player, statKey) {
   const meta = STAT_META[statKey];
   const pos = POSITIONS[player.position] || POSITIONS.ST;
   const isGkPos = player.position === 'GK';
-  const isCore = pos.core.includes(statKey);
-  const isGkWeightedSub = isGkPos && !isCore && Boolean(POSITIONS.GK.weights[statKey]);
+  const gkCfg = isGkPos ? getGkStyleConfig(player) : null;
+  const isCore = isGkPos ? gkCfg.core.includes(statKey) : pos.core.includes(statKey);
+  const isGkWeightedSub = isGkPos && !isCore && Boolean(gkCfg.weights[statKey]);
   const current = player.stats[statKey];
   const cap = player.caps[statKey];
 
@@ -4581,7 +4607,8 @@ export function refreshSquadRole(state) {
     }
     if (isGkPos) {
       state._gkFormulaV2Migrated = true;
-      // 实况比例现代门将迁移（V4）：补齐新增「弹跳」属性并放开 15 项门将关联潜力上限，确保老档不再死卡 86！
+      if (!state.player.gkStyle || !GK_PLAYSTYLES[state.player.gkStyle]) state.player.gkStyle = 'shot_stopper';
+      // 实况比例现代门将迁移（V4）：补齐新增「弹跳」属性并放开当前风格全部潜力上限，确保老档不再死卡 86！
       const gkKeys = ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'];
       const gkAvgVal = Math.round(gkKeys.reduce((s, k) => s + (st[k] || 60), 0) / gkKeys.length);
       const gkCapRef = Math.max(84, Math.round(gkKeys.reduce((s, k) => s + (state.player.caps[k] || 84), 0) / gkKeys.length));
@@ -4593,7 +4620,7 @@ export function refreshSquadRole(state) {
       }
       if (!state._gkFormulaV3Migrated || !state._gkFormulaV4Migrated) {
         const capFloor = Math.max(gkCapRef, Math.max(...gkKeys.map((k) => state.player.caps[k] || 84)));
-        Object.keys(POSITIONS.GK.weights).forEach((k) => {
+        Object.keys(getGkStyleConfig(state.player).weights).forEach((k) => {
           state.player.caps[k] = clamp(Math.max(state.player.caps[k] || 78, (st[k] || 50) + 8, capFloor - 2), 45, 99);
         });
         state._gkFormulaV3Migrated = true;

@@ -2,14 +2,14 @@
 
 import {
   ACADEMIES, FAMILY_BACKGROUNDS, BODY_TYPES, PREFERRED_FEET, INJURY_TRAITS, NIGHTLIFE_ITEMS, BOOTS_SHOP,
-  RARITY_META, NATIONALITIES, POSITIONS, POSITION_ORDER,
+  RARITY_META, NATIONALITIES, POSITIONS, GK_PLAYSTYLES, GK_PLAYSTYLE_ORDER, POSITION_ORDER,
   STAT_CATEGORIES, TRAIT_POOL, TIER_LABELS, MATCH_SKILLS, SKILL_TIER_BY_LV, TRAINERS,
   PERSONALITY_META, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, LICENSE_LEVELS,
   WEDDING_TIERS, AGENTS_POOL,
   PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
 } from './config.js';
 import {
-  calcOvr, calcGkOvrBreakdown, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
+  calcOvr, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
   formatMoney, formatXp, formatDate, getNextFixture,
   buildPlayerGoals, getPlayerGoldenBootRace,
   isSkillAllowedForPos, getSkillUpgradeCost, clamp,
@@ -531,7 +531,9 @@ export function renderAttrTab(state) {
       : STAT_CATEGORIES;
     const activeCat = orderedCats.find((c) => c.id === state.selectedStatCat) || orderedCats[0];
     const corePosMeta = POSITIONS[p.position] || POSITIONS.ST;
-    const coreLabels = corePosMeta.core.map((k) => {
+    const gkStyleCfg = p.position === 'GK' ? getGkStyleConfig(p) : null;
+    const coreKeysList = gkStyleCfg ? gkStyleCfg.core : corePosMeta.core;
+    const coreLabels = coreKeysList.map((k) => {
       for (const cat of STAT_CATEGORIES) {
         const hit = cat.stats.find((s) => s.key === k);
         if (hit) return `★${hit.name}`;
@@ -616,19 +618,32 @@ export function renderAttrTab(state) {
         </div>
 
         <div class="small muted mb-6" style="padding:6px 8px;border-radius:7px;background:rgba(24,52,82,0.06);line-height:1.45">
-          ${p.position === 'GK' ? '🧤 <strong>实况比例门将加点指南</strong>（标 ★ 核心 ×0.65，关联项 ×0.85）' : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>（标 ★ 享半价）`}：<strong style="color:var(--orange)">${coreLabels}</strong>
-          ${p.position === 'GK'
-            ? '<br/><span>按真实比例加权：扑救五维 <strong>78%</strong> + 身体制空(弹跳/敏捷/强壮) <strong>8%</strong> + 脚下出球(长传/短传/控球) <strong>8%</strong> + 精神门线(冷静/预判/决断/大心脏) <strong>6%</strong>；所有 15 项<strong>全部接入门将实战判定</strong>，且<strong>不受外场无关属性守恒锁死</strong>！</span>'
+          ${gkStyleCfg ? `${gkStyleCfg.icon} <strong>${esc(gkStyleCfg.name)}加点指南</strong>（标 ★ 核心 ×0.65，关联项 ×0.85）` : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>（标 ★ 享半价）`}：<strong style="color:var(--orange)">${coreLabels}</strong>
+          ${gkStyleCfg
+            ? `<br/><span>${esc(gkStyleCfg.desc)} 参考球星：<strong>${esc(gkStyleCfg.refs)}</strong>；所有计分属性<strong>全部接入门将实战判定</strong>，且<strong>不受外场无关属性守恒锁死</strong>！</span>`
             : '<br/><span>门将属性位于末尾「🧤 门将」页签（外场总评不计入门将属性）。</span>'}
         </div>
 
-        ${p.position === 'GK' ? (() => {
+        ${gkStyleCfg ? (() => {
           const bd = calcGkOvrBreakdown(p);
+          const gkW = gkStyleCfg.weights;
+          const styleCards = GK_PLAYSTYLE_ORDER.map((sid) => {
+            const sc = GK_PLAYSTYLES[sid];
+            const preOvr = calcGkOvrBreakdown(p, sid).ovr;
+            const active = gkStyleCfg.id === sid;
+            return `<button type="button" class="btn btn-sm ${active ? 'btn-orange' : ''}" data-action="set-gk-style" data-style="${sid}" style="flex-direction:column;gap:1px;padding:6px 4px;line-height:1.25">
+              <span style="font-size:11.5px;font-weight:900">${sc.icon} ${sc.short} ${preOvr}</span>
+              <span style="font-size:9.5px;opacity:.82">${esc(sc.refs.split(' / ')[0])}系</span>
+            </button>`;
+          }).join('');
           return `
             <div class="mb-8" style="padding:8px;border-radius:8px;border:1.5px solid var(--navy);background:#fff9f2">
               <div class="flex-between mb-6">
-                <span class="small" style="font-weight:900;color:var(--navy)">📐 门将总评实况四维构成（15项实战联动）</span>
+                <span class="small" style="font-weight:900;color:var(--navy)">📐 门将总评构成 · ${esc(gkStyleCfg.name)}</span>
                 <span class="pill pill-gold tabular">OVR ${bd.ovr}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:6px">
+                ${styleCards}
               </div>
               <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-bottom:6px">
                 ${(bd.groups || []).map((g) => `
@@ -647,7 +662,7 @@ export function renderAttrTab(state) {
                 `).join('')}
               </div>
               <div class="small muted tabular mt-6">
-                综合基础分 <strong>${bd.base.toFixed(1)}</strong> ${bd.famMod >= 0 ? `+ 门将熟练度(${bd.fam}) <strong>+${bd.famMod}</strong>` : `- 客串守门惩罚(熟练${bd.fam}) <strong>${Math.abs(bd.famMod)}</strong>`} = <strong>${(bd.base + bd.famMod).toFixed(1)}</strong>（取整 OVR ${bd.ovr}）
+                综合基础分 <strong>${bd.base.toFixed(1)}</strong> ${bd.famMod >= 0 ? `+ 门将熟练度(${bd.fam}) <strong>+${bd.famMod}</strong>` : `- 客串守门惩罚(熟练${bd.fam}) <strong>${Math.abs(bd.famMod)}</strong>`} = <strong>${(bd.base + bd.famMod).toFixed(1)}</strong>（取整 OVR ${bd.ovr}） · 扑救五维占 <strong>${Math.round(['gkReflexes','gkDiving','gkHandling','gkPositioning','gkKicking'].reduce((s,k)=>s+(gkW[k]||0),0)*100)}%</strong>
               </div>
             </div>
           `;
@@ -656,23 +671,24 @@ export function renderAttrTab(state) {
         <div class="subtabs">
           ${orderedCats.map((c) => {
             const isGkTab = c.id === 'goalkeeping';
-            const tabLabel = isGkTab ? (p.position === 'GK' ? '🧤 门将(78%)' : '🧤 门将') : c.name;
-            const hasGkWeight = p.position === 'GK' && c.stats.some((s) => POSITIONS.GK.weights[s.key]);
-            const tabTitle = p.position === 'GK' && !isGkTab
-              ? (hasGkWeight ? '包含按比例计入门将总评与实战判定的属性（不受外场守恒锁死）' : '外场专属属性（不影响门将总评与扑救五维）')
+            const gkPctSum = gkStyleCfg ? Math.round(['gkReflexes','gkDiving','gkHandling','gkPositioning','gkKicking'].reduce((s,k)=>s+(gkStyleCfg.weights[k]||0),0)*100) : 0;
+            const tabLabel = isGkTab ? (gkStyleCfg ? `🧤 门将(${gkPctSum}%)` : '🧤 门将') : c.name;
+            const hasGkWeight = Boolean(gkStyleCfg) && c.stats.some((s) => gkStyleCfg.weights[s.key]);
+            const tabTitle = gkStyleCfg && !isGkTab
+              ? (hasGkWeight ? `包含${gkStyleCfg.name}比例计分与实战联动属性（不受外场守恒锁死）` : '外场专属属性（不影响当前门将总评）')
               : '';
             return `<button type="button" class="subtab ${(activeCat.id === c.id) ? 'active' : ''}" data-action="stat-cat" data-cat="${c.id}" ${tabTitle ? `title="${tabTitle}"` : ''}>${tabLabel}</button>`;
           }).join('')}
         </div>
 
-        ${p.position === 'GK' && activeCat.id !== 'goalkeeping' ? (() => {
-          const hitNames = activeCat.stats.filter((s) => POSITIONS.GK.weights[s.key]).map((s) => `${s.name}(${Math.round(POSITIONS.GK.weights[s.key] * 100)}%)`);
+        ${gkStyleCfg && activeCat.id !== 'goalkeeping' ? (() => {
+          const hitNames = activeCat.stats.filter((s) => gkStyleCfg.weights[s.key]).map((s) => `${s.name}(${Math.round(gkStyleCfg.weights[s.key] * 100)}%)`);
           return hitNames.length
             ? `<div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:#eefaf0;color:#1f6430;border:1px solid #9fd3ac">
-                💡 本页含门将总评<strong>比例计分项</strong>：<strong>${hitNames.join('、')}</strong>（已接入门将实战判定，<strong>自由加点不被外场属性锁死</strong>）。
+                💡 本页含【${esc(gkStyleCfg.name)}】<strong>比例计分项</strong>：<strong>${hitNames.join('、')}</strong>（已接入门将实战判定，<strong>自由加点不被外场属性锁死</strong>）。
               </div>`
             : `<div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:rgba(24,52,82,0.06);color:var(--navy);border:1px solid rgba(24,52,82,0.18)">
-                ℹ️ 本页为纯外场属性，<strong>不影响门将总评</strong>与扑救五维（仅在客串或特殊回合中生效，可按喜好自由选点）。
+                ℹ️ 本页为纯外场属性，<strong>不影响当前门将总评</strong>（可切换「出球型 / 门卫型」或按喜好自由选点）。
               </div>`;
         })() : ''}
 
@@ -680,8 +696,8 @@ export function renderAttrTab(state) {
           ${activeCat.stats.map((s) => {
             const info = getStatUpgradeInfo(p, s.key);
             const pct = Math.min(100, Math.round((info.current / 99) * 100));
-            const gkWeightPct = p.position === 'GK' && POSITIONS.GK.weights[s.key]
-              ? Math.round(POSITIONS.GK.weights[s.key] * 100)
+            const gkWeightPct = gkStyleCfg && gkStyleCfg.weights[s.key]
+              ? Math.round(gkStyleCfg.weights[s.key] * 100)
               : 0;
             return `
               <div class="stat-row">
