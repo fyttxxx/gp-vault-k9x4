@@ -163,9 +163,12 @@ export function renderCoverScreen(setup, slotsInfo = [], activeSlot = 1, cloudIn
     <div class="card setup-hero photo-hero" style="min-height:calc(100vh - 56px);display:flex;flex-direction:column;justify-content:space-between;background-image:linear-gradient(180deg, rgba(10,20,16,0.48) 0%, rgba(10,20,16,0.82) 55%, rgba(8,14,12,0.95) 100%), url('assets/hero-stadium.jpg');padding:26px 18px 18px">
       <div class="flex-between" style="align-items:flex-start;gap:8px">
         <span class="pill pill-gold" style="font-size:10.5px;font-weight:900">⚽ 绿茵轨迹</span>
-        <button type="button" class="pill pill-soft" data-action="open-changelog" style="font-size:10.5px;cursor:pointer;border:1px solid rgba(255,255,255,0.35);background:rgba(16,32,48,0.68);color:#fff">
-          📋 ${esc(APP_VERSION)}${esc(buildTag)} · 更新日志
-        </button>
+        <div style="display:flex;gap:4px;align-items:center">
+          <button type="button" class="pill pill-soft" data-action="force-app-update" title="清除旧缓存并拉取最新版（不删存档）" style="font-size:10.5px;cursor:pointer;border:1px solid rgba(255,255,255,0.35);background:rgba(16,32,48,0.68);color:#fff">🔄</button>
+          <button type="button" class="pill pill-soft" data-action="open-changelog" style="font-size:10.5px;cursor:pointer;border:1px solid rgba(255,255,255,0.35);background:rgba(16,32,48,0.68);color:#fff">
+            📋 ${esc(APP_VERSION)}${esc(buildTag)} · 更新日志
+          </button>
+        </div>
       </div>
 
       <div style="text-align:center;margin:28px 0 22px">
@@ -4888,9 +4891,14 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
             </div>
           `).join('') : `<div class="small muted">可直接点击右上角试玩「足球经理模式」，或退役后自动继承执教档案！</div>`}
         </div>
-        <button type="button" class="btn btn-sm btn-full mt-6" data-action="open-changelog" style="margin-bottom:2px">
-          📋 查看版本更新日志（${esc(APP_VERSION)} · 全部历史版本）
-        </button>
+        <div class="btn-row mt-6" style="gap:6px;margin-bottom:2px">
+          <button type="button" class="btn btn-sm" style="flex:1" data-action="open-changelog">
+            📋 更新日志（${esc(APP_VERSION)}）
+          </button>
+          <button type="button" class="btn btn-sm" data-action="force-app-update">
+            🔄 强制刷新新版
+          </button>
+        </div>
         <div data-action="secret-tap" style="text-align:center;font-size:10.5px;color:var(--ink-subtle);cursor:pointer;user-select:none;padding-top:4px">
           绿茵轨迹 · ${esc(APP_VERSION)}${(typeof window !== 'undefined' && window.__GP_BUILD__) ? ` · ${esc(window.__GP_BUILD__)}` : ''}
         </div>

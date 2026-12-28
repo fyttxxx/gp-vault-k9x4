@@ -843,6 +843,23 @@ async function handleAction(action, target) {
     renderModal();
     return;
   }
+  if (action === 'force-app-update') {
+    SFX.click();
+    if (state) persist();
+    toast('🔄 正在清理旧缓存并拉取最新版（不会删存档）…', 'gold');
+    const jobs = [];
+    try {
+      if ('serviceWorker' in navigator) {
+        jobs.push(navigator.serviceWorker.getRegistrations().then((rs) => Promise.all(rs.map((r) => r.unregister()))).catch(() => {}));
+      }
+      if ('caches' in window) {
+        jobs.push(caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))).catch(() => {}));
+      }
+    } catch {}
+    await Promise.all(jobs);
+    location.replace(`${location.pathname}?v=${Date.now()}`);
+    return;
+  }
   if (action === 'close-modal') {
     SFX.click();
     if (modalMode === 'changelog' && changelogReturnMode === 'menu') {
@@ -3936,9 +3953,12 @@ setInterval(() => {
   }
 }, AUTO_UPLOAD_INTERVAL_MS);
 
+let swRegRef = null;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && cloudState.autoDirty) {
     flushAutoCloudUpload({ saveLocalFirst: true, reason: 'visibility' });
+  } else if (!document.hidden && swRegRef) {
+    swRegRef.update().catch(() => {});
   }
 });
 
@@ -3958,6 +3978,7 @@ if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
     });
   }
   const regSw = () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    swRegRef = reg;
     reg.update().catch(() => {});
   }).catch(() => {});
   if (document.readyState === 'complete') regSw();
