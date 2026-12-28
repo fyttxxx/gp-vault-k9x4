@@ -1850,10 +1850,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'study_trust', name: '海外留学/成长信托', icon: '🎓', cost: 1000000, talent: 2, discipline: 6, happiness: 10, desc: '为孩子存下独立教育创业基金，全家安心感直接拉满。' },
 ];
 
-export const APP_VERSION = 'v1.4.3';
+export const APP_VERSION = 'v1.4.4';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.4.4',
+    tag: '优化',
+    title: '弱队/缺编俱乐部自动补齐至 22 人健康大名单',
+    items: [
+      '修复 150+ 支真实名单较短的弱队/小俱乐部只剩 13~14 人的问题：开档、转会与加载老存档时会自动签入符合当地命名风格的随机替补，保底补满 11 首发 + 11 替补（共 22 人，青年队 20 人）。',
+      '确保替补席至少配齐 1 名门将及各位置均衡轮换，实力严格匹配俱乐部强度。',
+    ],
+  },
   {
     ver: 'v1.4.3',
     tag: '修复',

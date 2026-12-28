@@ -596,40 +596,20 @@ function buildSquad(clubName, teamStrength, formation, playerPos, playerName, pl
     };
   });
 
-  // 构建真实替补席与轮换阵容（豪门 9~14 人完整替补！）
+  // 构建真实替补席与轮换阵容（无论真实名单多少人，统一用符合当地风格的随机球员补齐到 22 人健康大名单！）
   const bench = [];
   if (fullRoster && fullRoster.length > 11) {
-    fullRoster.slice(11).forEach(([rName, rPos, rAge, rOvr, rPa], bIdx) => {
+    fullRoster.slice(11).forEach(([rName, rPos, rAge, rOvr, rPa, rNat], bIdx) => {
       const mappedPos = resolveRealPlayerPos(rName, rPos);
+      const cal = calibrateRealPlayerOvr(rOvr, rPa, rNat);
       bench.push({
         id: `bn_${bIdx}`,
         name: rName,
         role: mappedPos,
         label: POSITIONS[mappedPos]?.short || mappedPos,
         age: rAge,
-        ovr: rOvr,
-        pa: rPa,
-        affinity: randInt(48, 72),
-        isMe: false,
-      });
-    });
-  } else {
-    const benchRoles = ['GK', 'CB', 'CB', 'CDM', 'CM', 'CAM', 'LW', 'ST', 'RW'];
-    benchRoles.forEach((rPos, bIdx) => {
-      let name;
-      do {
-        name = isCn ? pick(CN_SURNAMES) + pick(CN_GIVEN) : pick(EURO_NAMES);
-      } while (used.has(name));
-      used.add(name);
-      const ovr = clamp(teamStrength + randInt(-10, -2), 40, 82);
-      bench.push({
-        id: `bn_${bIdx}`,
-        name,
-        role: rPos,
-        label: POSITIONS[rPos]?.short || rPos,
-        age: randInt(17, 29),
-        ovr,
-        pa: Math.min(90, ovr + randInt(4, 14)),
+        ovr: cal.ovr,
+        pa: cal.pa,
         affinity: randInt(48, 72),
         isMe: false,
       });
@@ -638,7 +618,98 @@ function buildSquad(clubName, teamStrength, formation, playerPos, playerName, pl
 
   const assigned = assignPlayerToSquad(squad, playerPos, playerName, playerOvr, 50);
   syncDisplacedStarterToBench({ name: clubName, squad: assigned.squad, bench }, playerName, []);
+  fillMissingBenchPlayers({ name: clubName, strength: teamStrength, squad: assigned.squad, bench }, playerName);
   return { ...assigned, bench };
+}
+
+function genLocalSquadFillerName(clubName, country, used) {
+  const isCn = country === '中国' || /中国|足校|泰山|申花|海港|国安|浙江|蓉城|津门虎|沧州|南通|河南|三镇|海牛|梅州|新鹏城|亚泰|西海岸|大连|陕西|苏州|无锡|玉昆|铁人|铜梁龙|延边|星海|江州|南城|重庆|深圳|武汉|青岛|长春|广州|北京|上海|天津|山东|成都|南京|昆明|辽宁|河北|石家庄|佛山|广西/.test(clubName || '');
+  const bankKey = country === '西班牙' || country === '阿根廷' ? 'ES'
+    : country === '英格兰' ? 'EN'
+    : country === '德国' ? 'DE'
+    : country === '法国' ? 'FR'
+    : country === '意大利' ? 'IT'
+    : country === '葡萄牙' || country === '巴西' ? 'PT'
+    : null;
+  const bank = bankKey ? YOUTH_NAME_BANKS[bankKey] : null;
+  const fallbackBanks = Object.values(YOUTH_NAME_BANKS).filter(Boolean);
+  for (let t = 0; t < 24; t += 1) {
+    let name;
+    if (isCn) {
+      name = pick(CN_SURNAMES) + pick(CN_GIVEN);
+    } else if (bank && Math.random() < 0.8) {
+      name = `${pick(bank.f)}·${pick(bank.l)}`;
+    } else if (t < 12) {
+      name = pick(EURO_NAMES);
+    } else {
+      const fb = pick(fallbackBanks);
+      name = `${pick(fb.f)}·${pick(fb.l)}`;
+    }
+    if (name && !used.has(name)) return name;
+  }
+  const fb = pick(fallbackBanks);
+  return isCn
+    ? `${pick(CN_SURNAMES)}${pick(CN_GIVEN)}${pick(['明', '宇', '晨', '杰'])}`
+    : `${pick(fb.f)}·${pick(fb.l)}·${pick(['迪', '卡', '洛', '托'])}`;
+}
+
+// 弱队/缺编俱乐部自动签入符合所在国风格的随机轮换球员，保底补足 22 人大名单（青年梯队 20 人）
+export function fillMissingBenchPlayers(club, playerName = '', minBench = null) {
+  if (!club || !Array.isArray(club.squad)) return 0;
+  if (!Array.isArray(club.bench)) club.bench = [];
+  const isYouth = ['U15', 'U17', 'U19'].includes(club.squadLevel) || /(U15|U17|U19)/.test(club.name || '');
+  const targetBench = minBench ?? (isYouth ? 9 : 11);
+  if (club.bench.length >= targetBench) return 0;
+
+  const country = inferClubCountry(club);
+  const baseStr = clamp(Number(club.strength || 65), 40, 90);
+  const used = new Set();
+  if (playerName) used.add(playerName);
+  club.squad.forEach((p) => {
+    if (!p) return;
+    if (p.name) used.add(p.name);
+    if (p.origName) used.add(p.origName);
+  });
+  club.bench.forEach((b) => {
+    if (!b) return;
+    if (b.name) used.add(b.name);
+    if (b.origName) used.add(b.origName);
+  });
+
+  const preferredRoles = ['GK', 'CB', 'LB', 'RB', 'CB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+  let added = 0;
+  while (club.bench.length < targetBench) {
+    const roleCounts = {};
+    club.bench.forEach((b) => { if (b?.role) roleCounts[b.role] = (roleCounts[b.role] || 0) + 1; });
+    let role;
+    if ((roleCounts.GK || 0) === 0) {
+      role = 'GK';
+    } else {
+      role = [...preferredRoles].sort((a, b) => (roleCounts[a] || 0) - (roleCounts[b] || 0))[0] || 'CM';
+    }
+    const name = genLocalSquadFillerName(club.name, country, used);
+    used.add(name);
+    const age = isYouth ? randInt(15, 19) : randInt(17, 29);
+    const ovr = clamp(baseStr + randInt(-10, -2), 38, 82);
+    const pa = clamp(ovr + (age <= 21 ? randInt(6, 15) : randInt(1, 6)), ovr, Math.min(89, baseStr + 9));
+    club.bench.push({
+      id: `bn_fill_${Date.now().toString(36)}_${club.bench.length}_${Math.floor(Math.random() * 999)}`,
+      name,
+      origName: name,
+      role,
+      label: POSITIONS[role]?.short || role,
+      age,
+      ovr,
+      origOvr: ovr,
+      pa,
+      affinity: randInt(48, 72),
+      injuryDays: 0,
+      isMe: false,
+      isRandomFill: true,
+    });
+    added += 1;
+  }
+  return added;
 }
 
 function findRealPlayerBaseMeta(clubName, playerName) {
@@ -5234,6 +5305,8 @@ export function refreshSquadRole(state) {
   state.club.assignedOvr = res.assignedOvr ?? ovr;
   // 同步被挤下首发的原主力到替补席（兼容旧存档即时修复！）
   syncDisplacedStarterToBench(state.club, state.player.name, state.clubTransfers);
+  // 弱队/缺编阵容自动签入符合当地风格的随机球员，保底补足 22 人大名单（青年梯队 20 人）
+  fillMissingBenchPlayers(state.club, state.player.name);
   // 同步本人槽位的真实年龄与对应位置总评（若客串/副位置首发则显示该位置真实评分，绝不拿门将评分冒充前锋！）
   [...(state.club.squad || []), ...(state.club.bench || [])].forEach((tm) => {
     if (tm && (tm.isMe || tm.name === state.player.name)) {
