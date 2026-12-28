@@ -115,6 +115,8 @@ let fmPickFilter = { league: '全部', q: '' };
 let lastEventOutcome = null;
 let secretTapCount = 0;
 let secretTapTimer = null;
+const AUTO_UPLOAD_INTERVAL_MS = 5 * 60 * 1000; // 5 分钟自动保存并上传周期
+
 const cloudState = {
   cfgOpen: false,
   busy: false,
@@ -122,7 +124,7 @@ const cloudState = {
   lastError: '',
   lastMsg: '',
   loadedForUserId: '',
-  autoTimer: null,
+  autoDirty: false,
   autoPendingSlot: null,
   autoPausedByConflict: false,
   autoStatus: { state: 'idle', time: '', msg: '' },
@@ -134,17 +136,18 @@ function fmtNowHms() {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-async function flushAutoCloudUpload() {
-  if (cloudState.autoTimer) {
-    clearTimeout(cloudState.autoTimer);
-    cloudState.autoTimer = null;
+async function flushAutoCloudUpload({ saveLocalFirst = false, reason = 'auto' } = {}) {
+  if (saveLocalFirst && state) {
+    saveGame(state);
+    cloudState.autoDirty = true;
+    cloudState.autoPendingSlot = getActiveSlot();
   }
   const slotNum = cloudState.autoPendingSlot ?? getActiveSlot();
-  cloudState.autoPendingSlot = null;
-  if (!getCloudConfig().configured || !getCloudSession() || !getAutoCloudSync() || cloudState.busy || cloudState.autoPausedByConflict) return;
+  if (!getCloudConfig().configured || !getCloudSession() || !getAutoCloudSync() || cloudState.busy || cloudState.autoPausedByConflict) return { skipped: true };
+  if (reason !== 'manual' && !cloudState.autoDirty) return { skipped: true };
   const payload = loadGame(slotNum);
-  if (!payload) return;
-  cloudState.autoStatus = { state: 'syncing', time: fmtNowHms(), msg: `正在自动上传槽位 ${slotNum}…` };
+  if (!payload) return { skipped: true };
+  cloudState.autoStatus = { state: 'syncing', time: fmtNowHms(), msg: `正在${reason === 'manual' ? '同步' : '自动'}上传槽位 ${slotNum}…` };
   if (modalMode === 'menu') renderModal();
   const res = await cloudUploadSlot(slotNum, payload, { force: false });
   if (res.conflict) {
@@ -154,20 +157,23 @@ async function flushAutoCloudUpload() {
   } else if (!res.ok) {
     cloudState.autoStatus = { state: 'err', time: fmtNowHms(), msg: `自动上传暂缓：${res.reason || '网络异常'}` };
   } else {
-    cloudState.autoStatus = { state: 'ok', time: fmtNowHms(), msg: `已自动上传槽位 ${slotNum}` };
+    cloudState.autoDirty = false;
+    cloudState.autoPendingSlot = null;
+    cloudState.autoStatus = { state: 'ok', time: fmtNowHms(), msg: `已${reason === 'manual' ? '立即' : '定时'}上传槽位 ${slotNum}` };
     const idx = cloudState.remoteSlots.findIndex((x) => x.slot === slotNum);
     if (idx >= 0) cloudState.remoteSlots[idx] = res.meta;
     else cloudState.remoteSlots.push(res.meta);
   }
   if (modalMode === 'menu') renderModal();
+  return res;
 }
 
-function scheduleAutoCloudUpload(slotNum = getActiveSlot(), immediate = false) {
-  if (!getCloudConfig().configured || !getCloudSession() || !getAutoCloudSync() || cloudState.autoPausedByConflict) return;
+function markCloudDirty(slotNum = getActiveSlot()) {
+  cloudState.autoDirty = true;
   cloudState.autoPendingSlot = slotNum;
-  cloudState.autoStatus = { state: 'pending', time: fmtNowHms(), msg: immediate ? `即将自动上传槽位 ${slotNum}…` : `有新进度，8秒后自动上传槽位 ${slotNum}` };
-  if (cloudState.autoTimer) clearTimeout(cloudState.autoTimer);
-  cloudState.autoTimer = setTimeout(() => { flushAutoCloudUpload(); }, immediate ? 800 : 8000);
+  if (getCloudConfig().configured && getCloudSession() && getAutoCloudSync() && !cloudState.autoPausedByConflict) {
+    cloudState.autoStatus = { state: 'pending', time: fmtNowHms(), msg: '有新进度未上传（点「💾 立即存档」立刻同步，或每 5 分钟自动上传）' };
+  }
 }
 
 async function refreshCloudSlotsUi(silent = false) {
@@ -268,7 +274,7 @@ function persist() {
     const err = getLastSaveError();
     toast(err === 'quota' ? '⚠️ 本地存储空间已满，请先下载 JSON 备份或清理旧槽位！' : '⚠️ 自动存档失败，请手动导出 JSON 备份', 'bad');
   } else {
-    scheduleAutoCloudUpload(getActiveSlot(), false);
+    markCloudDirty(getActiveSlot());
   }
   return ok;
 }
@@ -944,8 +950,7 @@ async function handleAction(action, target) {
   if (action === 'cloud-toggle-auto') {
     const next = setAutoCloudSync(!getAutoCloudSync());
     cloudState.autoPausedByConflict = false;
-    cloudState.lastMsg = next ? '已开启自动上传云存档（存档后 8 秒自动防抖上传，遇冲突自动暂停防覆盖）' : '已关闭自动上传（仍可随时手动上传/拉取）';
-    if (next) scheduleAutoCloudUpload(getActiveSlot(), true);
+    cloudState.lastMsg = next ? '已开启自动上传（点「💾 立即存档」立刻同步；否则每 5 分钟自动保存并上传）' : '已关闭自动上传（仍可随时手动上传/拉取）';
     SFX.click();
     renderModal();
     return;
@@ -996,6 +1001,8 @@ async function handleAction(action, target) {
         return;
       }
       SFX.click();
+      cloudState.autoDirty = false;
+      cloudState.autoPendingSlot = null;
       cloudState.autoPausedByConflict = false;
       cloudState.autoStatus = { state: 'ok', time: fmtNowHms(), msg: `已同步槽位 ${slotNum}` };
       cloudState.lastMsg = `${slotNum === 0 ? '教练档案包' : `槽位 ${slotNum}`} 已同步上传至云端！`;
@@ -1209,7 +1216,15 @@ async function handleAction(action, target) {
   if (action === 'save-now') {
     if (persist()) {
       SFX.click();
-      toast('存档已保存至本地浏览器', 'good');
+      if (getCloudConfig().configured && getCloudSession() && getAutoCloudSync()) {
+        toast('💾 本地已保存，正在自动上传云端…', 'good');
+        const upRes = await flushAutoCloudUpload({ reason: 'manual' });
+        if (upRes?.ok) toast('☁️ 存档已同步上传至云端！', 'gold');
+        else if (upRes?.conflict) toast('⚠️ 本地已存；云端有较新版本，已暂停覆盖，请打开菜单确认', 'bad');
+        else if (!upRes?.skipped) toast(`⚠️ 本地已存；云端暂未上传：${upRes?.reason || '网络异常'}`, 'bad');
+      } else {
+        toast('存档已保存至本地浏览器', 'good');
+      }
     }
     return;
   }
@@ -3852,9 +3867,16 @@ window.addEventListener('unhandledrejection', (ev) => {
   toast(`异步异常已拦截：${String(ev.reason?.message || ev.reason || '未知错误').slice(0, 48)}`, 'bad');
 });
 
+// 未手动点击保存键时，每 5 分钟自动保存本地并上传有变更的云存档
+setInterval(() => {
+  if (state && getCloudConfig().configured && getCloudSession() && getAutoCloudSync() && cloudState.autoDirty) {
+    flushAutoCloudUpload({ saveLocalFirst: true, reason: 'timer' });
+  }
+}, AUTO_UPLOAD_INTERVAL_MS);
+
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && cloudState.autoTimer) {
-    flushAutoCloudUpload();
+  if (document.hidden && cloudState.autoDirty) {
+    flushAutoCloudUpload({ saveLocalFirst: true, reason: 'visibility' });
   }
 });
 
