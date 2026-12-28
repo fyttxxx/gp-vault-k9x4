@@ -438,6 +438,11 @@ function openNextMatchFlow() {
 }
 
 function startLiveMatch(fixture) {
+  if ((state?.player?.injuryDays || 0) > 0) {
+    SFX.miss();
+    toast(`🏥 你仍在伤缺中（剩余 ${state.player.injuryDays} 天），队医禁止登场！请选「伤缺观战（队友代踢）」或先休养/治疗！`, 'bad');
+    return;
+  }
   const pressCtx = applyPreMatchPress(state, fixture, selectedPress);
   if (pressCtx.createdNemesis) {
     SFX.ssr();
@@ -1253,6 +1258,11 @@ function handleAction(action, target) {
       toast('需年满 16 岁才能出战国际比赛！', 'bad');
       return;
     }
+    if ((state.player?.injuryDays || 0) > 0) {
+      SFX.miss();
+      toast(`🏥 你目前伤缺 ${state.player.injuryDays} 天，无法赴国家队报到！`, 'bad');
+      return;
+    }
     const natFix = createNationalMatchFixture(state);
     const adv = advanceDays(state, 3);
     handleAdvanceAlerts(adv);
@@ -1318,6 +1328,11 @@ function handleAction(action, target) {
         toast(`跳过模拟 ${result.myGoals}-${result.oppGoals} vs ${hitFixture.oppShort}（经验 +${adv.xpGained}）`, result.myGoals >= result.oppGoals ? 'good' : '');
         persist();
         render();
+      } else if ((state.player?.injuryDays || 0) > 0) {
+        preMatchFixture = hitFixture;
+        modalMode = 'prematch';
+        renderModal();
+        toast(`🏥 抵达比赛日，但你仍伤缺 ${state.player.injuryDays} 天，仅可由队友代踢观战！`, 'bad');
       } else if (shouldPromptNatCall(state, hitFixture)) {
         preMatchFixture = hitFixture;
         modalMode = 'natCall';
@@ -1367,7 +1382,7 @@ function handleAction(action, target) {
     preMatchFixture = null;
     persist();
     render();
-    toast(`${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}`, result.myGoals >= result.oppGoals ? 'good' : '');
+    toast(result.didNotPlay ? `🏥 伤缺观战（队友代踢）：${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}` : `${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}`, result.myGoals >= result.oppGoals ? 'good' : '');
     return;
   }
   if (action === 'step-live-match' && liveMatch) {

@@ -478,9 +478,14 @@ export const POSITIONS = {
   },
   GK: {
     code: 'GK', name: '门将', short: '门将', group: 'GK',
-    // 门将专属纯五维规则：与外场位置完全独立，不混入长传/冷静等外场属性！
-    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'],
-    weights: { gkReflexes: 0.26, gkDiving: 0.24, gkHandling: 0.18, gkPositioning: 0.18, gkKicking: 0.14 },
+    // 现代门将四维融合总评模型：扑救五维 72% + 脚下出球 12% + 精神门线 10% + 身体素质 6%（总和精确 1.00）
+    core: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking', 'longPass', 'composure', 'anticipation'],
+    weights: {
+      gkReflexes: 0.18, gkDiving: 0.17, gkHandling: 0.13, gkPositioning: 0.13, gkKicking: 0.11,
+      shortPass: 0.04, longPass: 0.05, ballControl: 0.03,
+      composure: 0.04, anticipation: 0.03, decisions: 0.03,
+      agility: 0.03, strength: 0.03,
+    },
   },
 };
 

@@ -616,9 +616,9 @@ export function renderAttrTab(state) {
         </div>
 
         <div class="small muted mb-6" style="padding:6px 8px;border-radius:7px;background:rgba(24,52,82,0.06);line-height:1.45">
-          ${p.position === 'GK' ? '🧤 <strong>门将专属加点指南</strong>' : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>`}（决定总评且半价）：<strong style="color:var(--orange)">${coreLabels}</strong>
+          ${p.position === 'GK' ? '🧤 <strong>现代门将综合加点指南</strong>' : `🎯 <strong>${esc(corePosMeta.name)}核心加点指南</strong>`}（标 ★ 享半价）：<strong style="color:var(--orange)">${coreLabels}</strong>
           ${p.position === 'GK'
-            ? '<br/><span>门将使用<strong>独立纯五维总评规则</strong>（与外场完全隔离），射门/盘带/抢断/速度/长传/冷静均不计入总评！</span>'
+            ? '<br/><span>采用<strong>现代门将四维融合模型</strong>：扑救五维 <strong>72%</strong> + 脚下出球(短传/长传/控球) <strong>12%</strong> + 精神门线(冷静/预判/决断) <strong>10%</strong> + 身体素质(敏捷/强壮) <strong>6%</strong>，只堆 5 项扑救无法封顶 99！</span>'
             : '<br/><span>门将属性位于末尾「🧤 门将」页签（外场总评不计入门将属性）。</span>'}
         </div>
 
@@ -627,19 +627,27 @@ export function renderAttrTab(state) {
           return `
             <div class="mb-8" style="padding:8px;border-radius:8px;border:1.5px solid var(--navy);background:#fff9f2">
               <div class="flex-between mb-6">
-                <span class="small" style="font-weight:900;color:var(--navy)">📐 门将总评独立规则</span>
+                <span class="small" style="font-weight:900;color:var(--navy)">📐 现代门将总评四维构成</span>
                 <span class="pill pill-gold tabular">OVR ${bd.ovr}</span>
               </div>
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:4px">
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-bottom:6px">
+                ${(bd.groups || []).map((g) => `
+                  <div style="padding:4px 6px;border-radius:6px;background:rgba(24,52,82,0.06);font-size:11px;display:flex;justify-content:space-between;gap:4px">
+                    <span style="font-weight:800;color:var(--navy)">${esc(g.label)} ${g.weightPct}%</span>
+                    <strong class="tabular">+${g.contrib.toFixed(1)}</strong>
+                  </div>
+                `).join('')}
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:4px">
                 ${bd.terms.map((t) => `
-                  <div style="padding:4px 6px;border-radius:6px;background:#fff;border:1px solid rgba(24,52,82,0.18);font-size:11px">
+                  <div style="padding:3px 5px;border-radius:6px;background:#fff;border:1px solid rgba(24,52,82,0.16);font-size:10.5px">
                     <div style="font-weight:800;color:var(--navy)">${esc(t.name)} <span style="color:var(--orange)">${t.weightPct}%</span></div>
                     <div class="tabular muted">${t.val} → <strong>+${t.contrib.toFixed(1)}</strong></div>
                   </div>
                 `).join('')}
               </div>
               <div class="small muted tabular mt-6">
-                五维基础分 <strong>${bd.base.toFixed(1)}</strong> ${bd.famMod >= 0 ? `+ 门将熟练度(${bd.fam}) <strong>+${bd.famMod}</strong>` : `- 客串守门惩罚(熟练${bd.fam}) <strong>${Math.abs(bd.famMod)}</strong>`} = <strong>${(bd.base + bd.famMod).toFixed(1)}</strong>（取整 OVR ${bd.ovr}）
+                综合基础分 <strong>${bd.base.toFixed(1)}</strong> ${bd.famMod >= 0 ? `+ 门将熟练度(${bd.fam}) <strong>+${bd.famMod}</strong>` : `- 客串守门惩罚(熟练${bd.fam}) <strong>${Math.abs(bd.famMod)}</strong>`} = <strong>${(bd.base + bd.famMod).toFixed(1)}</strong>（取整 OVR ${bd.ovr}）
               </div>
             </div>
           `;
@@ -648,17 +656,25 @@ export function renderAttrTab(state) {
         <div class="subtabs">
           ${orderedCats.map((c) => {
             const isGkTab = c.id === 'goalkeeping';
-            const tabLabel = isGkTab ? (p.position === 'GK' ? '🧤 门将(总评)' : '🧤 门将') : c.name;
-            const tabTitle = p.position === 'GK' && !isGkTab ? '外场辅助属性（不计入门将总评）' : '';
+            const tabLabel = isGkTab ? (p.position === 'GK' ? '🧤 门将(72%)' : '🧤 门将') : c.name;
+            const hasGkWeight = p.position === 'GK' && c.stats.some((s) => POSITIONS.GK.weights[s.key]);
+            const tabTitle = p.position === 'GK' && !isGkTab
+              ? (hasGkWeight ? '包含影响门将总评的出球/精神/身体关键属性' : '外场辅助属性（不计入门将总评）')
+              : '';
             return `<button type="button" class="subtab ${(activeCat.id === c.id) ? 'active' : ''}" data-action="stat-cat" data-cat="${c.id}" ${tabTitle ? `title="${tabTitle}"` : ''}>${tabLabel}</button>`;
           }).join('')}
         </div>
 
-        ${p.position === 'GK' && activeCat.id !== 'goalkeeping' ? `
-          <div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:#fff2e5;color:#9a4300;border:1px solid #f0c299">
-            ⚠️ 当前浏览外场辅助属性：加点<strong>不计入门将总评</strong>（点上方「🧤 门将(总评)」返回核心扑救属性）。
-          </div>
-        ` : ''}
+        ${p.position === 'GK' && activeCat.id !== 'goalkeeping' ? (() => {
+          const hitNames = activeCat.stats.filter((s) => POSITIONS.GK.weights[s.key]).map((s) => `${s.name}(${Math.round(POSITIONS.GK.weights[s.key] * 100)}%)`);
+          return hitNames.length
+            ? `<div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:#eefaf0;color:#1f6430;border:1px solid #9fd3ac">
+                💡 本页含现代门将<strong>计分属性</strong>：<strong>${hitNames.join('、')}</strong>，升级它们可继续提升门将总评并突破单维上限！
+              </div>`
+            : `<div class="small mt-6 mb-4" style="padding:5px 8px;border-radius:6px;background:#fff2e5;color:#9a4300;border:1px solid #f0c299">
+                ⚠️ 本页为纯外场属性，<strong>不计入门将总评</strong>（可点「🧤 门将(72%)」或「传球/带球/精神/身体」提升总评）。
+              </div>`;
+        })() : ''}
 
         <div class="stat-list">
           ${activeCat.stats.map((s) => {
@@ -3889,6 +3905,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
         <button class="icon-btn" data-action="close-modal" type="button" aria-label="关闭">✕</button>
       </div>
       <div class="modal-body">
+        ${(state.player.injuryDays || 0) > 0 ? `<div class="goal-banner" style="background:linear-gradient(90deg,#991b1b,#dc2626);font-size:12.5px">🏥 伤缺 ${state.player.injuryDays} 天 · 队医禁止登场！请让队友代踢跳过本场，或前往「度假回血 / 商业·瑞士康复」治疗。</div>` : ''}
         ${isCallUp ? `<div class="goal-banner" style="background:linear-gradient(90deg,#4c27a3,#a05a10);font-size:12px">🌟 临时抽调出战！${esc(fixture.callUpReason || '代表上级梯队驰援')} · 本场不计入原梯队积分榜，额外津贴 +${formatMoney(fixture.tempBonus || 0)}</div>` : ''}
         ${fixture.isOwnerDerby ? `<div class="goal-banner" style="background:linear-gradient(90deg,#5b21b6,#d97706);font-size:12.5px">👑 欧冠老板德比！你即将在欧战赛场亲手对决自己创立的俱乐部【${esc(fixture.oppName)}】！</div>` : ''}
         ${fixture.leg === 1 ? `<div class="goal-banner" style="background:linear-gradient(90deg,#1e3a5f,#2563eb);font-size:12px">🔁 欧战两回合 · 首回合（${fixture.isHome ? '主场作战' : '客场挑战'}） · 取消客场进球规则</div>` : ''}
@@ -3913,6 +3930,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
         </div>
         <div class="small muted">
           你的身份：<strong>${(() => {
+            if ((state.player.injuryDays || 0) > 0) return `🏥 伤病休战（剩余 ${state.player.injuryDays} 天，禁止登场 · 仅可观战）`;
             const isGkPos = state.player.position === 'GK';
             if (isCallUp) {
               if (state.godMode || fixture.callUpRole === 'starter') return '临时抽调 · 临危首发（预计5次关键突发事件）';
@@ -3953,8 +3971,12 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
         </div>
       </div>
       <div class="modal-footer">
-        ${!fixture.isKey ? `<button class="btn" data-action="quick-sim-match" data-id="${fixture.id}" type="button">⏩ 快速模拟</button>` : ''}
-        <button class="btn-orange" style="flex:1" data-action="start-live-match" data-id="${fixture.id}" type="button">⚽ 开球！进入赛场</button>
+        ${(state.player.injuryDays || 0) > 0
+          ? `<button class="btn-orange" style="flex:1" data-action="quick-sim-match" data-id="${fixture.id}" type="button">⏩ 伤缺观战（队友代踢）</button>
+             <button class="btn btn-ghost" data-action="start-live-match" data-id="${fixture.id}" type="button" disabled>🚫 伤缺${state.player.injuryDays}天·禁赛</button>`
+          : `${!fixture.isKey ? `<button class="btn" data-action="quick-sim-match" data-id="${fixture.id}" type="button">⏩ 快速模拟</button>` : ''}
+             <button class="btn-orange" style="flex:1" data-action="start-live-match" data-id="${fixture.id}" type="button">⚽ 开球！进入赛场</button>`
+        }
       </div>
     </div>
   `;

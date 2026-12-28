@@ -332,24 +332,46 @@ export function getPlayerGoldenBootRace(state) {
   return rows.sort((a, b) => b.goals - a.goals || Number(b.isMe) - Number(a.isMe));
 }
 
-// 门将专属纯五维总评拆解（与外场完全隔离：射门/盘带/抢断/速度/长传/冷静均不计入门将总评！）
+// 现代门将四维融合总评拆解：扑救五维 72% + 脚下出球 12% + 精神门线 10% + 身体素质 6%
 export function calcGkOvrBreakdown(player) {
   const weights = POSITIONS.GK.weights;
   const stats = player?.stats || {};
-  const order = ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'];
+  const groupDefs = [
+    { id: 'gk', label: '🧤 扑救五维', keys: ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'] },
+    { id: 'dist', label: '🎯 脚下出球', keys: ['longPass', 'shortPass', 'ballControl'] },
+    { id: 'mental', label: '🧠 精神门线', keys: ['composure', 'anticipation', 'decisions'] },
+    { id: 'phys', label: '💪 身体素质', keys: ['agility', 'strength'] },
+  ];
   let base = 0;
-  const terms = order.map((key) => {
-    const w = weights[key] || 0;
-    const val = stats[key] ?? 40;
-    const contrib = val * w;
-    base += contrib;
+  const terms = [];
+  const groups = groupDefs.map((g) => {
+    let gWeight = 0;
+    let gContrib = 0;
+    const gTerms = g.keys.map((key) => {
+      const w = weights[key] || 0;
+      const val = stats[key] ?? 40;
+      const contrib = val * w;
+      base += contrib;
+      gWeight += w;
+      gContrib += contrib;
+      const term = {
+        key,
+        name: STAT_META[key]?.name || key,
+        val,
+        weight: w,
+        weightPct: Math.round(w * 100),
+        contrib: Number(contrib.toFixed(1)),
+        groupId: g.id,
+      };
+      terms.push(term);
+      return term;
+    });
     return {
-      key,
-      name: STAT_META[key]?.name || key,
-      val,
-      weight: w,
-      weightPct: Math.round(w * 100),
-      contrib: Number(contrib.toFixed(1)),
+      id: g.id,
+      label: g.label,
+      weightPct: Math.round(gWeight * 100),
+      contrib: Number(gContrib.toFixed(1)),
+      terms: gTerms,
     };
   });
   const fam = player?.posFamiliarity?.GK ?? 50;
@@ -361,6 +383,7 @@ export function calcGkOvrBreakdown(player) {
     famMod,
     ovr: clamp(Math.round(base + famMod), 35, 99),
     terms,
+    groups,
   };
 }
 
@@ -3388,11 +3411,12 @@ export function createNewCareer({ name, natCode, secondNatCode = '', position, s
       return;
     }
     const isCore = posMeta.core.includes(k);
-    const base = 44 + (isCore ? 5 : 0) + rMeta.startingOvrBonus + randInt(-3, 4);
+    const isWeightedSub = Boolean(posMeta.weights?.[k]) && !isCore;
+    const base = 44 + (isCore ? 5 : isWeightedSub ? 2 : 0) + rMeta.startingOvrBonus + randInt(-3, 4);
     const bonus = (academy.bonuses[k] || 0) + (fam.stats?.[k] || 0) + (bodyObj.stats?.[k] || 0) + (footObj.stats?.[k] || 0) + (injObj.stats?.[k] || 0);
     stats[k] = clamp(base + bonus, 30, 74);
     caps[k] = clamp(
-      rMeta.basePotential + (fam.potentialBonus || 0) + (isCore ? randInt(1, 5) : randInt(-8, 1)) + (bonus > 0 ? 2 : 0),
+      rMeta.basePotential + (fam.potentialBonus || 0) + (isCore ? randInt(1, 5) : isWeightedSub ? randInt(-2, 4) : randInt(-8, 1)) + (bonus > 0 ? 2 : 0),
       stats[k] + 10,
       99
     );
@@ -4550,6 +4574,15 @@ export function refreshSquadRole(state) {
     }
     if (isGkPos) {
       state._gkFormulaV2Migrated = true;
+      // 现代门将四维迁移：放宽关联出球/精神/身体属性的潜力上限，避免老存档门将死卡 86！
+      if (!state._gkFormulaV3Migrated) {
+        const gkKeys = ['gkReflexes', 'gkDiving', 'gkHandling', 'gkPositioning', 'gkKicking'];
+        const gkCapRef = Math.max(84, Math.round(gkKeys.reduce((s, k) => s + (state.player.caps[k] || 84), 0) / gkKeys.length));
+        Object.keys(POSITIONS.GK.weights).forEach((k) => {
+          state.player.caps[k] = clamp(Math.max(state.player.caps[k] || 75, (st[k] || 50) + 6, gkCapRef - 2), 45, 99);
+        });
+        state._gkFormulaV3Migrated = true;
+      }
     }
   }
 
@@ -5821,70 +5854,80 @@ export function commitMatchResult(state, fixture, result) {
     checkLeagueTitleClinched(state);
   }
 
-  // 更新球员数据
+  // 更新球员数据（伤缺观战代踢 didNotPlay 时严禁刷出场数、评分、体能消耗与新伤病！）
+  const didNotPlay = Boolean(result.didNotPlay);
   const ss = state.seasonStats;
   const cs = state.careerStats;
-  ss.apps += 1; cs.apps += 1;
-  ss.goals += pGoals; cs.goals += pGoals;
-  ss.assists += pAssists; cs.assists += pAssists;
-  ss.ratingSum += rating; cs.ratingSum += rating;
-  if (isMvp) { ss.mvps += 1; cs.mvps += 1; }
-  if (yellow) { ss.yellow += yellow; cs.yellow += yellow; }
-  if (red) { ss.red += red; cs.red += red; }
-  if (oppGoals === 0 && state.player.position === 'GK') { ss.cleanSheets += 1; cs.cleanSheets += 1; }
-
-  state.recentRatings.push(rating);
-  if (state.recentRatings.length > 6) state.recentRatings.shift();
-  // 连场火热脚感 / 球荒势头追踪 + 主帅信任生死反馈！
-  if (pGoals > 0 || rating >= 7.5) {
-    state.hotStreak = (state.hotStreak || 0) + 1;
-    if (state.hotStreak === 3) addLog(state, '🌋 脚感炸裂！连续 3 场高光/破门，下场进入【封神脚感】状态（行动 +10%）！');
-    else if (state.hotStreak === 2) addLog(state, '🔥 脚感发烫！连续 2 场发挥出色，下场进入【火热状态】（行动 +6%）！');
+  let lv = { leveledUp: 0 };
+  let perfXp = 0;
+  let bonusCash = 0;
+  let fameDelta = 0;
+  let followerDelta = 0;
+  if (didNotPlay) {
+    addLog(state, `🏥 伤缺休战观战（剩余 ${state.player.injuryDays || 0} 天），本场由队友代踢：${myGoals}-${oppGoals} vs ${fixture.oppName}。`);
   } else {
-    state.hotStreak = 0;
-  }
-  const last3r = state.recentRatings.slice(-3);
-  if (last3r.length === 3 && last3r.reduce((a, b) => a + b, 0) / 3 < 6.2) {
-    state.relations.boss = clamp((state.relations.boss || 58) - 4, 0, 100);
-    addLog(state, '🧊 主帅发出警告：连续 3 场低迷（均分 <6.2），再不破荒恐将失去主力位置！');
-  } else if (rating >= 8.5) {
-    state.relations.boss = clamp((state.relations.boss || 58) + 3, 0, 100);
-    state.relations.fans = clamp((state.relations.fans || 52) + 4, 0, 100);
-  }
+    ss.apps += 1; cs.apps += 1;
+    ss.goals += pGoals; cs.goals += pGoals;
+    ss.assists += pAssists; cs.assists += pAssists;
+    ss.ratingSum += rating; cs.ratingSum += rating;
+    if (isMvp) { ss.mvps += 1; cs.mvps += 1; }
+    if (yellow) { ss.yellow += yellow; cs.yellow += yellow; }
+    if (red) { ss.red += red; cs.red += red; }
+    if (oppGoals === 0 && state.player.position === 'GK') { ss.cleanSheets += 1; cs.cleanSheets += 1; }
 
-  // 经验、奖金、士气、名气、粉丝
-  const keyMult = fixture.isKey ? 1.45 : 1.0;
-  const perfXp = Math.round((4200 + rating * 950 + pGoals * 2800 + pAssists * 1900 + (isMvp ? 2600 : 0)) * keyMult);
-  const lv = grantXp(state, perfXp);
+    state.recentRatings.push(rating);
+    if (state.recentRatings.length > 6) state.recentRatings.shift();
+    // 连场火热脚感 / 球荒势头追踪 + 主帅信任生死反馈！
+    if (pGoals > 0 || rating >= 7.5) {
+      state.hotStreak = (state.hotStreak || 0) + 1;
+      if (state.hotStreak === 3) addLog(state, '🌋 脚感炸裂！连续 3 场高光/破门，下场进入【封神脚感】状态（行动 +10%）！');
+      else if (state.hotStreak === 2) addLog(state, '🔥 脚感发烫！连续 2 场发挥出色，下场进入【火热状态】（行动 +6%）！');
+    } else {
+      state.hotStreak = 0;
+    }
+    const last3r = state.recentRatings.slice(-3);
+    if (last3r.length === 3 && last3r.reduce((a, b) => a + b, 0) / 3 < 6.2) {
+      state.relations.boss = clamp((state.relations.boss || 58) - 4, 0, 100);
+      addLog(state, '🧊 主帅发出警告：连续 3 场低迷（均分 <6.2），再不破荒恐将失去主力位置！');
+    } else if (rating >= 8.5) {
+      state.relations.boss = clamp((state.relations.boss || 58) + 3, 0, 100);
+      state.relations.fans = clamp((state.relations.fans || 52) + 4, 0, 100);
+    }
 
-  const tiersSkipped = fixture.isCallUp ? Math.max(1, fixture.callUpTiersSkipped || 1) : 0;
-  const bonusCash = (fixture.tempBonus || 0) + Math.round((isWon ? 2500 : 800) * state.club.tier + pGoals * 1500 * state.club.tier);
-  state.player.cash += bonusCash;
+    // 经验、奖金、士气、名气、粉丝
+    const keyMult = fixture.isKey ? 1.45 : 1.0;
+    perfXp = Math.round((4200 + rating * 950 + pGoals * 2800 + pAssists * 1900 + (isMvp ? 2600 : 0)) * keyMult);
+    lv = grantXp(state, perfXp);
 
-  const commMult = 0.8 + (state.personality.commercial || 50) / 100 * 0.55;
-  const callUpExposure = fixture.isCallUp ? (1.35 + tiersSkipped * 0.35) : 1;
-  const fameDelta = Math.round(((pGoals * 3 + pAssists * 2 + (isMvp ? 4 : 0) + (rating >= 8.0 ? 2 : 0)) * (fixture.isKey ? 1.6 : 1)) * (state.club.tier * 0.55) * callUpExposure);
-  const followerDelta = Math.round((250 + fameDelta * 450 + pGoals * 900) * commMult * state.club.tier * callUpExposure);
-  state.player.fame += fameDelta;
-  state.player.followers += followerDelta;
-  state.player.morale = clamp(state.player.morale + (isWon ? 4 : isDraw ? 0 : -3) + (rating >= 7.5 ? 3 : 0), 20, 100);
-  if ((state.matchBuff || 0) > 0) state.matchBuff -= 1;
-  state.player.scoutHeat = clamp(state.player.scoutHeat + (rating >= 7.8 ? 6 : rating >= 7.0 ? 2 : -1), 0, 100);
-  // 同步 NSS 四大关系条变化
-  if (!state.relations) state.relations = { boss: 58, teammates: 60, fans: 52, sponsors: 50 };
-  state.relations.boss = clamp(state.relations.boss + (rating >= 7.5 ? 5 : rating >= 6.8 ? 2 : -4), 10, 100);
-  state.relations.teammates = clamp(state.relations.teammates + (pAssists > 0 ? 4 : isWon ? 2 : -1), 10, 100);
-  state.relations.fans = clamp(state.relations.fans + (pGoals > 0 ? 5 : isMvp ? 6 : isWon ? 2 : -2), 10, 100);
-  state.relations.sponsors = clamp(state.relations.sponsors + (isMvp ? 5 : pGoals > 0 ? 3 : -1), 10, 100);
-  state.player.stamina = clamp(state.player.stamina - randInt(12, 22), 25, 100);
+    const tiersSkipped = fixture.isCallUp ? Math.max(1, fixture.callUpTiersSkipped || 1) : 0;
+    bonusCash = (fixture.tempBonus || 0) + Math.round((isWon ? 2500 : 800) * state.club.tier + pGoals * 1500 * state.club.tier);
+    state.player.cash += bonusCash;
 
-  if (injuryDays > 0) {
-    state.player.injuryDays = Math.max(state.player.injuryDays, injuryDays);
-    if (injuryDays >= 10 && !state.pendingInjuryChoice) {
-      state.pendingInjuryChoice = {
-        days: injuryDays,
-        title: `🏥 赛后重伤警报！队医评估伤缺 ${injuryDays} 天`,
-      };
+    const commMult = 0.8 + (state.personality.commercial || 50) / 100 * 0.55;
+    const callUpExposure = fixture.isCallUp ? (1.35 + tiersSkipped * 0.35) : 1;
+    fameDelta = Math.round(((pGoals * 3 + pAssists * 2 + (isMvp ? 4 : 0) + (rating >= 8.0 ? 2 : 0)) * (fixture.isKey ? 1.6 : 1)) * (state.club.tier * 0.55) * callUpExposure);
+    followerDelta = Math.round((250 + fameDelta * 450 + pGoals * 900) * commMult * state.club.tier * callUpExposure);
+    state.player.fame += fameDelta;
+    state.player.followers += followerDelta;
+    state.player.morale = clamp(state.player.morale + (isWon ? 4 : isDraw ? 0 : -3) + (rating >= 7.5 ? 3 : 0), 20, 100);
+    if ((state.matchBuff || 0) > 0) state.matchBuff -= 1;
+    state.player.scoutHeat = clamp(state.player.scoutHeat + (rating >= 7.8 ? 6 : rating >= 7.0 ? 2 : -1), 0, 100);
+    // 同步 NSS 四大关系条变化
+    if (!state.relations) state.relations = { boss: 58, teammates: 60, fans: 52, sponsors: 50 };
+    state.relations.boss = clamp(state.relations.boss + (rating >= 7.5 ? 5 : rating >= 6.8 ? 2 : -4), 10, 100);
+    state.relations.teammates = clamp(state.relations.teammates + (pAssists > 0 ? 4 : isWon ? 2 : -1), 10, 100);
+    state.relations.fans = clamp(state.relations.fans + (pGoals > 0 ? 5 : isMvp ? 6 : isWon ? 2 : -2), 10, 100);
+    state.relations.sponsors = clamp(state.relations.sponsors + (isMvp ? 5 : pGoals > 0 ? 3 : -1), 10, 100);
+    state.player.stamina = clamp(state.player.stamina - randInt(12, 22), 25, 100);
+
+    if (injuryDays > 0) {
+      state.player.injuryDays = Math.max(state.player.injuryDays, injuryDays);
+      if (injuryDays >= 10 && !state.pendingInjuryChoice) {
+        state.pendingInjuryChoice = {
+          days: injuryDays,
+          title: `🏥 赛后重伤警报！队医评估伤缺 ${injuryDays} 天`,
+        };
+      }
     }
   }
 
@@ -6279,29 +6322,33 @@ export function commitMatchResult(state, fixture, result) {
     if (fixture.isYouthNatMatch) {
       const ys = ensureYouthNatState(state);
       const yt = fixture.youthTier || (fixture.isOlympic ? 'olympic' : 'u20');
-      if (yt === 'u17') { ys.u17Caps += 1; ys.u17Goals += pGoals; }
-      else if (yt === 'u20') { ys.u20Caps += 1; ys.u20Goals += pGoals; }
-      else if (yt === 'u23') { ys.u23Caps += 1; ys.u23Goals += pGoals; }
-      else if (yt === 'olympic') { ys.olympicApps += 1; ys.olympicGoals += pGoals; }
+      if (!didNotPlay) {
+        if (yt === 'u17') { ys.u17Caps += 1; ys.u17Goals += pGoals; }
+        else if (yt === 'u20') { ys.u20Caps += 1; ys.u20Goals += pGoals; }
+        else if (yt === 'u23') { ys.u23Caps += 1; ys.u23Goals += pGoals; }
+        else if (yt === 'olympic') { ys.olympicApps += 1; ys.olympicGoals += pGoals; }
+      }
       if (isWon) {
         state.nat.interest = clamp((state.nat.interest || 50) + (yt === 'olympic' ? 4 : 2), 0, 100);
         state.nat.regPlayers = Number(((state.nat.regPlayers || 5) + (yt === 'olympic' ? 0.6 : 0.25)).toFixed(1));
-        state.player.scoutHeat = clamp((state.player.scoutHeat || 0) + 6, 0, 100);
+        if (!didNotPlay) state.player.scoutHeat = clamp((state.player.scoutHeat || 0) + 6, 0, 100);
       }
-      if (pGoals >= 1) {
+      if (!didNotPlay && pGoals >= 1) {
         state.player.followers += yt === 'olympic' ? 18000 : 8000;
       }
     } else {
-      state.nat.caps += 1;
-      state.nat.goals += pGoals;
-      state.nat.assists += pAssists;
-      if (state.nat.caps === 1) {
-        addHighlight(state, '国字号', `首次披上【${state.nat.name}】战袍完成国际大赛首秀！`);
-      }
-      if (state.player.age >= 18) {
-        if (!state.player.capTied) {
-          state.player.capTied = true;
-          addLog(state, `🔒 你已年满 18 岁代表【${state.nat.name}】出战正式国际比赛，按 FIFA 规则终身锁定唯一国家队！`);
+      if (!didNotPlay) {
+        state.nat.caps += 1;
+        state.nat.goals += pGoals;
+        state.nat.assists += pAssists;
+        if (state.nat.caps === 1) {
+          addHighlight(state, '国字号', `首次披上【${state.nat.name}】战袍完成国际大赛首秀！`);
+        }
+        if (state.player.age >= 18) {
+          if (!state.player.capTied) {
+            state.player.capTied = true;
+            addLog(state, `🔒 你已年满 18 岁代表【${state.nat.name}】出战正式国际比赛，按 FIFA 规则终身锁定唯一国家队！`);
+          }
         }
       }
       applyNationalMatchRankUpdate(state, fixture, myGoals, oppGoals);
@@ -6445,7 +6492,9 @@ export function commitMatchResult(state, fixture, result) {
   } else if (result.allOutRival && isWon && state.rivals?.clubs?.[fixture.oppName]?.heat >= 50) {
     headline = `【死干到底】${state.player.name}红眼硬刚打爆死敌${fixture.oppShort}（${myGoals}-${oppGoals}），赛后冷笑：“别讲大道理，干就完了！”`;
   }
-  addLog(state, `${fixture.type} ${myGoals}-${oppGoals} vs ${fixture.oppShort} | 评分 ${rating.toFixed(1)}（${pGoals}球${pAssists}助）`);
+  if (!didNotPlay) {
+    addLog(state, `${fixture.type} ${myGoals}-${oppGoals} vs ${fixture.oppShort} | 评分 ${rating.toFixed(1)}（${pGoals}球${pAssists}助）`);
+  }
 
   return {
     perfXp,
@@ -6463,21 +6512,24 @@ export function quickSimulateMatch(state, fixture) {
   const ovr = calcOvr(state.player);
   const myTeamStr = fixture.isNationalMatch ? state.nat.strength : (fixture.tempClubStrength || state.club.strength);
   const diff = (myTeamStr + (ovr - 60) * 0.22) - fixture.oppStrength;
-  const isStarter = (fixture.isCallUp ? fixture.callUpRole === 'starter' : state.club.roleStatus === 'starter') && state.player.injuryDays === 0;
-  const isSub = (fixture.isCallUp ? fixture.callUpRole !== 'starter' : state.club.roleStatus === 'sub') && state.player.injuryDays === 0;
+  const isInjuredOut = (state.player?.injuryDays || 0) > 0;
+  const isStarter = (fixture.isCallUp ? fixture.callUpRole === 'starter' : state.club.roleStatus === 'starter') && !isInjuredOut;
+  const isSub = (fixture.isCallUp ? fixture.callUpRole !== 'starter' : state.club.roleStatus === 'sub') && !isInjuredOut;
 
-  let myGoals = state.godMode
+  let myGoals = (!isInjuredOut && state.godMode)
     ? randInt(4, 7)
     : Math.max(0, Math.round(1.35 + diff * 0.08 + (Math.random() - 0.35) * 2.2));
-  let oppGoals = state.godMode
+  let oppGoals = (!isInjuredOut && state.godMode)
     ? (Math.random() < 0.35 ? 1 : 0)
     : Math.max(0, Math.round(1.2 - diff * 0.08 + (Math.random() - 0.35) * 2.0));
-  if (!state.godMode && myGoals > 6) myGoals = 6;
+  if (isInjuredOut || !state.godMode) {
+    if (myGoals > 6) myGoals = 6;
+  }
   if (oppGoals > 5) oppGoals = 5;
 
   let pGoals = 0;
   let pAssists = 0;
-  if (state.godMode) {
+  if (!isInjuredOut && state.godMode) {
     pGoals = clamp(myGoals - randInt(0, 2), 2, 6);
     pAssists = randInt(1, 2);
   } else if (isStarter || isSub) {
@@ -6494,16 +6546,20 @@ export function quickSimulateMatch(state, fixture) {
   }
 
   const baseRating = 6.2 + (myGoals > oppGoals ? 0.5 : myGoals === oppGoals ? 0.1 : -0.4) + pGoals * 0.85 + pAssists * 0.55 + (Math.random() - 0.4) * 0.8;
-  const rating = clamp(Number(baseRating.toFixed(1)), 5.0, 10.0);
-  const isMvp = rating >= 8.3 || pGoals >= 2;
+  const rating = isInjuredOut ? 0 : clamp(Number(baseRating.toFixed(1)), 5.0, 10.0);
+  const isMvp = !isInjuredOut && (rating >= 8.3 || pGoals >= 2);
 
   const result = {
     myGoals, oppGoals, pGoals, pAssists, rating, isMvp,
-    yellow: state.godMode ? 0 : (Math.random() < 0.12 ? 1 : 0),
+    didNotPlay: isInjuredOut,
+    yellow: (isInjuredOut || state.godMode) ? 0 : (Math.random() < 0.12 ? 1 : 0),
     red: 0,
     injuryDays: 0,
     highlights: [],
   };
+  if (isInjuredOut && state.player.injuryDays > 0) {
+    state.player.injuryDays = Math.max(0, state.player.injuryDays - 1);
+  }
   const summary = commitMatchResult(state, fixture, result);
   return { result, summary };
 }
