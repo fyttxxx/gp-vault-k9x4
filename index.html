@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="preload" as="image" href="assets/hero-stadium.jpg" />
-  <script>window.__GP_BUILD__="628b44666e";</script>
+  <script>window.__GP_BUILD__="e27439b124";</script>
   <meta name="robots" content="noindex,nofollow" />
   <link rel="modulepreload" href="js/audio.js" />
   <link rel="modulepreload" href="js/cardExporter.js" />
@@ -154,6 +154,13 @@
   <!-- 全屏多巴胺爆闪 / 彩带粒子FX层（不挡点击） -->
   <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
 
+  <script>
+    // 公开 Supabase 云存档项目配置（仅 anon 公开密钥，安全性由数据库 RLS auth.uid() = user_id 严格保障）
+    window.__GP_SUPABASE__ = {
+      url: 'https://kcbdwmtasipepsqdcbne.supabase.co',
+      anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtjYmR3bXRhc2lwZXBzcWRjYm5lIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0NjY3MjMsImV4cCI6MjExNDA0MjcyM30.6sebpU830vXY-MWou5QKw1gYqtAbLyqDvczPnAknAQU',
+    };
+  </script>
   <script type="module" src="js/main.js"></script>
   <script>
     // 防白屏自愈：若模块脚本因浏览器旧缓存混载或异常未渲染内容，自动展示一键清缓存修复按钮
