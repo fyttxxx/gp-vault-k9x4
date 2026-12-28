@@ -2987,15 +2987,20 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     leagueDate = addDays(leagueDate, roundGap);
   });
 
-  // 3) 12 月中旬：年度版【洲际杯 / 世俱杯】（仅预排半决赛，决赛晋级后动态抽签生成！）
+  // 3) 12 月中旬：年度版【洲际杯 / 世俱杯】（仅预排半决赛，决赛晋级后按各大洲唯一冠军规则动态生成！）
   if (club.tier >= 4) {
+    const myRegion = getClubRegionByCountry(inferClubCountry(club, nat));
     const cwcOpps = [
-      { name: '弗拉门戈', short: '弗拉' },
-      { name: '利雅得新月', short: '新月' },
-      { name: '帕尔梅拉斯', short: '帕尔' },
-      { name: '浦和红钻', short: '浦和' },
-    ];
-    const icSemi = pick(cwcOpps);
+      { name: '弗拉门戈', short: '弗拉门戈', region: '南美' },
+      { name: '利雅得新月', short: '利雅得新月', region: '亚洲' },
+      { name: '帕尔梅拉斯', short: '帕尔梅拉斯', region: '南美' },
+      { name: '河床', short: '河床', region: '南美' },
+      { name: '博塔弗戈', short: '博塔弗戈', region: '南美' },
+      { name: '浦和红钻', short: '浦和红钻', region: '亚洲' },
+      { name: '阿尔阿赫利', short: '阿尔阿赫利', region: '非洲' },
+      { name: '蒙特雷', short: '蒙特雷', region: '北美' },
+    ].filter((o) => o.name !== club.name && o.region !== myRegion);
+    const icSemi = pick(cwcOpps.length ? cwcOpps : [{ name: '利雅得新月', short: '利雅得新月' }]);
     fixtures.push({
       id: `fix_${year}_ic_semi`,
       round: 201,
@@ -5055,6 +5060,32 @@ export function refreshSquadRole(state) {
   (state.ownedClubs || []).forEach((oc) => {
     if (oc?.shortName) oc.shortName = fixClubShort(oc.name, oc.shortName);
   });
+  // 旧存档修复：欧洲球队在年度版洲际杯(老世俱杯)绝不会再遇到另一支欧洲豪门（如巴黎 vs 皇马）
+  const myClubRegionForIc = getClubRegionByCountry(inferClubCountry(state.club, state.nat));
+  if (myClubRegionForIc === '欧洲') {
+    const nonEuroIcFix = [
+      { name: '弗拉门戈', short: '弗拉门戈', strength: 80 },
+      { name: '帕尔梅拉斯', short: '帕尔梅拉斯', strength: 79 },
+      { name: '博塔弗戈', short: '博塔弗戈', strength: 79 },
+      { name: '河床', short: '河床', strength: 78 },
+      { name: '利雅得新月', short: '利雅得新月', strength: 81 },
+      { name: '蒙特雷', short: '蒙特雷', strength: 75 },
+      { name: '阿尔阿赫利', short: '阿尔阿赫利', strength: 75 },
+    ];
+    (state.fixtures || []).forEach((f) => {
+      if (!f || f.played) return;
+      const isIc = f.cupGroup === 'ic' || /世俱杯\(洲际\)/.test(String(f.type || ''));
+      if (!isIc) return;
+      const oppReg = getClubRegionByCountry(inferClubCountry({ name: f.oppName }, state.nat));
+      if (oppReg === '欧洲') {
+        const rep = pick(nonEuroIcFix.filter((o) => o.name !== state.club.name));
+        f.oppName = rep.name;
+        f.oppShort = rep.short;
+        f.oppStrength = getRealClubStrength(rep.name, rep.strength);
+        addLog(state, `🧹 已修复洲际杯(老世俱杯)赛制错配：欧洲球队不会互碰，已将对手替换为【${rep.name}】！`);
+      }
+    });
+  }
   checkLeagueTitleClinched(state);
 
   // 旧存档兼容修复：若年满 18 岁且已有国家队出场记录却未标 capTied，按 FIFA 规则补锁唯一代表权！
@@ -6285,9 +6316,24 @@ export function commitMatchResult(state, fixture, result) {
       addLog(state, `🎉 晋级【${fixture.nextCupType}】！决赛对手揭晓：【${domOpp.name}】！`);
       state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
     } else if (wonTie && fixture.cupGroup === 'ic' && fixture.cupStage === 'semi') {
-      const nextOpp = pick(euroPool);
-      state.fixtures.push({ id: `fix_${y}_ic_final`, round: 202, date: fixture.nextCupDate || `${y}-12-19`, oppName: nextOpp.name, oppShort: nextOpp.short, oppStrength: getRealClubStrength(nextOpp.name, 82), isHome: false, type: fixture.nextCupType, isKey: true, isCupFinal: true, tourYear: Number(String(fixture.nextCupDate || `${y}-12-19`).slice(0, 4)), trophyName: fixture.nextTrophy, played: false, skipped: false, result: null });
-      addLog(state, `🎉 杀入世俱杯(洲际)决赛！对手揭晓：【${nextOpp.name}】！`);
+      // 年度版洲际杯（老世俱杯）每大洲仅 1 支冠军参赛：欧洲球队决赛必战非欧大洲冠军（南美/亚洲/非洲/北美），绝不可能巴黎 vs 皇马！
+      const myIcRegion = getClubRegionByCountry(inferClubCountry(state.club, state.nat));
+      const nonEuroIcPool = [
+        { name: '弗拉门戈', short: '弗拉门戈', strength: 80 },
+        { name: '帕尔梅拉斯', short: '帕尔梅拉斯', strength: 79 },
+        { name: '博塔弗戈', short: '博塔弗戈', strength: 79 },
+        { name: '河床', short: '河床', strength: 78 },
+        { name: '博卡青年', short: '博卡青年', strength: 77 },
+        { name: '利雅得新月', short: '利雅得新月', strength: 81 },
+        { name: '阿尔阿赫利', short: '阿尔阿赫利', strength: 75 },
+        { name: '蒙特雷', short: '蒙特雷', strength: 75 },
+        { name: '帕丘卡', short: '帕丘卡', strength: 74 },
+        { name: '浦和红钻', short: '浦和红钻', strength: 74 },
+      ].filter((o) => o.name !== fixture.oppName && o.name !== state.club.name);
+      const icPool = myIcRegion === '欧洲' ? nonEuroIcPool : euroPool.filter((o) => o.name !== fixture.oppName && o.name !== state.club.name);
+      const nextOpp = pick(icPool.length ? icPool : nonEuroIcPool);
+      state.fixtures.push({ id: `fix_${y}_ic_final`, round: 202, date: fixture.nextCupDate || `${y}-12-19`, oppName: nextOpp.name, oppShort: nextOpp.short || nextOpp.name, oppStrength: getRealClubStrength(nextOpp.name, nextOpp.strength || 82), isHome: false, type: fixture.nextCupType || '世俱杯(洲际)决赛', isKey: true, isCupFinal: true, cupGroup: 'ic', cupStage: 'final', tourYear: Number(String(fixture.nextCupDate || `${y}-12-19`).slice(0, 4)), trophyName: fixture.nextTrophy || '🌍 世俱杯(洲际杯)冠军', played: false, skipped: false, result: null });
+      addLog(state, `🎉 杀入世俱杯(洲际)决赛！决赛跨洲对手揭晓：【${nextOpp.name}】！`);
       state.fixtures.sort((a, b) => a.date.localeCompare(b.date));
     } else if (wonTie && fixture.cupGroup === 'mega_cwc') {
       const ny = fixture.tourYear || (y + 1);
