@@ -633,7 +633,7 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
 
 // 推进比赛到下一个突发事件或终场哨
 export function stepMatchToNextEvent(state, session) {
-  if (session.finished || session.activeEvent) return session;
+  if (session.finished || session.activeEvent || session.shootout) return session;
   session.lastBanner = null;
 
   const nextMin = session.eventQueue.shift();
@@ -820,7 +820,7 @@ export function stepMatchToNextEvent(state, session) {
       }
     }
   } else {
-    finishMatch(session);
+    finishMatch(session, state);
   }
   return session;
 }
@@ -962,6 +962,7 @@ export function resolveShootoutRound(state, session, zoneId) {
     so.finished = true;
     session.shootoutDone = true;
     const won = so.myScore > so.oppScore;
+    session.soWon = won;
     if (won) session.myGoals += 1;
     else session.oppGoals += 1;
     session.rating = clamp(session.rating + (won ? 0.65 : -0.15), 4.5, 10);
@@ -1491,15 +1492,44 @@ export function buildFanComments(state, session) {
 
 export function finishMatch(session, state = null) {
   const f = session.fixture;
-  const isLeg1Euro = f?.cupGroup === 'euro' && f?.leg === 1;
-  const isLeg2Euro = f?.cupGroup === 'euro' && f?.leg === 2;
-  const isKoTie = !isLeg1Euro && Boolean(
-    f?.isCupFinal
-    || (f?.cupGroup && ['euro', 'domestic', 'ic', 'mega_cwc', 'intl'].includes(f.cupGroup) && f.cupStage !== 'group')
+  const isLeg1Tie = f?.leg === 1;
+  const isLeg2Tie = f?.leg === 2;
+  const isKoTie = !isLeg1Tie && Boolean(
+    isLeg2Tie
+    || f?.isCupFinal
+    || (f?.cupGroup && ['euro', 'domestic', 'ic', 'mega_cwc', 'intl', 'intl_ko', 'youth_nat'].includes(f.cupGroup) && f.cupStage !== 'group')
   );
-  const aggMy = isLeg2Euro ? (Number(f.firstLegMy || 0) + session.myGoals) : session.myGoals;
-  const aggOpp = isLeg2Euro ? (Number(f.firstLegOpp || 0) + session.oppGoals) : session.oppGoals;
-  // 关键淘汰赛 / 决赛（或两回合次回合总比分战平）→ 开启完整 5 轮「九宫格点球大战」！
+  const aggMy = isLeg2Tie ? (Number(f.firstLegMy || 0) + session.myGoals) : session.myGoals;
+  const aggOpp = isLeg2Tie ? (Number(f.firstLegOpp || 0) + session.oppGoals) : session.oppGoals;
+  // 若加时赛 4 个高潮回合刚刚打完，标记加时结束；若已分出胜负则直接终场（AET），不再拖入点球！
+  if (session.inExtraTime) {
+    session.inExtraTime = false;
+    session.extraTimeDone = true;
+  }
+  // 阶段 1：常规 90 分钟淘汰赛 / 两回合次回合总比分战平 → 开启真正可踢的 30 分钟加时赛（91'–120'）！
+  if (state && isKoTie && aggMy === aggOpp && !session.extraTimeDone && !session.shootoutDone && session.red === 0) {
+    session.minute = 90;
+    session.inExtraTime = true;
+    session.activeEvent = null;
+    session.pendingCelebration = null;
+    session.stamina = clamp(session.stamina + 8, 25, 100);
+    session.eventQueue = [randInt(94, 98), randInt(103, 107), randInt(111, 115), randInt(117, 120)];
+    session.lastBanner = {
+      kind: 'gold',
+      text: isLeg2Tie
+        ? `⏱️ 90' 总比分 ${aggMy}-${aggOpp} 战平！进入 30 分钟加时赛！`
+        : `⏱️ 90' ${session.myGoals}-${session.oppGoals} 战平！进入 30 分钟加时赛！`,
+    };
+    session.log.unshift({
+      min: 90,
+      text: isLeg2Tie
+        ? `⏱️ 常规 90 分钟战罢，两回合总比分 ${aggMy}-${aggOpp}（取消客场进球）！比赛正式进入 30 分钟加时赛（91'–120'）！`
+        : `⏱️ 常规 90 分钟战罢（${session.myGoals}-${session.oppGoals}）！比赛正式进入 30 分钟加时赛（91'–120'）！`,
+      type: 'gold',
+    });
+    return session;
+  }
+  // 阶段 2：加时赛 120 分钟仍战平（或染红无法继续踢加时）→ 开启 5 轮「九宫格点球大战」！
   if (state && !session.shootoutDone && isKoTie && aggMy === aggOpp) {
     session.minute = 120;
     session.activeEvent = null;
@@ -1519,25 +1549,29 @@ export function finishMatch(session, state = null) {
     session.lastBanner = {
       kind: 'goal',
       text: isGkSo
-        ? (isLeg2Euro ? `🧤 总比分 ${aggMy}-${aggOpp} 战平！轮到你守门扑点大战！` : '🧤 120\' 战平！进入 5 轮门将扑点大战！')
-        : (isLeg2Euro ? `🚨 总比分 ${aggMy}-${aggOpp} 战平！进入 5 轮点球大战！` : '🚨 120\' 战平！进入 5 轮九宫格点球大战！'),
+        ? (isLeg2Tie ? `🧤 120' 总比分 ${aggMy}-${aggOpp} 战平！轮到你守门扑点大战！` : '🧤 120\' 战平！进入 5 轮门将扑点大战！')
+        : (isLeg2Tie ? `🚨 120' 总比分 ${aggMy}-${aggOpp} 战平！进入 5 轮点球大战！` : '🚨 120\' 战平！进入 5 轮九宫格点球大战！'),
     };
     session.log.unshift({
       min: 120,
       text: isGkSo
         ? `🧤 加时战罢！比赛拖入生死点球大战——全场盯着你的手套，预判对手射门方向！`
-        : (isLeg2Euro ? `🚨 次回合加时战罢，两回合总比分 ${aggMy}-${aggOpp}！比赛拖入生死点球大战！` : `🚨 加时赛战罢 ${session.myGoals}-${session.oppGoals}！比赛拖入生死点球大战，轮到你亲自主罚！`),
+        : (isLeg2Tie ? `🚨 次回合加时战罢，两回合总比分 ${aggMy}-${aggOpp}！比赛拖入生死点球大战！` : `🚨 加时赛战罢 ${session.myGoals}-${session.oppGoals}！比赛拖入生死点球大战，轮到你亲自主罚！`),
       type: 'info',
     });
     return session;
   }
-  session.minute = 90;
+  session.minute = (session.extraTimeDone || session.inExtraTime || session.shootoutDone) ? 120 : 90;
   session.finished = true;
   session.activeEvent = null;
   session.pendingCelebration = null;
   session.rating = clamp(Number(session.rating.toFixed(1)), 4.5, 10.0);
   const isMvp = (session.myGoals >= session.oppGoals && session.rating >= 7.6) || session.pGoals >= 2 || session.rating >= 8.5;
-  session.log.unshift({ min: 90, text: `终场哨响！最终比分 ${session.myGoals}-${session.oppGoals}，你的赛后评分 ${session.rating.toFixed(1)}！`, type: 'info' });
+  const endLabel = session.shootoutDone ? '点球大战结束' : session.extraTimeDone ? '加时赛终场哨响' : '终场哨响';
+  const scoreSummary = isLeg2Tie
+    ? `次回合 ${session.myGoals}-${session.oppGoals}（总比分 ${aggMy}-${aggOpp}）`
+    : `最终比分 ${session.myGoals}-${session.oppGoals}`;
+  session.log.unshift({ min: session.minute, text: `${endLabel}！${scoreSummary}，你的赛后评分 ${session.rating.toFixed(1)}！`, type: 'info' });
   if (state) session.fanComments = buildFanComments(state, session);
   session.finalResult = {
     myGoals: session.myGoals,
@@ -1552,5 +1586,8 @@ export function finishMatch(session, state = null) {
     highlights: session.highlights,
     allOutRival: Boolean(session.allOutRival),
     noMercyMode: Boolean(session.noMercyMode),
+    wentExtraTime: Boolean(session.extraTimeDone),
+    wentShootout: Boolean(session.shootoutDone),
+    ...(typeof session.soWon === 'boolean' ? { soWon: session.soWon } : {}),
   };
 }

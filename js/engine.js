@@ -5984,8 +5984,8 @@ export function commitMatchResult(state, fixture, result) {
 
   // 真实淘汰赛晋级抽签机制：欧冠两回合主客场按总比分判定，赢了才动态抽下一轮对手，输了直接出局！
   if (fixture.cupGroup) {
-    // 欧冠/欧联首回合：仅写入首回合比分到次回合，不提前判定晋级或出局！
-    const isLeg1Euro = fixture.cupGroup === 'euro' && fixture.leg === 1;
+    // 两回合淘汰赛首回合：仅写入首回合比分到次回合，不提前判定晋级或出局！
+    const isLeg1Euro = fixture.leg === 1;
     if (isLeg1Euro) {
       const leg2 = state.fixtures.find((f) => f.id === fixture.leg2Id || (fixture.tieId && f.tieId === fixture.tieId && f.leg === 2));
       if (leg2) {
@@ -5994,11 +5994,13 @@ export function commitMatchResult(state, fixture, result) {
       }
       addLog(state, `🔁 ${fixture.type}结束：${myGoals}-${oppGoals} vs【${fixture.oppShort}】，次回合将于 ${leg2?.date || '下周'} ${leg2?.isHome ? '主场' : '客场'}决战！`);
     }
-    const isLeg2 = fixture.cupGroup === 'euro' && fixture.leg === 2;
+    const isLeg2 = fixture.leg === 2;
     const aggMy = isLeg2 ? (Number(fixture.firstLegMy || 0) + myGoals) : myGoals;
     const aggOpp = isLeg2 ? (Number(fixture.firstLegOpp || 0) + oppGoals) : oppGoals;
     const aggTxt = isLeg2 ? `（两回合总比分 ${aggMy}-${aggOpp}）` : '';
-    const wonTie = aggMy > aggOpp || (aggMy === aggOpp && Math.random() < 0.55); // 总比分平局模拟点球大战分胜负
+    const wonTie = typeof result?.soWon === 'boolean'
+      ? result.soWon
+      : (aggMy > aggOpp || (aggMy === aggOpp && Math.random() < 0.55)); // 总比分平局优先采用实况点球结果，模拟模式按点球决胜
     const y = state.seasonYear;
     const ny = y + 1;
     const realInfo = getRealLeagueInfo(state.club, state.nat);

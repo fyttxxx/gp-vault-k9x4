@@ -4003,7 +4003,7 @@ export function renderLiveMatchModal(state, session) {
           </div>
           <div class="score-mid">
             <div class="score-digits tabular">${session.myGoals} - ${session.oppGoals}</div>
-            <div class="score-clock tabular">${session.finished ? 'FT' : `${session.minute}'`}${f.leg === 2 ? ` · 总 ${(f.firstLegMy || 0) + session.myGoals}-${(f.firstLegOpp || 0) + session.oppGoals}` : f.leg === 1 ? ' · 首回合' : ''}</div>
+            <div class="score-clock tabular">${session.finished ? (session.shootoutDone ? 'PEN' : session.extraTimeDone ? 'AET' : 'FT') : session.inExtraTime ? `加时 ${session.minute}'` : `${session.minute}'`}${f.leg === 2 ? ` · 总 ${(f.firstLegMy || 0) + session.myGoals}-${(f.firstLegOpp || 0) + session.oppGoals}` : f.leg === 1 ? ' · 首回合' : ''}</div>
           </div>
           <div class="sb-side">
             ${isNat ? renderFlagSvg(f.oppName, 32) : renderClubCrestSvg(f.oppName, 36)}
@@ -4024,6 +4024,7 @@ export function renderLiveMatchModal(state, session) {
         </div>
 
         ${session.lastBanner ? `<div class="goal-banner">${esc(session.lastBanner.text)}</div>` : ''}
+        ${session.inExtraTime && !session.finished ? `<div class="pill pill-gold" style="align-self:flex-start;margin-bottom:4px">⏱️ 加时赛 91'–120' · 取消客场进球，仍打平进入点球大战！</div>` : ''}
         ${session.pGoals >= 2 ? `<div class="pill pill-gold" style="align-self:flex-start;margin-bottom:4px">${session.pGoals >= 3 ? '👑 戴帽封神之夜（本场行动 +12%！）' : '🔥 梅开二度滚烫（本场行动 +9%！）'}</div>` : session.pGoals === 1 ? `<div class="pill pill-green" style="align-self:flex-start;margin-bottom:4px">🔥 手感滚烫（本场已进1球 · 行动 +5%）</div>` : ''}
         ${session.formBanner ? `<div class="pill ${session.formState === 'cold' ? 'pill-red' : 'pill-gold'}" style="align-self:flex-start;margin-bottom:4px">${esc(session.formBanner)}</div>` : ''}
         ${session.noMercyMode ? `<div class="pill pill-red" style="align-self:flex-start;margin-bottom:4px">🚜 战车不松油门 · 惨案进行中</div>` : session.allOutRival ? `<div class="pill pill-red" style="align-self:flex-start;margin-bottom:4px">🩸 死干模式 · 见仇敌别想战术</div>` : ''}

@@ -1472,11 +1472,21 @@ function handleAction(action, target) {
       renderModal();
       return;
     }
-    // 自动推进到下一个选项点（保留 VAR 悬念、庆祝时刻与连招窗口不跳过！）
+    // 自动推进到下一个选项点（保留 VAR 悬念、庆祝时刻、连招窗口与加时/点球提示横幅不跳过！）
     if (!out?.triggeredCombo && !liveMatch.pendingVar && !liveMatch.pendingCelebration && !liveMatch.finished) {
       const savedBanner = liveMatch.lastBanner;
+      const wasEt = Boolean(liveMatch.inExtraTime);
+      const wasSo = Boolean(liveMatch.shootout);
       stepMatchToNextEvent(state, liveMatch);
-      liveMatch.lastBanner = savedBanner;
+      if (!liveMatch.finished && Boolean(liveMatch.inExtraTime) === wasEt && Boolean(liveMatch.shootout) === wasSo) {
+        liveMatch.lastBanner = savedBanner;
+      } else if (!wasEt && liveMatch.inExtraTime) {
+        SFX.whistle();
+        triggerFxBanner('加时赛 91\'-120\'!', 'gold', false, true);
+      } else if (!wasSo && liveMatch.shootout) {
+        SFX.whistle();
+        triggerFxBanner('生死点球大战!', 'red', false, true);
+      }
       if (liveMatch.finished) {
         liveMatch.fanComments = buildFanComments(state, liveMatch);
         liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
