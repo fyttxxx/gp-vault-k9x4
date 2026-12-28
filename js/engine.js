@@ -761,58 +761,58 @@ const REAL_LEAGUE_POOLS = {
     { name: '马德里竞技', short: '马竞' }, { name: '塞维利亚', short: '塞维' },
     { name: '皇家社会', short: '皇社' }, { name: '比利亚雷亚尔', short: '黄潜' },
     { name: '毕尔巴鄂', short: '毕巴' }, { name: '瓦伦西亚', short: '瓦伦' },
-    { name: '皇家贝蒂斯', short: '贝蒂' }, { name: '西班牙人', short: '西人' },
-    { name: '塞尔塔', short: '塞尔' }, { name: '赫塔菲', short: '赫塔' },
-    { name: '奥萨苏纳', short: '奥萨' }, { name: '马洛卡', short: '马洛' },
-    { name: '赫罗纳', short: '赫罗' }, { name: '巴列卡诺', short: '巴列' },
-    { name: '阿拉维斯', short: '阿拉' }, { name: '拉斯帕尔马斯', short: '拉斯' },
-    { name: '莱加内斯', short: '莱加' }, { name: '巴拉多利德', short: '巴拉' },
+    { name: '皇家贝蒂斯', short: '贝蒂斯' }, { name: '西班牙人', short: '西人' },
+    { name: '塞尔塔', short: '塞尔塔' }, { name: '赫塔菲', short: '赫塔菲' },
+    { name: '奥萨苏纳', short: '奥萨苏纳' }, { name: '马洛卡', short: '马洛卡' },
+    { name: '赫罗纳', short: '赫罗纳' }, { name: '巴列卡诺', short: '巴列卡诺' },
+    { name: '阿拉维斯', short: '阿拉维斯' }, { name: '拉斯帕尔马斯', short: '拉斯帕尔马斯' },
+    { name: '莱加内斯', short: '莱加内斯' }, { name: '巴拉多利德', short: '巴拉多利德' },
   ],
   epl: [
-    { name: '曼彻斯特城', short: '曼城' }, { name: '利物浦', short: '利物' },
-    { name: '阿森纳', short: '枪手' }, { name: '切尔西', short: '切尔' },
+    { name: '曼彻斯特城', short: '曼城' }, { name: '利物浦', short: '利物浦' },
+    { name: '阿森纳', short: '枪手' }, { name: '切尔西', short: '切尔西' },
     { name: '曼联', short: '曼联' }, { name: '热刺', short: '热刺' },
     { name: '纽卡斯尔', short: '纽卡' }, { name: '阿斯顿维拉', short: '维拉' },
     { name: '布莱顿', short: '海鸥' }, { name: '西汉姆', short: '铁锤' },
-    { name: '埃弗顿', short: '埃弗' }, { name: '富勒姆', short: '富勒' },
+    { name: '埃弗顿', short: '埃弗顿' }, { name: '富勒姆', short: '富勒姆' },
     { name: '狼队', short: '狼队' }, { name: '布伦特福德', short: '蜜蜂' },
-    { name: '水晶宫', short: '水晶' }, { name: '伯恩茅斯', short: '樱桃' },
+    { name: '水晶宫', short: '水晶宫' }, { name: '伯恩茅斯', short: '樱桃' },
     { name: '诺丁汉森林', short: '森林' }, { name: '莱斯特城', short: '狐狸' },
-    { name: '南安普顿', short: '圣徒' }, { name: '伊普斯维奇', short: '伊普' },
+    { name: '南安普顿', short: '圣徒' }, { name: '伊普斯维奇', short: '伊普斯维奇' },
   ],
   bundesliga: [
     { name: '拜仁慕尼黑', short: '拜仁' }, { name: '多特蒙德', short: '多特' },
-    { name: '勒沃库森', short: '药厂' }, { name: '莱比锡红牛', short: '莱比' },
-    { name: '斯图加特', short: '斯图' }, { name: '法兰克福', short: '法兰' },
+    { name: '勒沃库森', short: '药厂' }, { name: '莱比锡红牛', short: '莱比锡' },
+    { name: '斯图加特', short: '斯图加特' }, { name: '法兰克福', short: '法兰克福' },
     { name: '门兴', short: '门兴' }, { name: '沃尔夫斯堡', short: '狼堡' },
-    { name: '弗赖堡', short: '弗赖' }, { name: '霍芬海姆', short: '霍村' },
-    { name: '云达不来梅', short: '不来' }, { name: '沙尔克04', short: '沙尔' },
-    { name: '美因茨', short: '美因' }, { name: '奥格斯堡', short: '奥格' },
-    { name: '柏林联合', short: '柏林' }, { name: '波鸿', short: '波鸿' },
-    { name: '海登海姆', short: '海登' }, { name: '圣保利', short: '圣保' },
+    { name: '弗赖堡', short: '弗赖堡' }, { name: '霍芬海姆', short: '霍村' },
+    { name: '云达不来梅', short: '不来梅' }, { name: '沙尔克04', short: '沙尔克' },
+    { name: '美因茨', short: '美因茨' }, { name: '奥格斯堡', short: '奥格斯堡' },
+    { name: '柏林联合', short: '柏林联' }, { name: '波鸿', short: '波鸿' },
+    { name: '海登海姆', short: '海登海姆' }, { name: '圣保利', short: '圣保利' },
   ],
   seriea: [
     { name: '国际米兰', short: '国米' }, { name: 'AC米兰', short: '米兰' },
-    { name: '尤文图斯', short: '尤文' }, { name: '那不勒斯', short: '那不' },
+    { name: '尤文图斯', short: '尤文' }, { name: '那不勒斯', short: '那不勒斯' },
     { name: '亚特兰大', short: '亚特兰大' }, { name: '罗马', short: '罗马' },
-    { name: '拉齐奥', short: '拉齐' }, { name: '佛罗伦萨', short: '紫百' },
-    { name: '博洛尼亚', short: '博洛' }, { name: '都灵', short: '都灵' },
-    { name: '乌迪内斯', short: '乌迪' }, { name: '热那亚', short: '热那' },
-    { name: '蒙扎', short: '蒙扎' }, { name: '维罗纳', short: '维罗' },
-    { name: '恩波利', short: '恩波' }, { name: '莱切', short: '莱切' },
-    { name: '卡利亚里', short: '卡利' }, { name: '帕尔马', short: '帕尔' },
-    { name: '科莫', short: '科莫' }, { name: '威尼斯', short: '威尼' },
+    { name: '拉齐奥', short: '拉齐奥' }, { name: '佛罗伦萨', short: '佛罗伦萨' },
+    { name: '博洛尼亚', short: '博洛尼亚' }, { name: '都灵', short: '都灵' },
+    { name: '乌迪内斯', short: '乌迪内斯' }, { name: '热那亚', short: '热那亚' },
+    { name: '蒙扎', short: '蒙扎' }, { name: '维罗纳', short: '维罗纳' },
+    { name: '恩波利', short: '恩波利' }, { name: '莱切', short: '莱切' },
+    { name: '卡利亚里', short: '卡利亚里' }, { name: '帕尔马', short: '帕尔马' },
+    { name: '科莫', short: '科莫' }, { name: '威尼斯', short: '威尼斯' },
   ],
   ligue1: [
     { name: '巴黎圣日耳曼', short: '巴黎' }, { name: '马赛', short: '马赛' },
-    { name: '里昂', short: '里昂' }, { name: '摩纳哥', short: '摩纳' },
+    { name: '里昂', short: '里昂' }, { name: '摩纳哥', short: '摩纳哥' },
     { name: '里尔', short: '里尔' }, { name: '尼斯', short: '尼斯' },
     { name: '朗斯', short: '朗斯' }, { name: '雷恩', short: '雷恩' },
-    { name: '图卢兹', short: '图卢' }, { name: '南特', short: '南特' },
-    { name: '兰斯', short: '兰斯' }, { name: '斯特拉斯堡', short: '斯特' },
-    { name: '布雷斯特', short: '布雷' }, { name: '蒙彼利埃', short: '蒙彼' },
-    { name: '昂热', short: '昂热' }, { name: '欧塞尔', short: '欧塞' },
-    { name: '圣埃蒂安', short: '圣埃' }, { name: '勒阿弗尔', short: '勒阿' },
+    { name: '图卢兹', short: '图卢兹' }, { name: '南特', short: '南特' },
+    { name: '兰斯', short: '兰斯' }, { name: '斯特拉斯堡', short: '斯特拉斯堡' },
+    { name: '布雷斯特', short: '布雷斯特' }, { name: '蒙彼利埃', short: '蒙彼利埃' },
+    { name: '昂热', short: '昂热' }, { name: '欧塞尔', short: '欧塞尔' },
+    { name: '圣埃蒂安', short: '圣埃蒂安' }, { name: '勒阿弗尔', short: '勒阿弗尔' },
   ],
   csl: [
     { name: '上海海港', short: '海港' }, { name: '上海申花', short: '申花' },
@@ -5015,18 +5015,36 @@ export function refreshSquadRole(state) {
   if (fixedQualCount > 0) {
     addLog(state, `🧹 已修复 ${fixedQualCount} 场跨大洲错配的国家队预选赛对手，已全部替换为本大洲真实对手！`);
   }
-  // 旧存档简称修正：将“真蓝 / 真蓝U23”还原为正式简称“亚特兰大 / 亚特兰大U23”
-  const fixAtaShort = (v) => (v === '真蓝' ? '亚特兰大' : v === '真蓝U23' ? '亚特兰大U23' : v);
-  if (state.club?.shortName) state.club.shortName = fixAtaShort(state.club.shortName);
+  // 旧存档简称修正：将“真蓝 / 真蓝U23”及各类生硬两字截断（如 那不/拉齐/紫百/博洛/利物/切尔/摩纳）按俱乐部全名精确还原，保留海鸥/皇社/塞维等真实外号！
+  const CLUB_SHORT_FIX_BY_NAME = {
+    亚特兰大: '亚特兰大', 亚特兰大U23: '亚特兰大U23',
+    那不勒斯: '那不勒斯', 拉齐奥: '拉齐奥', 佛罗伦萨: '佛罗伦萨', 博洛尼亚: '博洛尼亚',
+    乌迪内斯: '乌迪内斯', 热那亚: '热那亚', 维罗纳: '维罗纳', 恩波利: '恩波利',
+    卡利亚里: '卡利亚里', 帕尔马: '帕尔马', 威尼斯: '威尼斯',
+    利物浦: '利物浦', 切尔西: '切尔西', 埃弗顿: '埃弗顿', 富勒姆: '富勒姆', 水晶宫: '水晶宫', 伊普斯维奇: '伊普斯维奇',
+    莱比锡红牛: '莱比锡', 斯图加特: '斯图加特', 法兰克福: '法兰克福', 弗赖堡: '弗赖堡', 云达不来梅: '不来梅',
+    不来梅: '不来梅', 沙尔克04: '沙尔克', 美因茨: '美因茨', 奥格斯堡: '奥格斯堡', 柏林联合: '柏林联', 海登海姆: '海登海姆', 圣保利: '圣保利',
+    摩纳哥: '摩纳哥', 图卢兹: '图卢兹', 斯特拉斯堡: '斯特拉斯堡', 布雷斯特: '布雷斯特', 蒙彼利埃: '蒙彼利埃', 欧塞尔: '欧塞尔', 圣埃蒂安: '圣埃蒂安', 勒阿弗尔: '勒阿弗尔',
+    皇家贝蒂斯: '贝蒂斯', 塞尔塔: '塞尔塔', 赫塔菲: '赫塔菲', 奥萨苏纳: '奥萨苏纳', 马洛卡: '马洛卡', 赫罗纳: '赫罗纳', 巴列卡诺: '巴列卡诺',
+    阿拉维斯: '阿拉维斯', 拉斯帕尔马斯: '拉斯帕尔马斯', 莱加内斯: '莱加内斯', 巴拉多利德: '巴拉多利德', 波尔图: '波尔图',
+    阿贾克斯: '阿贾克斯', 费耶诺德: '费耶诺德', 特温特: '特温特', 乌得勒支: '乌得勒支', 海伦芬: '海伦芬', 斯巴达: '斯巴达', 兹沃勒: '兹沃勒', 格罗宁根: '格罗宁根',
+  };
+  const fixClubShort = (fullName, curShort) => {
+    if (curShort === '真蓝') return '亚特兰大';
+    if (curShort === '真蓝U23') return '亚特兰大U23';
+    const base = String(fullName || '').replace(/U19$/, '').trim();
+    return CLUB_SHORT_FIX_BY_NAME[fullName] || CLUB_SHORT_FIX_BY_NAME[base] || curShort;
+  };
+  if (state.club?.shortName) state.club.shortName = fixClubShort(state.club.name, state.club.shortName);
   (state.fixtures || []).forEach((f) => {
-    if (f?.oppShort) f.oppShort = fixAtaShort(f.oppShort);
-    if (f?.tempClubShort) f.tempClubShort = fixAtaShort(f.tempClubShort);
+    if (f?.oppShort) f.oppShort = fixClubShort(f.oppName, f.oppShort);
+    if (f?.tempClubShort) f.tempClubShort = fixClubShort(f.tempClubName, f.tempClubShort);
   });
   (state.standings || []).forEach((r) => {
-    if (r?.short) r.short = fixAtaShort(r.short);
+    if (r?.short) r.short = fixClubShort(r.name, r.short);
   });
   (state.ownedClubs || []).forEach((oc) => {
-    if (oc?.shortName) oc.shortName = fixAtaShort(oc.shortName);
+    if (oc?.shortName) oc.shortName = fixClubShort(oc.name, oc.shortName);
   });
   checkLeagueTitleClinched(state);
 
