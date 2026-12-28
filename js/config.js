@@ -1850,10 +1850,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'study_trust', name: '海外留学/成长信托', icon: '🎓', cost: 1000000, talent: 2, discipline: 6, happiness: 10, desc: '为孩子存下独立教育创业基金，全家安心感直接拉满。' },
 ];
 
-export const APP_VERSION = 'v1.4.6';
+export const APP_VERSION = 'v1.4.7';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.4.7',
+    tag: '平衡',
+    title: '对齐 WhoScored 真实梅西 10.0 分布（生涯约 13%~14%）',
+    items: [
+      '参考真实 WhoScored 统计（梅西 900+ 场拿下 118~130+ 次满分，约 13%~14%）：互动赛与模拟赛统一将满分触发线调整为不输球且打出 3球 / 2球1助 / 1球2助 / 4球 / 门将零封神扑夜。',
+      '普通发挥依旧维持 6.2~8.8 写实分布，顶级球星爆发夜可真实复刻梅西偶尔拿 10.0 的爽感，炸鱼模式高光爆发稳定拿 10.0。',
+    ],
+  },
   {
     ver: 'v1.4.6',
     tag: '平衡',

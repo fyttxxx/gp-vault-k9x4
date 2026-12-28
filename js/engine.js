@@ -6950,15 +6950,21 @@ export function quickSimulateMatch(state, fixture) {
     }
   }
 
-  // 与互动赛一致的边际递减曲线：常规梅西级爆发（4球/3球1助/2球2助）可偶尔拿 10.0，炸鱼模式戴帽/2球1助也能冲击 10.0！
+  // 对标 WhoScored 真实梅西尺度：3球 / 2球1助 / 1球2助（不输球）可冲高分与 10.0；3球1助 / 4球大概率 10.0！
   const rawPerf = (myGoals > oppGoals ? 0.45 : myGoals === oppGoals ? 0.08 : -0.35) + pGoals * 0.68 + pAssists * 0.45 + (state.godMode ? 0.45 : 0) + (Math.random() - 0.45) * 0.6;
   const curved = rawPerf >= 0
     ? 6.3 + 3.85 * (1 - Math.exp(-rawPerf / 2.2))
     : 6.3 + rawPerf;
-  const messiSim = !isUnableOut && (pGoals >= 4 || (pGoals >= 3 && pAssists >= 1) || (pGoals >= 2 && pAssists >= 2));
-  const godSim = !isUnableOut && Boolean(state.godMode) && (pGoals >= 4 || (pGoals >= 3 && pAssists >= 1));
-  const simOut = (messiSim || godSim) && curved >= 9.55 ? Math.min(10.0, curved + 0.25) : curved;
-  const rating = isUnableOut ? 0 : clamp(Number(simOut.toFixed(1)), 4.5, (messiSim || godSim) ? 10.0 : 9.8);
+  const messiSim = !isUnableOut && myGoals >= oppGoals && (
+    pGoals >= 3
+    || (pGoals >= 2 && pAssists >= 1)
+    || (pGoals >= 1 && pAssists >= 2)
+  );
+  const godSim = !isUnableOut && Boolean(state.godMode) && (pGoals >= 3 || (pGoals >= 2 && pAssists >= 1));
+  const simOut = (messiSim || godSim) && curved >= 9.2
+    ? Math.min(10.0, curved + (pGoals >= 4 || (pGoals >= 3 && pAssists >= 1) ? 0.85 : 0.5))
+    : curved;
+  const rating = isUnableOut ? 0 : clamp(Number(simOut.toFixed(1)), 4.5, (messiSim || godSim) ? 10.0 : 9.7);
   const isMvp = !isUnableOut && (rating >= 8.3 || pGoals >= 2);
 
   const result = {

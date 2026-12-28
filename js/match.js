@@ -2154,22 +2154,26 @@ export function finishMatch(session, state = null) {
   session.finished = true;
   session.activeEvent = null;
   session.pendingCelebration = null;
-  // 梅西级 10.0 判定：常规模式需戴帽+助攻 / 4球 / 2球2助 / 门将零封神扑夜；炸鱼模式打出戴帽 / 2球1助即可上 10.0！
+  // 对标 WhoScored 真实梅西尺度（梅西生涯约 13~14% 比赛拿 10.0：戴帽 / 2球1助 / 1球2助 / 4球 / 门将零封神扑夜！）
   const isGkEnd = getMatchPos(state, session) === 'GK';
-  const messiNight = session.red === 0 && (
-    session.pGoals >= 4
-    || (session.pGoals >= 3 && session.pAssists >= 1)
-    || (session.pGoals >= 2 && session.pAssists >= 2)
+  const messiNight = session.red === 0 && session.myGoals >= session.oppGoals && (
+    session.pGoals >= 3
+    || (session.pGoals >= 2 && session.pAssists >= 1)
+    || (session.pGoals >= 1 && session.pAssists >= 2)
     || (isGkEnd && session.oppGoals === 0 && (session.highlights || []).length >= 4)
   );
   const godPerfect = Boolean(state?.godMode || session.isGodMode) && session.red === 0 && (
-    session.pGoals >= 4
-    || (session.pGoals >= 3 && session.pAssists >= 1)
-    || (isGkEnd && session.oppGoals === 0 && (session.highlights || []).length >= 4)
+    session.pGoals >= 3
+    || (session.pGoals >= 2 && session.pAssists >= 1)
+    || (isGkEnd && session.oppGoals === 0 && (session.highlights || []).length >= 3)
   );
   const isPerfectTen = messiNight || godPerfect;
-  if (isPerfectTen && session.rating >= 9.5) session.rating = Math.min(10.0, session.rating + 0.35);
-  session.rating = clamp(Number(session.rating.toFixed(1)), 4.2, isPerfectTen ? 10.0 : 9.8);
+  if (messiNight && session.rating >= 9.4) {
+    session.rating = Math.min(10.0, session.rating + (session.pGoals >= 4 || (session.pGoals >= 3 && session.pAssists >= 1) ? 0.6 : 0.35));
+  } else if (godPerfect && session.rating >= 9.25) {
+    session.rating = Math.min(10.0, session.rating + 0.5);
+  }
+  session.rating = clamp(Number(session.rating.toFixed(1)), 4.2, isPerfectTen ? 10.0 : 9.7);
   const isMvp = (session.myGoals >= session.oppGoals && session.rating >= 7.6) || session.pGoals >= 2 || session.rating >= 8.5;
   const endLabel = session.shootoutDone ? '点球大战结束' : session.extraTimeDone ? '加时赛终场哨响' : '终场哨响';
   const scoreSummary = isLeg2Tie
