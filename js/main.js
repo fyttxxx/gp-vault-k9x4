@@ -56,6 +56,7 @@ import {
 } from './storage.js';
 import {
   getCloudConfig, saveCloudConfig, clearCloudConfig, getCloudSession,
+  getAutoCloudSync, setAutoCloudSync,
   cloudSignUp, cloudSignIn, cloudSignOut, cloudResetPassword,
   cloudListSlots, cloudUploadSlot, cloudDownloadSlot,
 } from './cloud.js';
@@ -121,7 +122,53 @@ const cloudState = {
   lastError: '',
   lastMsg: '',
   loadedForUserId: '',
+  autoTimer: null,
+  autoPendingSlot: null,
+  autoPausedByConflict: false,
+  autoStatus: { state: 'idle', time: '', msg: '' },
 };
+
+function fmtNowHms() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+async function flushAutoCloudUpload() {
+  if (cloudState.autoTimer) {
+    clearTimeout(cloudState.autoTimer);
+    cloudState.autoTimer = null;
+  }
+  const slotNum = cloudState.autoPendingSlot ?? getActiveSlot();
+  cloudState.autoPendingSlot = null;
+  if (!getCloudConfig().configured || !getCloudSession() || !getAutoCloudSync() || cloudState.busy || cloudState.autoPausedByConflict) return;
+  const payload = loadGame(slotNum);
+  if (!payload) return;
+  cloudState.autoStatus = { state: 'syncing', time: fmtNowHms(), msg: `正在自动上传槽位 ${slotNum}…` };
+  if (modalMode === 'menu') renderModal();
+  const res = await cloudUploadSlot(slotNum, payload, { force: false });
+  if (res.conflict) {
+    cloudState.autoPausedByConflict = true;
+    cloudState.autoStatus = { state: 'conflict', time: fmtNowHms(), msg: `云端槽位 ${slotNum} 有较新版本，已暂停自动上传（请点上传/拉取确认）` };
+    toast(`☁️ 云端槽位 ${slotNum} 有较新存档，已暂停自动上传防覆盖！`, 'bad');
+  } else if (!res.ok) {
+    cloudState.autoStatus = { state: 'err', time: fmtNowHms(), msg: `自动上传暂缓：${res.reason || '网络异常'}` };
+  } else {
+    cloudState.autoStatus = { state: 'ok', time: fmtNowHms(), msg: `已自动上传槽位 ${slotNum}` };
+    const idx = cloudState.remoteSlots.findIndex((x) => x.slot === slotNum);
+    if (idx >= 0) cloudState.remoteSlots[idx] = res.meta;
+    else cloudState.remoteSlots.push(res.meta);
+  }
+  if (modalMode === 'menu') renderModal();
+}
+
+function scheduleAutoCloudUpload(slotNum = getActiveSlot(), immediate = false) {
+  if (!getCloudConfig().configured || !getCloudSession() || !getAutoCloudSync() || cloudState.autoPausedByConflict) return;
+  cloudState.autoPendingSlot = slotNum;
+  cloudState.autoStatus = { state: 'pending', time: fmtNowHms(), msg: immediate ? `即将自动上传槽位 ${slotNum}…` : `有新进度，8秒后自动上传槽位 ${slotNum}` };
+  if (cloudState.autoTimer) clearTimeout(cloudState.autoTimer);
+  cloudState.autoTimer = setTimeout(() => { flushAutoCloudUpload(); }, immediate ? 800 : 8000);
+}
 
 async function refreshCloudSlotsUi(silent = false) {
   const sess = getCloudSession();
@@ -220,6 +267,8 @@ function persist() {
   if (!ok) {
     const err = getLastSaveError();
     toast(err === 'quota' ? '⚠️ 本地存储空间已满，请先下载 JSON 备份或清理旧槽位！' : '⚠️ 自动存档失败，请手动导出 JSON 备份', 'bad');
+  } else {
+    scheduleAutoCloudUpload(getActiveSlot(), false);
   }
   return ok;
 }
@@ -296,6 +345,8 @@ function renderModal() {
       remoteSlots: cloudState.remoteSlots,
       lastError: cloudState.lastError,
       lastMsg: cloudState.lastMsg,
+      autoSync: getAutoCloudSync(),
+      autoStatus: cloudState.autoStatus,
     };
     elModal.innerHTML = renderMenuModal(isSoundEnabled(), loadCoachArchives(), state, listSaveSlots(), getActiveSlot(), getAutoBackup(), cloudInfo, getPreMatchSnapshot());
   } else if (modalMode === 'fmPick') {
@@ -890,6 +941,15 @@ async function handleAction(action, target) {
     renderModal();
     return;
   }
+  if (action === 'cloud-toggle-auto') {
+    const next = setAutoCloudSync(!getAutoCloudSync());
+    cloudState.autoPausedByConflict = false;
+    cloudState.lastMsg = next ? '已开启自动上传云存档（存档后 8 秒自动防抖上传，遇冲突自动暂停防覆盖）' : '已关闭自动上传（仍可随时手动上传/拉取）';
+    if (next) scheduleAutoCloudUpload(getActiveSlot(), true);
+    SFX.click();
+    renderModal();
+    return;
+  }
   if (action === 'cloud-signout') {
     await cloudSignOut();
     cloudState.remoteSlots = [];
@@ -936,6 +996,8 @@ async function handleAction(action, target) {
         return;
       }
       SFX.click();
+      cloudState.autoPausedByConflict = false;
+      cloudState.autoStatus = { state: 'ok', time: fmtNowHms(), msg: `已同步槽位 ${slotNum}` };
       cloudState.lastMsg = `${slotNum === 0 ? '教练档案包' : `槽位 ${slotNum}`} 已同步上传至云端！`;
       await refreshCloudSlotsUi(true);
     };
@@ -3788,6 +3850,12 @@ window.addEventListener('error', (ev) => {
 window.addEventListener('unhandledrejection', (ev) => {
   console.error('[UnhandledRejection]', ev.reason);
   toast(`异步异常已拦截：${String(ev.reason?.message || ev.reason || '未知错误').slice(0, 48)}`, 'bad');
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && cloudState.autoTimer) {
+    flushAutoCloudUpload();
+  }
 });
 
 // 首次渲染优先（避免 SW 注册与首屏抢带宽）

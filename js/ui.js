@@ -9,7 +9,7 @@ import {
   PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
 } from './config.js';
 import {
-  calcOvr, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
+  calcOvr, calcOvrAtPosition, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
   getFixtureSuspendBucket, getSuspendBucketLabel, getSuspendMatchesLeft, getTotalSuspensions,
   formatMoney, formatXp, formatDate, getNextFixture,
   buildPlayerGoals, getPlayerGoldenBootRace,
@@ -856,29 +856,30 @@ export function renderAttrTab(state) {
         </div>
         <div class="card dashed compact mb-8" style="background:var(--bg-soft)">
           <div class="small" style="line-height:1.6">
-            主位置：<span class="pill pill-gold">${p.position} · ${esc(POSITIONS[p.position]?.name || '')}</span>
+            主位置：<span class="pill pill-gold">${p.position} · ${esc(POSITIONS[p.position]?.name || '')}（评 ${calcOvrAtPosition(p, p.position)}）</span>
             <br/>
             副位置：${[0, 1, 2].map((i) => secs[i]
-              ? `<span class="pill pill-soft" style="margin-right:4px">副${i + 1} ${secs[i]}</span>`
+              ? `<span class="pill pill-soft" style="margin-right:4px">副${i + 1} ${secs[i]}（评 ${calcOvrAtPosition(p, secs[i])}）</span>`
               : `<span class="muted" style="margin-right:6px">副${i + 1} 未选</span>`
             ).join('')}
-            ${state.club.assignedPos && state.club.assignedPos !== p.position ? `<br/><span style="color:#1f6430;font-weight:800">💡 教练当前优先让你客串/首发于【${state.club.assignedPos}】位置！</span>` : ''}
+            ${state.club.assignedPos && state.club.assignedPos !== p.position ? `<br/><span style="color:#1f6430;font-weight:800">💡 教练当前优先让你客串/首发于【${state.club.assignedPos}】位置（该位真实评分 ${calcOvrAtPosition(p, state.club.assignedPos)}）！</span>` : ''}
           </div>
         </div>
         <p class="muted mb-6">
-          最多可选 <strong>3 个副位置</strong>，队内排兵会同时评估主位和副 1/2/3，帮你更快抢到首发！投入 <strong>4k 经验</strong>提升熟练度 +10（≥75 额外 +2 竞争战力）。
+          最多可选 <strong>3 个副位置</strong>，<strong>每个位置均按专属属性独立计算真实总评</strong>（门将副位踢前锋按射门/跑位/速度等外场属性计算，绝不沿用门将评分！）。投入 <strong>4k 经验</strong>提升熟练度 +10。
         </p>
         <div class="pos-grid">
           ${POSITION_ORDER.map((code) => {
             const pm = POSITIONS[code];
             const fam = p.posFamiliarity[code] || 0;
+            const posOvr = calcOvrAtPosition(p, code);
             const isCur = p.position === code;
             const secIdx = secs.indexOf(code);
             return `
               <div class="pos-train-row">
                 <div class="pos-train-label ${isCur ? 'current' : ''}">
                   <span>${pm.name}${isCur ? '（主）' : secIdx >= 0 ? `（副${secIdx + 1}）` : ''}</span>
-                  <span class="tabular" style="color:var(--navy)">熟练 ${fam}</span>
+                  <span class="tabular" style="color:var(--navy)">评 <strong>${posOvr}</strong> · 熟练 ${fam}</span>
                 </div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
                   ${!isCur ? `<button type="button" class="btn btn-sm ${secIdx >= 0 ? 'btn-orange' : ''}" data-action="toggle-sec-pos" data-pos="${code}">${secIdx >= 0 ? '移出副位' : '+副位'}</button>` : ''}
@@ -4682,8 +4683,12 @@ export function renderMenuModal(soundOn, archives, state = null, slotsInfo = nul
             ` : ci.session ? `
               <div class="flex-between mb-6" style="font-size:12px;gap:6px;flex-wrap:wrap">
                 <span>👤 <strong>${esc(ci.session.user?.email || '已登录账号')}</strong></span>
-                <button class="btn btn-sm btn-ghost" data-action="cloud-signout" type="button" ${ci.busy ? 'disabled' : ''}>退出登录</button>
+                <div style="display:flex;gap:4px;align-items:center">
+                  <button class="btn btn-sm ${ci.autoSync ? 'btn-orange' : 'btn-ghost'}" style="padding:3px 7px;font-size:11px" data-action="cloud-toggle-auto" type="button">⚡ 自动上传：${ci.autoSync ? '开' : '关'}</button>
+                  <button class="btn btn-sm btn-ghost" data-action="cloud-signout" type="button" ${ci.busy ? 'disabled' : ''}>退出登录</button>
+                </div>
               </div>
+              ${ci.autoSync && ci.autoStatus?.msg ? `<div class="small muted mb-6 tabular">☁️ ${esc(ci.autoStatus.msg)}${ci.autoStatus.time ? `（${esc(ci.autoStatus.time)}）` : ''}</div>` : ''}
               <div class="btn-row mb-6" style="gap:6px;flex-wrap:wrap">
                 <button class="btn btn-sm btn-orange" style="flex:1" data-action="cloud-upload-all" type="button" ${ci.busy ? 'disabled' : ''}>☁️ 上传全部槽位</button>
                 <button class="btn btn-sm" style="flex:1" data-action="cloud-download-all" type="button" ${ci.busy ? 'disabled' : ''}>📥 拉取全部槽位</button>

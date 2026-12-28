@@ -6,6 +6,7 @@ import { compactSaveState } from './storage.js';
 const CFG_KEY = 'green_pitch_supabase_cfg_v1';
 const SESSION_KEY = 'green_pitch_supabase_session_v1';
 const SYNC_META_KEY = 'green_pitch_cloud_sync_meta_v1';
+const AUTO_SYNC_KEY = 'green_pitch_cloud_auto_sync_v1';
 const TABLE = 'player_saves';
 const FETCH_TIMEOUT_MS = 12000;
 
@@ -132,6 +133,16 @@ function setSyncMeta(userId, slot, updatedAt) {
 export function getLocalLastSync(userId, slot) {
   if (!userId) return '';
   return getSyncMetaMap()[`${userId}:${slot}`] || '';
+}
+
+export function getAutoCloudSync() {
+  const val = readJson(AUTO_SYNC_KEY, true);
+  return val !== false;
+}
+
+export function setAutoCloudSync(enabled) {
+  writeJson(AUTO_SYNC_KEY, Boolean(enabled));
+  return Boolean(enabled);
 }
 
 function translateAuthErr(msg) {

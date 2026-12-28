@@ -412,23 +412,29 @@ export function calcGkOvrBreakdown(player, styleOverride = null) {
   };
 }
 
-// 计算综合评分 OVR（门将采用实况比例四维模型，与外场球员分开计算）
-export function calcOvr(player) {
-  if (player?.position === 'GK') {
+// 按指定位置独立计算球员在该位置的真实总评（门将副位踢前锋严格按前锋属性计算，绝不沿用门将总评！）
+export function calcOvrAtPosition(player, posCode = player?.position) {
+  const code = POSITIONS[posCode] ? posCode : (player?.position || 'ST');
+  if (code === 'GK') {
     return calcGkOvrBreakdown(player).ovr;
   }
-  const pos = POSITIONS[player.position] || POSITIONS.ST;
+  const pos = POSITIONS[code] || POSITIONS.ST;
   let weighted = 0;
   let wSum = 0;
   for (const [k, w] of Object.entries(pos.weights)) {
-    weighted += (player.stats[k] || 40) * w;
+    weighted += (player?.stats?.[k] || 40) * w;
     wSum += w;
   }
   const base = wSum > 0 ? weighted / wSum : 50;
   // 位置熟练度对总评有微小加成/惩罚
-  const fam = player.posFamiliarity[player.position] ?? 50;
+  const fam = player?.posFamiliarity?.[code] ?? 35;
   const famMod = fam >= 80 ? 1.5 : fam >= 50 ? 0 : -2;
   return clamp(Math.round(base + famMod), 35, 99);
+}
+
+// 计算综合评分 OVR（默认取当前主打位置）
+export function calcOvr(player) {
+  return calcOvrAtPosition(player, player?.position || 'ST');
 }
 
 // 升级所需总经验（阶梯递增）
@@ -634,7 +640,7 @@ function buildSquad(clubName, teamStrength, formation, playerPos, playerName, pl
   return { ...assigned, bench };
 }
 
-export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, familiarity, secondaryPositions = [], posFamiliarity = null) {
+export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, familiarity, secondaryPositions = [], posFamiliarity = null, playerObj = null) {
   // 先彻底还原之前被主角顶替的原始队友姓名/OVR，绝不出现“一个人克隆成三个人”的 Bug！
   const clean = squad.map((p) => {
     const rawName = String(p.name || '').replace(/^客串·/, '').replace(/^★\s*/, '');
@@ -654,7 +660,7 @@ export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, fam
   });
   const eligible = [playerPos, ...(Array.isArray(secondaryPositions) ? secondaryPositions : [])].filter((c, i, arr) => POSITIONS[c] && arr.indexOf(c) === i);
 
-  // 在主位置与副1/副2/副3位置中寻找最容易打上首发的位置（多面手真实优势！）
+  // 在主位置与副1/副2/副3位置中按「该位置真实独立评分」参与首发竞争（门将副位踢前锋绝不冒用门将 90 分！）
   let bestSlot = null;
   eligible.forEach((posCode, idx) => {
     const matches = clean.filter((p) => p.role === posCode);
@@ -667,21 +673,23 @@ export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, fam
     });
     const cand = matches[0];
     const famVal = posFamiliarity ? (posFamiliarity[posCode] ?? (idx === 0 ? familiarity : 40)) : (idx === 0 ? familiarity : 40);
-    const effOvr = playerOvr + (famVal >= 75 ? 2 : famVal < 35 ? -2 : 0) - (idx > 0 ? 1 : 0);
+    const slotOvr = playerObj ? calcOvrAtPosition(playerObj, posCode) : playerOvr;
+    const effOvr = slotOvr + (famVal >= 75 ? 1 : famVal < 35 ? -2 : 0) - (idx > 0 ? 1 : 0);
     const candEff = (cand.injuryDays || 0) > 0 ? 0 : cand.ovr;
     const margin = effOvr - (candEff - 4);
     if (!bestSlot || margin > bestSlot.margin) {
-      bestSlot = { posCode, rival: cand, effOvr, margin, threshold: candEff - 4 };
+      bestSlot = { posCode, rival: cand, slotOvr, effOvr, margin, threshold: candEff - 4 };
     }
   });
 
   if (!bestSlot) {
     const fallback = [...clean].sort((a, b) => a.ovr - b.ovr)[0];
-    const effOvr = playerOvr + (familiarity >= 75 ? 2 : 0);
-    bestSlot = { posCode: playerPos, rival: fallback, effOvr, margin: effOvr - (fallback ? fallback.ovr - 4 : 99), threshold: fallback ? fallback.ovr - 4 : 99 };
+    const slotOvr = playerObj ? calcOvrAtPosition(playerObj, playerPos) : playerOvr;
+    const effOvr = slotOvr + (familiarity >= 75 ? 1 : 0);
+    bestSlot = { posCode: playerPos, rival: fallback, slotOvr, effOvr, margin: effOvr - (fallback ? fallback.ovr - 4 : 99), threshold: fallback ? fallback.ovr - 4 : 99 };
   }
 
-  const { rival, effOvr, threshold } = bestSlot;
+  const { rival, effOvr, threshold, slotOvr } = bestSlot;
   const isStarter = rival && effOvr >= threshold;
 
   return {
@@ -692,7 +700,7 @@ export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, fam
             origName: p.origName || p.name,
             origOvr: p.origOvr ?? p.ovr,
             name: playerName,
-            ovr: playerOvr,
+            ovr: slotOvr,
             isMe: true,
             isOutOfPos: p.role !== playerPos,
           }
@@ -701,6 +709,7 @@ export function assignPlayerToSquad(squad, playerPos, playerName, playerOvr, fam
     roleStatus: isStarter ? 'starter' : effOvr >= threshold - 5 ? 'sub' : 'reserve',
     rival,
     assignedPos: bestSlot.posCode,
+    assignedOvr: slotOvr,
   };
 }
 
@@ -5075,15 +5084,16 @@ export function refreshSquadRole(state) {
 
   const ovr = calcOvr(state.player);
   const fam = state.player.posFamiliarity[state.player.position] ?? 50;
-  const res = assignPlayerToSquad(state.club.squad, state.player.position, state.player.name, ovr, fam, state.player.secondaryPositions, state.player.posFamiliarity);
+  const res = assignPlayerToSquad(state.club.squad, state.player.position, state.player.name, ovr, fam, state.player.secondaryPositions, state.player.posFamiliarity, state.player);
   state.club.squad = res.squad;
   state.club.roleStatus = res.roleStatus;
   state.club.assignedPos = res.assignedPos || state.player.position;
-  // 同步本人槽位的真实年龄与总评（防止顶替老将首发后仍显示原球员年龄！）
+  state.club.assignedOvr = res.assignedOvr ?? ovr;
+  // 同步本人槽位的真实年龄与对应位置总评（若客串/副位置首发则显示该位置真实评分，绝不拿门将评分冒充前锋！）
   [...(state.club.squad || []), ...(state.club.bench || [])].forEach((tm) => {
     if (tm && (tm.isMe || tm.name === state.player.name)) {
       tm.age = state.player.age;
-      tm.ovr = ovr;
+      tm.ovr = (tm.role && tm.role !== state.player.position) ? calcOvrAtPosition(state.player, tm.role) : ovr;
     }
   });
   return res;
@@ -5208,9 +5218,10 @@ export function toggleSecondaryPosition(state, posCode) {
   }
   list.push(posCode);
   state.player.posFamiliarity[posCode] = Math.max(state.player.posFamiliarity[posCode] || 0, 35);
+  const slotOvr = calcOvrAtPosition(state.player, posCode);
   refreshSquadRole(state);
-  addLog(state, `已新增副位置【副${list.length} · ${POSITIONS[posCode].name}】（熟练度 ${state.player.posFamiliarity[posCode]}），排兵时可参与该位置首发竞争！`);
-  return { ok: true, added: true, slot: list.length, list: [...list] };
+  addLog(state, `已新增副位置【副${list.length} · ${POSITIONS[posCode].name}】（该位置真实评分 ${slotOvr} · 熟练度 ${state.player.posFamiliarity[posCode]}），按该位置专属属性独立参与竞争！`);
+  return { ok: true, added: true, slot: list.length, slotOvr, list: [...list] };
 }
 
 // 切换主打位置（原主位置若副位未满可自动保留为副位！）
