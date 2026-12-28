@@ -39,6 +39,7 @@ import {
   ensureChildTalentMeta,
   getPregnancyInfo, checkDuePregnancies,
   getInvestmentSnapshot,
+  ensureEndorsementContracts,
 } from './engine.js';
 import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext } from './match.js';
 import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
@@ -3146,27 +3147,48 @@ export function renderProfileTab(state) {
       </div>
 
       <div class="card">
-        <div class="card-head"><span class="badge-navy">🌟 全球分级品牌代言（${ENDORSEMENTS.length} 项）</span><span class="pill pill-diamond tabular">${readyList.length} 项可立即签约</span></div>
+        <div class="card-head"><span class="badge-navy">🌟 全球分级品牌代言（${ENDORSEMENTS.length} 项）</span><span class="pill pill-diamond tabular">${readyList.length} 项可签约</span></div>
         <div class="stat-list">
-          ${orderedEndorse.map((e) => {
-            const signed = state.endorsements.includes(e.id);
-            const can = p.fame >= e.minFame && !signed;
-            const boostedPay = Math.round(e.annualPay * payMult);
-            const tierPill = e.tier === '传奇' ? 'pill-diamond' : e.tier === '巨星' ? 'pill-gold' : e.tier === '球星' ? 'pill-green' : 'pill-soft';
-            return `
-              <div class="skill-card ${signed || can ? 'unlocked' : ''}">
-                <div class="skill-head">
-                  <div class="skill-title">🌟 ${esc(e.name)} <span class="pill ${tierPill}" style="font-size:10px;padding:1px 6px">${esc(e.tier || '品牌')}</span></div>
-                  <span class="pill ${signed ? 'pill-green' : 'pill-gold'} tabular">${signed ? '生效中' : `年费 ${formatMoney(boostedPay)}`}</span>
+          ${(() => {
+            const contracts = ensureEndorsementContracts(state);
+            return orderedEndorse.map((e) => {
+              const signed = state.endorsements.includes(e.id);
+              const c = contracts[e.id];
+              const isLife = Number(e.termYears || 0) === 0;
+              const termText = isLife ? '终身约' : `${e.termYears}年约`;
+              const isExpiring = signed && !isLife && c && c.yearsLeft <= 1;
+              const isExpired = !signed && Boolean(c?.expired);
+              const canSign = p.fame >= e.minFame && !signed;
+              const boostedPay = Math.round(e.annualPay * payMult);
+              const termRate = isLife ? 0.9 : e.termYears >= 4 ? 0.6 : e.termYears >= 2 ? 0.5 : 0.35;
+              const estBonus = Math.round(boostedPay * termRate * (isExpired ? 1.1 : 1));
+              const tierPill = e.tier === '传奇' ? 'pill-diamond' : e.tier === '巨星' ? 'pill-gold' : e.tier === '球星' ? 'pill-green' : 'pill-soft';
+              const statusPill = signed
+                ? (isLife ? 'pill-diamond' : isExpiring ? 'pill-red' : 'pill-green')
+                : isExpired ? 'pill-gold' : 'pill-gold';
+              const statusLabel = signed
+                ? (isLife ? '♾️ 终身生效' : `剩 ${c?.yearsLeft ?? e.termYears} 年`)
+                : isExpired ? '已到期可续' : `年费 ${formatMoney(boostedPay)}`;
+              return `
+                <div class="skill-card ${signed || canSign ? 'unlocked' : ''}">
+                  <div class="skill-head">
+                    <div class="skill-title">🌟 ${esc(e.name)} <span class="pill ${tierPill}" style="font-size:10px;padding:1px 6px">${esc(e.tier || '品牌')}</span> <span class="pill pill-soft" style="font-size:10px;padding:1px 6px">${esc(e.category || '商业')}</span> <span class="pill ${isLife ? 'pill-diamond' : 'pill-soft'}" style="font-size:10px;padding:1px 6px">${termText}</span></div>
+                    <span class="pill ${statusPill} tabular">${statusLabel}</span>
+                  </div>
+                  <div class="skill-desc">${esc(e.desc)}（${signed ? `年费 ${formatMoney(boostedPay)}` : `${isExpired ? '续签' : '签约'}首款 +${formatMoney(estBonus)}`} · 名气 +${e.fameGain}）</div>
+                  <div class="skill-foot">
+                    <span class="small muted">门槛：名气 ≥ ${e.minFame}${isExpiring ? ' · 最后一年可续约享 +10%' : ''}</span>
+                    ${isExpiring
+                      ? `<button class="btn btn-sm btn-orange" data-action="renew-endorse" data-id="${e.id}">续约+${e.termYears}年</button>`
+                      : isExpired
+                        ? `<button class="btn btn-sm btn-orange" data-action="renew-endorse" data-id="${e.id}" ${p.fame >= e.minFame ? '' : 'disabled'}>续签(+10%)</button>`
+                        : `<button class="btn btn-sm btn-orange" data-action="sign-endorse" data-id="${e.id}" ${canSign ? '' : 'disabled'}>${signed ? (isLife ? '终身生效' : '生效中') : '签约领首款'}</button>`
+                    }
+                  </div>
                 </div>
-                <div class="skill-desc">${esc(e.desc)}（签约即领半额首款 +${formatMoney(Math.round(boostedPay * 0.5))} · 名气 +${e.fameGain}）</div>
-                <div class="skill-foot">
-                  <span class="small muted">门槛：名气 ≥ ${e.minFame}</span>
-                  <button class="btn btn-sm btn-orange" data-action="sign-endorse" data-id="${e.id}" ${can ? '' : 'disabled'}>${signed ? '生效中' : '签约领首款'}</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
+              `;
+            }).join('');
+          })()}
         </div>
       </div>
     `;
@@ -3495,6 +3517,7 @@ export function renderProfileTab(state) {
             <span class="pill ${isSpouse ? 'pill-diamond' : 'pill-green'} tabular">${isSpouse ? `结婚${state.marriage.years || 0}年` : '认真交往'} · 好感${focusPartner.affinity}</span>
           </div>
           <div class="kv-row small"><span class="kv-label">当前职业</span><span class="kv-val">${career.icon} ${esc(career.name)} ${career.id !== 'homemaker' ? `Lv.${focusPartner.careerLv || 1}/${career.maxLv || 5}` : ''}</span></div>
+          <div class="kv-row small"><span class="kv-label">性格脾气</span><span class="kv-val"><span class="pill pill-soft" style="font-size:10.5px">${esc(focusPartner.temperLabel || '温婉贤惠')}</span></span></div>
           <div class="kv-row small"><span class="kv-label">职业年薪 / 家庭贡献</span><span class="kv-val gold tabular">${focusPartner.annualIncome > 0 ? `${formatMoney(focusPartner.annualIncome)} / 季（自动供款 ${isSpouse ? '60%' : '20%'}）` : '全职顾家 · 幸福度大幅加成'}</span></div>
           <div class="small muted mb-6">${esc(career.desc)}${preg ? `<br/>🤰 孕期中：第 <strong>${preg.month}/10</strong> 月 · 预产期 <strong>${preg.dueDate}</strong>（剩 ${preg.daysLeft} 天）` : ''}</div>
           ${preg ? `<div class="progress-track mb-6"><div class="progress-fill green" style="width:${preg.pct}%"></div></div>` : ''}

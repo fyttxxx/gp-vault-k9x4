@@ -8,7 +8,7 @@ import {
   upgradeStat, upgradeSkill, exchangeSkillPts, upgradeTrainer, investPositionTraining,
   switchMainPosition, toggleSecondaryPosition, getNextFixture, advanceDays, commitMatchResult,
   quickSimulateMatch, resolveCareerEvent, acceptTransferOffer, cancelPendingTransfer, getTransferWindowStatus,
-  negotiateRenewal, investNationalFootball, signEndorsement, buyAsset,
+  negotiateRenewal, investNationalFootball, signEndorsement, renewEndorsement, buyAsset,
   investMoney, redeemInvestment, takeAllProfitInvestments, upgradeEmpire, buyProService, actOwnedClub,
   doCommercialGig, buyOwnedClubPlayer, sellOwnedClubPlayer, ensureEmpireState,
   switchOwnedClub, acquireCurrentPlayingClub, transferPlayerBetweenOwnedClubs,
@@ -2253,11 +2253,24 @@ async function handleAction(action, target) {
     const res = signEndorsement(state, target.dataset.id);
     if (res.ok) {
       SFX.ssr();
-      toast(`签约【${res.item.name}】！首款 +${formatMoney(res.signingBonus || Math.round(res.item.annualPay * 0.5))} 已入账`, 'gold');
+      const termTxt = res.termYears === 0 ? '终身约' : `${res.termYears}年合约`;
+      toast(`签约【${res.item.name}】（${termTxt}）！首款 +${formatMoney(res.signingBonus || Math.round(res.item.annualPay * 0.5))} 已入账`, 'gold');
       persist();
       render();
     } else {
-      toast(res.reason, 'bad');
+      toast(res.reason || '签约失败', 'bad');
+    }
+    return;
+  }
+  if (action === 'renew-endorse') {
+    const res = renewEndorsement(state, target.dataset.id);
+    if (res.ok) {
+      SFX.ssr();
+      toast(`🔄 续约【${res.item.name}】+${res.termYears}年（含10%忠诚奖）+${formatMoney(res.signingBonus)}！`, 'gold');
+      persist();
+      render();
+    } else {
+      toast(res.reason || '续约失败', 'bad');
     }
     return;
   }

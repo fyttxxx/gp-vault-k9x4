@@ -7468,22 +7468,93 @@ export function investNationalFootball(state, type) {
   return { ok: true, cfg };
 }
 
-// 签约代言（叠加公关帝国与超模商业加成）
+export function ensureEndorsementContracts(state) {
+  if (!Array.isArray(state.endorsements)) state.endorsements = [];
+  if (!state.endorsementContracts || typeof state.endorsementContracts !== 'object') {
+    state.endorsementContracts = {};
+  }
+  state.endorsements.forEach((eid) => {
+    const item = ENDORSEMENTS.find((e) => e.id === eid);
+    if (!item) return;
+    if (!state.endorsementContracts[eid]) {
+      const termYears = Number(item.termYears || 0);
+      state.endorsementContracts[eid] = {
+        termYears,
+        yearsLeft: termYears,
+        isLifetime: termYears === 0,
+        signedYear: state.seasonYear || 2026,
+        expired: false,
+      };
+    }
+  });
+  return state.endorsementContracts;
+}
+
+function getEndorseSigningBonus(state, item, isRenew = false) {
+  const prLv = state.empire?.levels?.pr_empire || 0;
+  const hasModel = (state.partners || []).some((pt) => /超模|红毯|时尚/.test(pt.role || ''));
+  const term = Number(item.termYears || 0);
+  const termRate = term === 0 ? 0.9 : term >= 4 ? 0.6 : term >= 2 ? 0.5 : 0.35;
+  const renewBoost = isRenew ? 1.1 : 1.0;
+  return Math.round(item.annualPay * termRate * (1 + prLv * 0.12) * (hasModel ? 1.12 : 1) * renewBoost);
+}
+
+// 签约代言（叠加公关帝国、超模商业加成与真实固定年限/终身约合同期）
 export function signEndorsement(state, id) {
   const item = ENDORSEMENTS.find((e) => e.id === id);
   if (!item) return { ok: false };
-  if (state.endorsements.includes(id)) return { ok: false, reason: '已签约' };
+  ensureEndorsementContracts(state);
+  if (state.endorsements.includes(id)) return { ok: false, reason: '合同生效中' };
   if (state.player.fame < item.minFame) return { ok: false, reason: `需要名气达到 ${item.minFame}` };
-  const prLv = state.empire?.levels?.pr_empire || 0;
-  const hasModel = (state.partners || []).some((pt) => pt.role.includes('超模'));
-  const signingBonus = Math.round(item.annualPay * 0.5 * (1 + prLv * 0.12) * (hasModel ? 1.12 : 1));
+  const termYears = Number(item.termYears || 0);
+  const isRenew = Boolean(state.endorsementContracts[id]?.expired);
+  const signingBonus = getEndorseSigningBonus(state, item, isRenew);
   state.endorsements.push(id);
+  state.endorsementContracts[id] = {
+    termYears,
+    yearsLeft: termYears,
+    isLifetime: termYears === 0,
+    signedYear: state.seasonYear || 2026,
+    expired: false,
+  };
   state.player.cash += signingBonus;
   state.player.fame += item.fameGain;
   state.player.followers += item.fameGain * 3600;
-  addHighlight(state, '代言', `签约【${item.name}】，首款入账 ${formatMoney(signingBonus)}！`);
-  addLog(state, `🌟 签约【${item.name}】，首期签约金 +${formatMoney(signingBonus)}！`);
-  return { ok: true, item, signingBonus };
+  const termLabel = termYears === 0 ? '终身约' : `${termYears}年合约`;
+  addHighlight(state, '代言', `${isRenew ? '续签' : '签约'}【${item.name}】（${termLabel}），首款入账 ${formatMoney(signingBonus)}！`);
+  addLog(state, `🌟 ${isRenew ? '续签' : '签约'}【${item.name}】（${termLabel}），首期签约金 +${formatMoney(signingBonus)}！`);
+  return { ok: true, item, signingBonus, termYears, isRenew };
+}
+
+// 续约临期（剩 1 年）或已到期的固定年限代言（享 +10% 忠诚续约加成）
+export function renewEndorsement(state, id) {
+  const item = ENDORSEMENTS.find((e) => e.id === id);
+  if (!item) return { ok: false, reason: '未找到该品牌' };
+  ensureEndorsementContracts(state);
+  const termYears = Number(item.termYears || 0);
+  if (termYears === 0) return { ok: false, reason: '终身约无需续约' };
+  const contract = state.endorsementContracts[id];
+  const isActive = state.endorsements.includes(id);
+  if (isActive && contract && contract.yearsLeft > 1) {
+    return { ok: false, reason: `合同仍剩 ${contract.yearsLeft} 年，最后 1 年或到期后可续约` };
+  }
+  if (!isActive && state.player.fame < item.minFame) {
+    return { ok: false, reason: `需要名气达到 ${item.minFame}` };
+  }
+  const signingBonus = getEndorseSigningBonus(state, item, true);
+  if (!isActive) state.endorsements.push(id);
+  state.endorsementContracts[id] = {
+    termYears,
+    yearsLeft: termYears,
+    isLifetime: false,
+    signedYear: state.seasonYear || 2026,
+    expired: false,
+  };
+  state.player.cash += signingBonus;
+  state.player.fame += Math.max(2, Math.round(item.fameGain * 0.5));
+  addHighlight(state, '代言续约', `续约【${item.name}】+${termYears}年，续约奖金 ${formatMoney(signingBonus)}！`);
+  addLog(state, `🔄 成功续约【${item.name}】（新合同期 ${termYears} 年），含 10% 忠诚加成共 +${formatMoney(signingBonus)}！`);
+  return { ok: true, item, signingBonus, termYears };
 }
 
 // 活跃商机收益估算与接单
@@ -10227,9 +10298,27 @@ export function finalizeSeason(state) {
   const wedMult = 1 + (state.marriage?.endorseMult || 0) + (isModelHusband ? 0.08 : 0);
   const prLv = state.empire?.levels?.pr_empire || 0;
   const prMult = 1 + prLv * 0.12;
+  ensureEndorsementContracts(state);
+  const expiredDeals = [];
+  const keptEndorsements = [];
   state.endorsements.forEach((eid) => {
     const e = ENDORSEMENTS.find((x) => x.id === eid);
-    if (e) passiveIncome += Math.round(e.annualPay * (hasModelPartner ? 1.12 : 1) * prMult * wedMult);
+    if (!e) return;
+    passiveIncome += Math.round(e.annualPay * (hasModelPartner ? 1.12 : 1) * prMult * wedMult);
+    const c = state.endorsementContracts[eid];
+    if (c && !c.isLifetime) {
+      c.yearsLeft = Math.max(0, Number(c.yearsLeft ?? e.termYears ?? 1) - 1);
+      if (c.yearsLeft <= 0) {
+        c.expired = true;
+        expiredDeals.push(e);
+        return;
+      }
+    }
+    keptEndorsements.push(eid);
+  });
+  state.endorsements = keptEndorsements;
+  expiredDeals.forEach((e) => {
+    addLog(state, `📄 【代言到期】你的【${e.name}】（${e.termYears}年约）已期满！前往商业页可续约（+10% 忠诚奖励）或改签更高价品牌！`);
   });
   let childSupport = 0;
   (state.children || []).forEach((ch) => {
@@ -10744,7 +10833,14 @@ function calcPartnerCareerIncome(careerObj, lv = 1) {
 
 export function ensurePartnerCareer(pt) {
   if (!pt) return null;
-  if (!pt.careerId || !PARTNER_CAREERS.some((c) => c.id === pt.careerId)) {
+  // 旧存档顶流太太团职业升级迁移（确保乔治雅/维多利亚斯/旺达琳/安东妮雅等对齐现实千万级收入！）
+  const celebWag = STAR_WAGS_POOL.find((w) => w.name === pt.name);
+  if (celebWag && celebWag.careerId && !pt._careerV2Migrated) {
+    pt.careerId = celebWag.careerId;
+    pt.careerLv = Math.max(pt.careerLv || 1, celebWag.careerLv || 1);
+    pt.prevCareerId = celebWag.careerId;
+    pt._careerV2Migrated = true;
+  } else if (!pt.careerId || !PARTNER_CAREERS.some((c) => c.id === pt.careerId)) {
     const matched = PARTNER_CAREERS.find((c) => c.id !== 'homemaker' && c.matchRe.test(pt.role || ''));
     const chosen = matched || PARTNER_CAREERS.filter((c) => c.id !== 'homemaker')[Math.abs(String(pt.name || '').charCodeAt(0) || 0) % (PARTNER_CAREERS.length - 1)];
     pt.careerId = chosen.id;
@@ -11113,6 +11209,16 @@ export function spendFamilyFundExpense(state, itemId) {
   state.player.morale = clamp(state.player.morale + (item.morale || 0), 15, 100);
   if (item.stamina) state.player.stamina = clamp(state.player.stamina + item.stamina, 20, 100);
   if (item.discipline) state.personality.discipline = clamp((state.personality.discipline || 50) + item.discipline, 10, 100);
+  if (item.fame) state.player.fame += item.fame;
+  if (item.followers) state.player.followers += item.followers;
+  if (item.coachingRep) {
+    if (!state.coachProfile) state.coachProfile = { licenseLv: 0, coachingRep: 10, preferredFormation: '4-3-3' };
+    state.coachProfile.coachingRep = (state.coachProfile.coachingRep || 10) + item.coachingRep;
+  }
+  if (item.scandalDrop) state.scandalLevel = Math.max(0, (state.scandalLevel || 0) - item.scandalDrop);
+  if (item.injuryDrop && (state.player.injuryDays || 0) > 0) {
+    state.player.injuryDays = Math.max(0, state.player.injuryDays - item.injuryDrop);
+  }
   recordFundLedger(hl, { date: state.date, dir: 'out', tag: item.name, amount: item.cost, note: '家庭基金家用支出' });
   addFamilyLog(hl, `${item.icon} 动用家庭基金 ${formatMoney(item.cost)} 完成【${item.name}】，幸福度 ${hl.happiness}！`, state.date);
   return { ok: true, item, happiness: hl.happiness, fund: hl.fund };
@@ -11950,6 +12056,13 @@ function finalizePoachWag(state, wag, reason = '撬墙角成功') {
     pt.exHubbyName = wag.hubbyName;
     pt.temperId = wag.temperId || pt.temperId;
     pt.temperLabel = (PARTNER_TEMPERS.find((t) => t.id === pt.temperId) || PARTNER_TEMPERS[0]).label;
+    if (wag.careerId) {
+      pt.careerId = wag.careerId;
+      pt.careerLv = wag.careerLv || 1;
+      pt.prevCareerId = wag.careerId;
+      pt._careerV2Migrated = true;
+      ensurePartnerCareer(pt);
+    }
     state.partners.unshift(pt);
   }
   state.wagStatus[wag.id] = { ...(state.wagStatus[wag.id] || {}), progress: 100, status: 'poached', lastYear: state.seasonYear };

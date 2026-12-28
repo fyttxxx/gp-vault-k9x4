@@ -1410,28 +1410,38 @@ export const CLUB_TIERS = [
   },
 ];
 
-// 代言品牌（20 项全球分级商业代言，覆盖青训新星 → 传奇亿级终身约）
+// 代言品牌（30 项全球分级商业代言，覆盖固定年限合约 1~5 年与传奇级终身约）
 export const ENDORSEMENTS = [
-  { id: 'local_drink', name: '电解质能量饮', minFame: 10, annualPay: 80000, fameGain: 3, tier: '新星', desc: '青训新星的第一份饮料广告，拍摄轻松。' },
-  { id: 'sport_gear', name: '专业护具与球袜品牌', minFame: 20, annualPay: 160000, fameGain: 4, tier: '新星', desc: '地方运动护具广告，稳定积累第一桶金。' },
-  { id: 'boot_silver', name: '锐风战靴', minFame: 30, annualPay: 260000, fameGain: 6, tier: '新星', desc: '定制个人配色球鞋，球迷论坛热度暴涨。' },
-  { id: 'street_wear', name: '潮牌卫衣联名款', minFame: 48, annualPay: 450000, fameGain: 8, tier: '新星', desc: '面向年轻球迷的街头联名系列，上市秒空。' },
-  { id: 'auto_lux', name: '星驰豪华跑车', minFame: 65, annualPay: 780000, fameGain: 10, tier: '球星', desc: '成为品牌亚洲区/欧洲区青年形象大使。' },
-  { id: 'gaming_headset', name: '顶流电竞外设代言', minFame: 88, annualPay: 1280000, fameGain: 12, tier: '球星', desc: '跨界破圈游戏圈，年轻粉丝暴涨。' },
-  { id: 'global_sport', name: '顶级体育巨头旗舰约', minFame: 110, annualPay: 2200000, fameGain: 16, tier: '球星', desc: '拥有个人签名鞋系列，全球铺设巨幅海报！' },
-  { id: 'airline_reg', name: '环球精品航空大使', minFame: 138, annualPay: 3100000, fameGain: 18, tier: '球星', desc: '头等舱形象片在全球航站楼轮播。' },
-  { id: 'game_cover', name: '年度足球游戏封面', minFame: 165, annualPay: 4500000, fameGain: 24, tier: '球星', desc: '足坛顶流象征！全世界玩家开机就能看到你的庆祝动作。' },
-  { id: 'swiss_watch', name: '瑞士顶级机械腕表', minFame: 240, annualPay: 6800000, fameGain: 28, tier: '巨星', desc: '佩戴限量陀飞轮出席金球奖盛典，绅士格调拉满。' },
-  { id: 'luxury_fashion', name: '巴黎高定时装全球脸', minFame: 330, annualPay: 9500000, fameGain: 34, tier: '巨星', desc: '登上顶级时尚杂志封面与时装周头排。' },
-  { id: 'smartphone_global', name: '旗舰智能手机全球代言', minFame: 450, annualPay: 13500000, fameGain: 40, tier: '巨星', desc: '全球数亿块手机屏幕预装你的海报与联名壁纸。' },
-  { id: 'stream_doc_deal', name: '全球流媒体独家专约', minFame: 580, annualPay: 18000000, fameGain: 46, tier: '巨星', desc: '平台长线包揽你的赛季纪录与幕后花絮版权。' },
-  { id: 'hypercar_amb', name: '意大利超跑首席大使', minFame: 720, annualPay: 24000000, fameGain: 54, tier: '巨星', desc: '获赠定制限量超跑一台并享千万级年费。' },
-  { id: 'league_sponsor', name: '欧陆顶级金融主赞助', minFame: 920, annualPay: 30000000, fameGain: 62, tier: '传奇', desc: '跨国银行全球广告核心面孔，商业价值登顶。' },
-  { id: 'gulf_airline', name: '中东旗舰航空全球约', minFame: 1180, annualPay: 36000000, fameGain: 72, tier: '传奇', desc: '巨型客机机身印上你的庆祝剪影环游世界。' },
-  { id: 'wc_ambassador', name: '世界杯官方全球大使', minFame: 1480, annualPay: 42000000, fameGain: 88, tier: '传奇', desc: '代表现代足球最高殿堂面向全球 50 亿观众！' },
-  { id: 'private_bank', name: '顶级私人财富管理代言', minFame: 1800, annualPay: 46000000, fameGain: 96, tier: '传奇', desc: '足坛亿万富翁圈层的顶级信任背书。' },
-  { id: 'lifetime_boot', name: '运动巨头终身股权长约', minFame: 2200, annualPay: 52000000, fameGain: 110, tier: '传奇', desc: '乔丹/梅罗级终身合同，含品牌股权分红！' },
-  { id: 'global_empire_co', name: '跨界消费帝国联合冠名', minFame: 2600, annualPay: 58000000, fameGain: 130, tier: '传奇', desc: '个人 IP 覆盖饮料、服饰、酒店与传媒的终极商业王座！' },
+  { id: 'local_drink', name: '电解质能量饮', category: '饮料快消', termYears: 1, minFame: 10, annualPay: 80000, fameGain: 3, tier: '新星', desc: '青训新星的第一份饮料短约，拍摄轻松。' },
+  { id: 'sports_snack', name: '能量蛋白棒品牌', category: '饮料快消', termYears: 1, minFame: 14, annualPay: 110000, fameGain: 3, tier: '新星', desc: '健身营养零食一年短约，适合新秀积累曝光。' },
+  { id: 'sport_gear', name: '专业护具与球袜品牌', category: '运动装备', termYears: 2, minFame: 20, annualPay: 160000, fameGain: 4, tier: '新星', desc: '地方运动护具两年约，稳定积累第一桶金。' },
+  { id: 'local_bank_card', name: '城市银行联名卡', category: '金融保险', termYears: 2, minFame: 24, annualPay: 200000, fameGain: 5, tier: '新星', desc: '主打年轻客群的联名借记卡推广。' },
+  { id: 'boot_silver', name: '锐风战靴', category: '运动装备', termYears: 3, minFame: 30, annualPay: 260000, fameGain: 6, tier: '新星', desc: '定制个人配色球鞋三年约，球迷论坛热度暴涨。' },
+  { id: 'cn_ev_car', name: '智能电车旗舰大使', category: '汽车超跑', termYears: 2, minFame: 40, annualPay: 360000, fameGain: 7, tier: '新星', desc: '新能源轿跑两年代言，出街即带科技感话题。' },
+  { id: 'street_wear', name: '潮牌卫衣联名款', category: '时尚服饰', termYears: 2, minFame: 48, annualPay: 450000, fameGain: 8, tier: '新星', desc: '面向年轻球迷的街头联名系列，上市秒空。' },
+  { id: 'auto_lux', name: '星驰豪华跑车', category: '汽车超跑', termYears: 3, minFame: 65, annualPay: 780000, fameGain: 10, tier: '球星', desc: '成为品牌亚洲区/欧洲区青年形象大使（三年约）。' },
+  { id: 'audio_brand', name: '北欧高端降噪耳机', category: '数码科技', termYears: 3, minFame: 75, annualPay: 980000, fameGain: 11, tier: '球星', desc: '更衣室入场戴着它走过球员通道，种草效果拉满。' },
+  { id: 'gaming_headset', name: '顶流电竞外设代言', category: '流媒体游戏', termYears: 2, minFame: 88, annualPay: 1280000, fameGain: 12, tier: '球星', desc: '跨界破圈游戏圈，年轻粉丝暴涨。' },
+  { id: 'perfume_house', name: '巴黎沙龙香水代言', category: '时尚服饰', termYears: 2, minFame: 98, annualPay: 1650000, fameGain: 14, tier: '球星', desc: '登上机场免税店巨幅灯箱，商业格调大幅跃升。' },
+  { id: 'global_sport', name: '顶级体育巨头旗舰约', category: '运动装备', termYears: 5, minFame: 110, annualPay: 2200000, fameGain: 16, tier: '球星', desc: '拥有个人签名鞋系列五年长约，全球铺设海报！' },
+  { id: 'recovery_tech', name: '职业康复舱与筋膜设备', category: '运动科技', termYears: 3, minFame: 125, annualPay: 2600000, fameGain: 17, tier: '球星', desc: '自律巨星最爱代言，既赚钱又立健康人设。' },
+  { id: 'airline_reg', name: '环球精品航空大使', category: '航空旅游', termYears: 2, minFame: 138, annualPay: 3100000, fameGain: 18, tier: '球星', desc: '头等舱形象片在全球航站楼轮播。' },
+  { id: 'game_cover', name: '年度足球游戏封面', category: '流媒体游戏', termYears: 1, minFame: 165, annualPay: 4500000, fameGain: 24, tier: '球星', desc: '足坛顶流一年期封面约！玩家开机就能看到你的庆祝。' },
+  { id: 'swiss_watch', name: '瑞士顶级机械腕表', category: '钟表高奢', termYears: 3, minFame: 240, annualPay: 6800000, fameGain: 28, tier: '巨星', desc: '佩戴限量陀飞轮出席金球奖盛典，绅士格调拉满。' },
+  { id: 'luxury_hotel', name: '全球奢华酒店集团', category: '航空旅游', termYears: 3, minFame: 290, annualPay: 8200000, fameGain: 31, tier: '巨星', desc: '全球度假村总统套房免费入住并享千万级宣传约。' },
+  { id: 'luxury_fashion', name: '巴黎高定时装全球脸', category: '时尚服饰', termYears: 3, minFame: 330, annualPay: 9500000, fameGain: 34, tier: '巨星', desc: '登上顶级时尚杂志封面与时装周头排。' },
+  { id: 'global_coffee', name: '跨国连锁咖啡全球大使', category: '饮料快消', termYears: 3, minFame: 390, annualPay: 11500000, fameGain: 37, tier: '巨星', desc: '全球数万家门店联名杯印上你的签名与球衣号码！' },
+  { id: 'smartphone_global', name: '旗舰智能手机全球代言', category: '数码科技', termYears: 3, minFame: 450, annualPay: 13500000, fameGain: 40, tier: '巨星', desc: '全球数亿块手机屏幕预装你的海报与联名壁纸。' },
+  { id: 'stream_doc_deal', name: '全球流媒体独家专约', category: '流媒体游戏', termYears: 2, minFame: 580, annualPay: 18000000, fameGain: 46, tier: '巨星', desc: '平台两年长线包揽你的赛季纪录与幕后花絮版权。' },
+  { id: 'hypercar_amb', name: '意大利超跑首席大使', category: '汽车超跑', termYears: 3, minFame: 720, annualPay: 24000000, fameGain: 54, tier: '巨星', desc: '获赠定制限量超跑一台并享三年千万级年费。' },
+  { id: 'league_sponsor', name: '欧陆顶级金融主赞助', category: '金融保险', termYears: 4, minFame: 920, annualPay: 30000000, fameGain: 62, tier: '传奇', desc: '跨国银行四年全球广告核心面孔，商业价值登顶。' },
+  { id: 'ai_tech_giant', name: '全球 AI 科技巨头代言', category: '数码科技', termYears: 4, minFame: 1050, annualPay: 33000000, fameGain: 68, tier: '传奇', desc: '科技时代顶流合作，横跨体育、AI 与全球传媒！' },
+  { id: 'gulf_airline', name: '中东旗舰航空全球约', category: '航空旅游', termYears: 4, minFame: 1180, annualPay: 36000000, fameGain: 72, tier: '传奇', desc: '巨型客机机身印上你的庆祝剪影环游世界。' },
+  { id: 'wc_ambassador', name: '世界杯官方全球大使', category: '赛事公益', termYears: 4, minFame: 1480, annualPay: 42000000, fameGain: 88, tier: '传奇', desc: '一届世界杯周期（4年）面向全球 50 亿观众！' },
+  { id: 'private_bank', name: '顶级私人财富管理代言', category: '金融保险', termYears: 5, minFame: 1800, annualPay: 46000000, fameGain: 96, tier: '传奇', desc: '足坛亿万富翁圈层五年期顶级信任背书。' },
+  { id: 'lifetime_watch', name: '传世名表终身荣誉约', category: '钟表高奢', termYears: 0, minFame: 2000, annualPay: 49000000, fameGain: 104, tier: '传奇', desc: '稀缺终身制顶奢表约，永久计入全球收藏家名录！' },
+  { id: 'lifetime_boot', name: '运动巨头终身股权长约', category: '运动装备', termYears: 0, minFame: 2200, annualPay: 52000000, fameGain: 110, tier: '传奇', desc: '乔丹/梅罗级终身合同，含品牌股权分红！' },
+  { id: 'global_empire_co', name: '跨界消费帝国联合冠名', category: '跨界帝国', termYears: 0, minFame: 2600, annualPay: 58000000, fameGain: 130, tier: '传奇', desc: '个人 IP 覆盖饮料、服饰、酒店与传媒的终极终身王座！' },
 ];
 
 // 可重复活跃赚钱商机（收益率随名气/粉丝/奖杯/公关帝国动态放大）
@@ -1527,18 +1537,24 @@ export const PARTNER_TEMPERS = [
   { id: 'jealous', label: '醋坛女王', suspMult: 1.45, desc: '直觉极准查账高手，稍微越界立刻引爆修罗场！' },
   { id: 'career', label: '事业大女主', suspMult: 1.05, desc: '自带商业资源，谈离婚与婚前协议极其冷静精明。' },
   { id: 'party', label: '派对辣妹', suspMult: 0.90, desc: '最懂玩乐与造势，热搜制造机且感情炽烈。' },
+  { id: 'ambitious', label: '野心女王', suspMult: 1.15, desc: '慕强且眼界极高，擅长帮你牵线奢牌代言与顶层圈子。' },
+  { id: 'clingy', label: '粘人甜妹', suspMult: 1.25, desc: '天天视频查岗但撒娇一流，情绪价值拉满。' },
+  { id: 'cool', label: '高冷御姐', suspMult: 0.85, desc: '边界感极强很少吵闹，可一旦触碰底线立刻止损。' },
+  { id: 'sunny', label: '元气小太阳', suspMult: 0.78, desc: '输球低谷时的快乐源泉，把家里氛围烘得暖融融。' },
+  { id: 'frugal', label: '理智财迷', suspMult: 0.95, desc: '精打细算超会管钱，家庭基金在她手里很少踩坑。' },
+  { id: 'dramatic', label: '热搜戏剧女', suspMult: 1.35, desc: '一言不合发长文内涵，全网流量拉满但风波不断。' },
 ];
 
-// 足坛名人太太团 / 撬墙角修罗场目标池（纯娱乐玩梗/虚构化演绎，零露骨内容）
+// 足坛名人太太团 / 撬墙角修罗场目标池（纯娱乐玩梗/虚构化演绎，职业与年收入对齐现实顶流太太团！）
 export const STAR_WAGS_POOL = [
-  { id: 'wag_cr7', name: '乔治雅', hubbyName: '阿伟罗', hubbyClub: '利雅得胜利', role: '顶级红毯模特', temperId: 'career', perk: '流量核弹（粉丝+25万）', riskBase: 0.58, desc: '与阿伟罗频频合体走红毯的顶流名媛（游戏玩梗演绎），一旦传出偷情绯闻全网热搜直接瘫痪！' },
-  { id: 'wag_icardi', name: '旺达琳', hubbyName: '马克西', hubbyClub: '国际米兰', role: '金牌经纪人妻', temperId: 'party', perk: '谈薪狠人（代言+10%）', riskBase: 0.50, desc: '经典“友妻门”名场面致敬原型！既能帮你撬合同，也会随时引爆更衣室原子弹！' },
-  { id: 'wag_terry', name: '瓦妮莎', hubbyName: '布里奇', hubbyClub: '切尔西', role: '英超名媛', temperId: 'party', perk: '英媒话题制造机', riskBase: 0.46, desc: '致敬英超经典更衣室大瓜！若与队友扯上关系，队内默契会直接崩盘。' },
-  { id: 'wag_messi', name: '安东妮雅', hubbyName: '梅老板', hubbyClub: '迈阿密国际', role: '青梅白月光', temperId: 'gentle', perk: '温婉顾家（自律+5）', riskBase: 0.62, desc: '从罗萨里奥走到世界之巅的模范眷侣（玩梗演绎），敢动她的主意绝对会被亿万球迷追着喷！' },
-  { id: 'wag_beckham', name: '维多利亚斯', hubbyName: '贝帅', hubbyClub: '传奇名宿圈', role: '时尚教母', temperId: 'career', perk: '奢牌代言直通车', riskBase: 0.48, desc: '时尚与商业帝国女王（玩梗演绎），撬动她意味着顶级豪门人脉与泼天热搜！' },
-  { id: 'wag_ney', name: '布鲁娜娜', hubbyName: '内少', hubbyClub: '桑托斯', role: '巴西顶流模特', temperId: 'jealous', perk: '南美粉丝暴涨', riskBase: 0.44, desc: '派对与社媒流量常青树，性格火辣敢爱敢恨，最容易与前任隔空互撕！' },
-  { id: 'wag_haaland', name: '伊莎贝拉', hubbyName: '哈宝', hubbyClub: '曼彻斯特城', role: '北欧校花', temperId: 'gentle', perk: '北欧清流光环', riskBase: 0.52, desc: '低调内敛但极受关注的球星女友，一旦爆瓜魔人布欧将在下次欧冠死磕你！' },
-  { id: 'wag_mbappe', name: '艾米莲', hubbyName: '姆总', hubbyClub: '皇家马德里', role: '巴黎高定网红', temperId: 'jealous', perk: '法语区顶流话题', riskBase: 0.54, desc: '游走于巴黎与马德里名利场，传出绯闻后国家德比火药味直接拉满！' },
+  { id: 'wag_cr7', name: '乔治雅', hubbyName: '阿伟罗', hubbyClub: '利雅得胜利', role: '顶级红毯模特', temperId: 'ambitious', careerId: 'global_supermodel', careerLv: 3, perk: '流量核弹（粉丝+25万）', riskBase: 0.58, desc: '与阿伟罗频频合体走红毯的顶流名媛（现实对标千万欧级社媒/真人秀/奢牌收入），一旦爆绯闻全网瘫痪！' },
+  { id: 'wag_icardi', name: '旺达琳', hubbyName: '马克西', hubbyClub: '国际米兰', role: '金牌经纪人妻', temperId: 'dramatic', careerId: 'super_agent', careerLv: 2, perk: '谈薪狠人（代言+10%）', riskBase: 0.50, desc: '经典“友妻门”名场面致敬原型！既能帮你撬合同，也会随时引爆更衣室原子弹！' },
+  { id: 'wag_terry', name: '瓦妮莎', hubbyName: '布里奇', hubbyClub: '切尔西', role: '英超名媛', temperId: 'party', careerId: 'heiress_exec', careerLv: 1, perk: '英媒话题制造机', riskBase: 0.46, desc: '致敬英超经典更衣室大瓜！若与队友扯上关系，队内默契会直接崩盘。' },
+  { id: 'wag_messi', name: '安东妮雅', hubbyName: '梅老板', hubbyClub: '迈阿密国际', role: '青梅白月光', temperId: 'gentle', careerId: 'brand_founder', careerLv: 3, perk: '温婉顾家（自律+5）', riskBase: 0.62, desc: '从罗萨里奥走到世界之巅的模范眷侣（手握童装品牌与顶奢长约），敢动她绝对会被亿万球迷追着喷！' },
+  { id: 'wag_beckham', name: '维多利亚斯', hubbyName: '贝帅', hubbyClub: '传奇名宿圈', role: '时尚教母', temperId: 'cool', careerId: 'fashion_mogul', careerLv: 3, perk: '奢牌代言直通车', riskBase: 0.48, desc: '时尚与美妆商业帝国女王（玩梗演绎），撬动她意味着顶级豪门人脉与千万级年收！' },
+  { id: 'wag_ney', name: '布鲁娜娜', hubbyName: '内少', hubbyClub: '桑托斯', role: '巴西顶流模特', temperId: 'jealous', careerId: 'global_supermodel', careerLv: 2, perk: '南美粉丝暴涨', riskBase: 0.44, desc: '派对与社媒流量常青树，性格火辣敢爱敢恨，最容易与前任隔空互撕！' },
+  { id: 'wag_haaland', name: '伊莎贝拉', hubbyName: '哈宝', hubbyClub: '曼彻斯特城', role: '北欧校花', temperId: 'sunny', careerId: 'pro_athlete', careerLv: 1, perk: '北欧清流光环', riskBase: 0.52, desc: '低调内敛的运动系球星女友，一旦爆瓜魔人布欧将在下次欧冠死磕你！' },
+  { id: 'wag_mbappe', name: '艾米莲', hubbyName: '姆总', hubbyClub: '皇家马德里', role: '巴黎高定网红', temperId: 'jealous', careerId: 'fashion_designer', careerLv: 3, perk: '法语区顶流话题', riskBase: 0.54, desc: '游走于巴黎与马德里高定圈，传出绯闻后国家德比火药味直接拉满！' },
 ];
 
 // 经纪人风格池（佛系老好人 / 拉伊奥拉风操盘手 / 门德斯风豪门直通车）
@@ -1811,17 +1827,25 @@ export const LICENSE_LEVELS = [
   { lv: 4, name: 'UEFA Pro 职业级执照' },
 ];
 
-// 对象 / 女友职业库（真实年收入 + 可投入资金升级事业 + 自动/按需反哺家庭基金！）
+// 对象 / 女友职业库（18 项真实分级职业：普通职场数十万 → 顶流超模/影星/时尚教母千万级年薪！）
 export const PARTNER_CAREERS = [
-  { id: 'fashion_designer', name: '知名时装设计师', icon: '👗', annualIncome: 450000, fundYieldBonus: 0, happinessBonus: 2, upgradeBase: 180000, maxLv: 5, matchRe: /超模|模特|时尚|网红|名媛|车模/, desc: '设计联名与秀场分红丰厚，事业升级后年收入飙升。' },
-  { id: 'sports_anchor', name: '体育女主播/解说', icon: '🎙️', annualIncome: 380000, fundYieldBonus: 0, happinessBonus: 2, upgradeBase: 150000, maxLv: 5, matchRe: /主播|记者|啦啦队/, desc: '自带圈内曝光与节目通告收入，常能帮你稳定舆论口碑。' },
-  { id: 'doctor', name: '三甲医院主治医生', icon: '🩺', annualIncome: 260000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 120000, maxLv: 5, matchRe: /医|营养/, desc: '细心照料全家健康与你的伤病恢复，收入稳定可靠。' },
-  { id: 'banker', name: '金融投行副总裁', icon: '💼', annualIncome: 850000, fundYieldBonus: 0.03, happinessBonus: 1, upgradeBase: 320000, maxLv: 5, matchRe: /千金|经纪人|豪门/, desc: '顶级高薪职业，并让家庭基金年化理财收益额外 +3%！' },
-  { id: 'professor', name: '大学建筑系教授', icon: '🏛️', annualIncome: 220000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 100000, maxLv: 5, matchRe: /艺术|校花|教师/, desc: '书香门第底蕴深厚，非常利于孩子文化素养与自律成长。' },
-  { id: 'fitness_founder', name: '瑜伽/健身工作室主理人', icon: '🧘‍♀️', annualIncome: 320000, fundYieldBonus: 0, happinessBonus: 3, upgradeBase: 140000, maxLv: 5, matchRe: /健身|运动|空姐/, desc: '帮你严格管理饮食与恢复状态，门店扩建后现金流极稳。' },
-  { id: 'brand_founder', name: '新锐品牌电商创始人', icon: '🛍️', annualIncome: 600000, fundYieldBonus: 0.01, happinessBonus: 2, upgradeBase: 260000, maxLv: 5, matchRe: /主理|品牌|派对/, desc: '成长上限最高的创业赛道，砸钱帮她扩店后回报惊人！' },
-  { id: 'illustrator', name: '独立插画/摄影师', icon: '🎨', annualIncome: 180000, fundYieldBonus: 0, happinessBonus: 5, upgradeBase: 90000, maxLv: 5, matchRe: /插画|摄影/, desc: '时间自由、情绪价值拉满，能把家里打理得温馨浪漫。' },
-  { id: 'pianist', name: '职业钢琴演奏家', icon: '🎹', annualIncome: 350000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 150000, maxLv: 5, matchRe: /钢琴|音乐/, desc: '巡演与教学收入可观，家庭氛围优雅舒心。' },
+  { id: 'fashion_mogul', name: '时尚帝国掌门/顶奢主理人', icon: '👑', annualIncome: 22000000, fundYieldBonus: 0.03, happinessBonus: 2, upgradeBase: 6000000, maxLv: 5, matchRe: /时尚教母|教母/, desc: '执掌国际成衣与美妆帝国，年收堪比一线顶薪巨星！' },
+  { id: 'pop_star', name: '国际流行歌手/顶流演员', icon: '🎬', annualIncome: 18000000, fundYieldBonus: 0.01, happinessBonus: 3, upgradeBase: 5000000, maxLv: 5, matchRe: /歌手|演员|影星/, desc: '全球巡演、片酬与顶奢代言齐飞，强强联合堪比足坛顶流CP！' },
+  { id: 'global_supermodel', name: '顶流红毯超模/千万级网红', icon: '📸', annualIncome: 15000000, fundYieldBonus: 0.02, happinessBonus: 2, upgradeBase: 4500000, maxLv: 5, matchRe: /顶级红毯|顶流模特|红毯|超模/, desc: '社媒千万粉丝+真人秀+顶奢长约（对标乔治娜级真实收入）！' },
+  { id: 'heiress_exec', name: '豪门千金/家族集团董事', icon: '💎', annualIncome: 12000000, fundYieldBonus: 0.04, happinessBonus: 1, upgradeBase: 3800000, maxLv: 5, matchRe: /千金|豪门|名媛/, desc: '手握顶级资本人脉，并让家庭基金理财收益额外 +4%！' },
+  { id: 'tech_founder', name: '科技/AI 独角兽创始人', icon: '🚀', annualIncome: 10000000, fundYieldBonus: 0.03, happinessBonus: 2, upgradeBase: 3200000, maxLv: 5, matchRe: /科技|AI/, desc: '估值爆发的新贵女创客，融资上市后收入指数级跃升！' },
+  { id: 'super_agent', name: '王牌足球经纪人', icon: '🤝', annualIncome: 8000000, fundYieldBonus: 0.02, happinessBonus: 1, upgradeBase: 2600000, maxLv: 5, matchRe: /金牌经纪人|经纪人/, desc: '运作顶级球星转会抽成惊人，谈判桌上的绝对狠人！' },
+  { id: 'banker', name: '金融投行副总裁', icon: '💼', annualIncome: 4500000, fundYieldBonus: 0.03, happinessBonus: 1, upgradeBase: 1400000, maxLv: 5, matchRe: /投行|金融/, desc: '华尔街/伦敦金融城顶级高薪，让家庭基金理财收益 +3%！' },
+  { id: 'brand_founder', name: '新锐品牌电商创始人', icon: '🛍️', annualIncome: 3500000, fundYieldBonus: 0.01, happinessBonus: 2, upgradeBase: 1000000, maxLv: 5, matchRe: /主理|品牌|派对/, desc: '成长上限最高的创业赛道，扩店联名后回报极为丰厚！' },
+  { id: 'pro_athlete', name: '职业网球/女足运动员', icon: '🎾', annualIncome: 3200000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 900000, maxLv: 5, matchRe: /运动女神|运动员|网球/, desc: '天生懂自律与赛场压力，两人都是世界级体育偶像！' },
+  { id: 'fashion_designer', name: '知名时装设计师', icon: '👗', annualIncome: 2800000, fundYieldBonus: 0, happinessBonus: 2, upgradeBase: 850000, maxLv: 5, matchRe: /时尚|网红|车模|设计师/, desc: '设计联名与秀场分红丰厚，高定系列升级后收入飙升。' },
+  { id: 'lawyer', name: '国际并购律所合伙人', icon: '⚖️', annualIncome: 2400000, fundYieldBonus: 0.01, happinessBonus: 2, upgradeBase: 720000, maxLv: 5, matchRe: /律师|法务/, desc: '法务风控满分，签合同、税务与家族信托稳如磐石！' },
+  { id: 'sports_anchor', name: '体育女主播/解说', icon: '🎙️', annualIncome: 1600000, fundYieldBonus: 0, happinessBonus: 2, upgradeBase: 500000, maxLv: 5, matchRe: /主播|记者|啦啦队/, desc: '自带圈内曝光与节目通告收入，常能帮你稳定舆论口碑。' },
+  { id: 'fitness_founder', name: '瑜伽/健身工作室主理人', icon: '🧘‍♀️', annualIncome: 900000, fundYieldBonus: 0, happinessBonus: 3, upgradeBase: 280000, maxLv: 5, matchRe: /健身|运动|空姐/, desc: '帮你严格管理饮食与恢复状态，门店扩建后现金流极稳。' },
+  { id: 'pianist', name: '职业钢琴演奏家', icon: '🎹', annualIncome: 850000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 260000, maxLv: 5, matchRe: /钢琴|音乐/, desc: '全球巡演与大师班收入可观，家庭氛围优雅舒心。' },
+  { id: 'doctor', name: '三甲医院主治医生', icon: '🩺', annualIncome: 650000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 200000, maxLv: 5, matchRe: /医|营养/, desc: '细心照料全家健康与你的伤病恢复，收入稳定可靠。' },
+  { id: 'professor', name: '大学建筑系教授', icon: '🏛️', annualIncome: 480000, fundYieldBonus: 0, happinessBonus: 4, upgradeBase: 160000, maxLv: 5, matchRe: /艺术|校花|教师/, desc: '书香门第底蕴深厚，非常利于孩子文化素养与自律成长。' },
+  { id: 'illustrator', name: '独立插画/摄影师', icon: '🎨', annualIncome: 420000, fundYieldBonus: 0, happinessBonus: 5, upgradeBase: 140000, maxLv: 5, matchRe: /插画|摄影/, desc: '时间自由、情绪价值拉满，能把家里打理得温馨浪漫。' },
   { id: 'homemaker', name: '全职顾家主心骨', icon: '🏡', annualIncome: 0, fundYieldBonus: 0, happinessBonus: 8, upgradeBase: 0, maxLv: 1, matchRe: /^全职/, desc: '虽无职场年薪，但全力打理家庭与育儿，全家幸福度大幅提升。' },
 ];
 
@@ -1833,27 +1857,50 @@ export const FAMILY_PETS = [
   { id: 'labrador', name: '拉布拉多·球球', icon: '🐶', adoptCost: 10000, yearlyCost: 8000, happinessBonus: 6, desc: '精力旺盛爱叼足球，完美陪娃在院子里练习停球！' },
 ];
 
-// 家庭基金日常/父母/团聚开支
+// 家庭基金日常/父母/品质生活/公益慈善开支（14 项分层，从 3 万小康消费到 5,000 万家族慈善基金会！）
 export const FAMILY_EXPENSE_ITEMS = [
   { id: 'holiday_feast', name: '节日团聚家宴', icon: '🥟', cost: 30000, happiness: 9, bond: 10, health: 0, morale: 8, stamina: 4, discipline: 2, desc: '春节/圣诞热热闹闹吃顿团圆饭，全家人心齐暖洋洋。' },
   { id: 'parents_checkup', name: '父母全面体检+滋补', icon: '🩺', cost: 50000, happiness: 7, bond: 12, health: 18, morale: 5, stamina: 0, discipline: 2, desc: '安排三甲高端体检和保健调理，明显延缓父母衰老！' },
   { id: 'home_appliance', name: '全屋智能家居升级', icon: '🛋️', cost: 80000, happiness: 8, bond: 6, health: 4, morale: 7, stamina: 6, discipline: 0, desc: '换上护腰床垫、按摩椅与影音室，回家幸福感直接起飞。' },
   { id: 'parents_gift', name: '孝心大红包与礼物', icon: '🧧', cost: 100000, happiness: 8, bond: 16, health: 4, morale: 6, stamina: 0, discipline: 3, desc: '悄悄给爸妈包个大红包再买块好表，让他们在亲戚前风光！' },
+  { id: 'private_chef', name: '私人米其林营养师', icon: '👨‍🍳', cost: 120000, happiness: 7, bond: 6, health: 10, morale: 6, stamina: 16, discipline: 4, desc: '科学控脂备餐，全家吃得健康、你场上体能更猛！' },
   { id: 'family_vacation', name: '全家海岛悠闲度假', icon: '🏖️', cost: 150000, happiness: 14, bond: 12, health: 10, morale: 14, stamina: 20, discipline: 0, desc: '暂别赛场喧嚣陪家人看海充电，士气与体能双回满！' },
+  { id: 'anniversary_trip', name: '欧洲古堡周年旅拍', icon: '🏰', cost: 280000, happiness: 15, bond: 10, health: 2, morale: 16, stamina: 8, discipline: 0, fame: 4, followers: 25000, desc: '浪漫纪念日大片刷爆社媒，夫妻感情与路人缘双暴涨！' },
+  { id: 'parents_villa', name: '给父母翻新洋房花园', icon: '🏡', cost: 800000, happiness: 16, bond: 22, health: 14, morale: 12, stamina: 0, discipline: 3, desc: '给爸妈换上带菜园与电梯的舒适大house，安享晚年！' },
+  { id: 'family_suv', name: '购置全家豪华保姆车', icon: '🚐', cost: 1500000, happiness: 14, bond: 12, health: 2, morale: 12, stamina: 4, discipline: 0, fame: 6, followers: 18000, desc: '全家出行安全又体面，赛场接娃再也不挤停车场。' },
+  { id: 'private_charter', name: '包机接家人现场看欧冠', icon: '✈️', cost: 2600000, happiness: 18, bond: 20, health: 0, morale: 20, stamina: 0, discipline: 2, fame: 10, followers: 45000, desc: '看台 VIP 包厢全家人挥舞围巾喊你名字，载入纪录片！' },
+  { id: 'family_medical_trust', name: '设立家族全球医疗保障', icon: '🏥', cost: 5000000, happiness: 16, bond: 18, health: 30, morale: 10, stamina: 8, discipline: 5, injuryDrop: 5, desc: '全家人享国际顶级医疗通道，若你带伤也能加速缩短 5 天！' },
+  { id: 'hometown_pitch', name: '捐建家乡公益灯光球场', icon: '⚽', cost: 8000000, happiness: 20, bond: 18, health: 0, morale: 14, stamina: 0, discipline: 6, fame: 22, followers: 120000, coachingRep: 6, desc: '为家乡孩子铺满草皮与夜灯，口碑爆棚且执教声望 +6！' },
+  { id: 'family_ski_chalet', name: '阿尔卑斯家族度假木屋', icon: '🏔️', cost: 18000000, happiness: 24, bond: 18, health: 12, morale: 22, stamina: 25, discipline: 0, fame: 14, followers: 60000, desc: '买下雪山温泉度假屋，每年休赛期全家滑雪疗愈！' },
+  { id: 'family_charity_fund', name: '冠名成立家族慈善基金会', icon: '🌟', cost: 50000000, happiness: 28, bond: 24, health: 8, morale: 24, stamina: 0, discipline: 8, fame: 45, followers: 350000, scandalDrop: 25, coachingRep: 12, desc: '顶级巨星传世格局！大幅消减丑闻风险、暴涨声望与名气！' },
 ];
 
-// 家庭基金子女专项培养项目
+// 家庭基金子女专项培养项目（8 项分层）
 export const CHILD_FUND_ITEMS = [
   { id: 'interest_class', name: '艺术/语言兴趣班', icon: '🎨', cost: 50000, talent: 1, discipline: 2, happiness: 5, desc: '拓宽视野培养气质，综合潜能小幅提升。' },
+  { id: 'sports_nutrition', name: '儿童体能与营养方案', icon: '🥗', cost: 150000, talent: 1, discipline: 3, happiness: 5, desc: '从小打好骨密度与协调性底子，成长更稳健！' },
   { id: 'intl_school', name: '顶尖国际学校', icon: '🏫', cost: 250000, talent: 2, discipline: 4, happiness: 6, desc: '双语与名校教育环境，自律和眼界同步拉升。' },
   { id: 'youth_coach', name: '青训私教特训营', icon: '⚽', cost: 450000, talent: 3, discipline: 5, happiness: 4, desc: '聘请前职业梯队教练一对一打磨球感，潜力大幅上涨！' },
+  { id: 'euro_camp', name: '拉玛西亚级海外夏令营', icon: '✈️', cost: 650000, talent: 3, discipline: 4, happiness: 7, desc: '体验顶级欧洲青训对抗与球商启蒙，天赋暴涨！' },
   { id: 'study_trust', name: '海外留学/成长信托', icon: '🎓', cost: 1000000, talent: 2, discipline: 6, happiness: 10, desc: '为孩子存下独立教育创业基金，全家安心感直接拉满。' },
+  { id: 'private_tutor', name: '常春藤名师一对一伴读', icon: '📚', cost: 1200000, talent: 2, discipline: 6, happiness: 6, desc: '顶级学术与心智训练，球商和自律双双拉满！' },
+  { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.4.7';
+export const APP_VERSION = 'v1.5.0';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.5.0',
+    tag: '重大更新',
+    title: '女友职业性格与真实百万/千万级收入、家庭基金扩容、30 项固定年限/终身赞助',
+    items: [
+      '女友性格扩充至 10 种（新增野心女王/粘人甜妹/高冷御姐/元气小太阳/理智财迷/热搜戏剧女），职业扩充至 18 种（新增时尚掌门/国际歌手演员/顶流红毯超模/豪门千金/AI创始人/王牌经纪人/运动员/律所合伙人等），阿伟罗女友乔治雅等顶流太太团年收入直达千万级！',
+      '家庭基金家用支出从 5 项扩充至 14 项（私人营养师/古堡旅拍/父母洋房/豪华保姆车/包机看欧冠/家族医疗保障/公益灯光球场/阿尔卑斯木屋/5000万家族慈善基金会），子女培养扩充至 8 项。',
+      '商业代言扩充至 30 项并细分类目；新增真实合同期（1~5 年固定年限约 + 传奇终身约），赛季结算自动倒计时到期，支持到期/临期一键续约（+10% 续约奖励）！',
+    ],
+  },
   {
     ver: 'v1.4.7',
     tag: '平衡',
