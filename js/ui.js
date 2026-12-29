@@ -40,6 +40,7 @@ import {
   getPregnancyInfo, checkDuePregnancies,
   getInvestmentSnapshot,
   ensureEndorsementContracts,
+  searchLiveMarketPlayers,
 } from './engine.js';
 import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext } from './match.js';
 import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
@@ -1289,12 +1290,7 @@ export function renderClubTab(state) {
     const dbQuery = state.dbQuery || '';
     const myOvr = calcOvr(state.player);
     const myRank = getPlayerWorldRank(myOvr);
-    const list = searchWorldPlayers({ query: dbQuery, filter: dbFilter }, dbQuery ? 45 : 65)
-      .map((wp) => getLiveWorldPlayer(state, wp))
-      .filter((wp) => wp && !wp.retired);
-    if (!dbQuery && (dbFilter === 'top' || dbFilter === 'real')) {
-      list.sort((a, b) => (b.ovr || 0) - (a.ovr || 0) || (b.real ? 1 : 0) - (a.real ? 1 : 0));
-    }
+    const list = searchLiveMarketPlayers(state, { query: dbQuery, filter: dbFilter }, dbQuery ? 45 : 65);
     // 把玩家本人也真正合并进「世界前45」榜单中并高亮！
     const mergedList = [...list];
     if (dbFilter === 'top' && !dbQuery && !mergedList.some((w) => w.name === state.player.name && w.isMe)) {
@@ -2372,10 +2368,11 @@ export function renderMyClubTab(state) {
           const ocLeagueName = getOwnedClubLeagueLabel(oc);
           const ocRounds = getOwnedClubRoundsCount(oc);
           const ocCp = getCountryPyramid(oc.country || '西班牙');
-          const mktPlayers = searchWorldPlayers({
+          const mktPlayers = searchLiveMarketPlayers(state, {
             query: oc.marketQuery || '',
             filter: oc.marketFilter || 'wonderkid',
-          }, 24).map((wp) => getLiveWorldPlayer(state, wp)).filter((wp) => wp && !wp.retired).slice(0, 12);
+            excludeNames: oc.marketQuery ? null : rosterNames,
+          }, 14);
           const myShare = oc.myShare ?? 100;
           const myEstDiv = Math.round(ocDiv * (myShare / 100));
           const canBuyBack = myShare < 100 && (oc.partners || []).length > 0;
@@ -2435,29 +2432,29 @@ export function renderMyClubTab(state) {
                     <strong style="font-size:12.5px">🌍 老板转会市场（1,871+ 真实球星）</strong>
                     <span class="pill pill-gold tabular">公账 ${formatMoney(oc.clubBudget || 0)} · 现金 ${formatMoney(p.cash)}</span>
                   </div>
-                  <input id="oc-search-input" class="text-input mb-6" style="font-size:12.5px;padding:7px 10px" type="text" placeholder="搜真实球星 / 俱乐部 / 国籍（如：亚马尔、维尔茨、武磊）" value="${esc(oc.marketQuery || '')}" />
+                  <input id="oc-search-input" class="text-input mb-6" style="font-size:12.5px;padding:7px 10px" type="text" placeholder="搜真实球星 / 新生代随机人 / 俱乐部 / 国籍" value="${esc(oc.marketQuery || '')}" />
                   <div class="btn-row mb-6" style="flex-wrap:wrap">
-                    ${[['wonderkid', '🌟 妖人U20'], ['real', '✅ 真实球员'], ['top', '👑 顶流超巨']].map(([fid, label]) => `
+                    ${[['wonderkid', '🌟 妖人U20'], ['regen', '🎲 新生代'], ['real', '✅ 真实球员'], ['top', '👑 顶流超巨']].map(([fid, label]) => `
                       <button class="btn btn-sm ${(oc.marketFilter || 'wonderkid') === fid ? 'btn-orange' : 'btn-ghost'}" data-action="oc-filter" data-filter="${fid}" type="button">${label}</button>
                     `).join('')}
                   </div>
                   <div class="stat-list">
-                    ${mktPlayers.map((wp) => {
+                    ${mktPlayers.length ? mktPlayers.map((wp) => {
                       const price = calcWorldPlayerMarketPrice(wp);
                       const owned = rosterNames.has(wp.name);
                       return `
                         <div class="skill-card ${owned ? '' : 'unlocked'}" style="padding:8px 10px">
                           <div class="flex-between" style="gap:8px">
                             <div style="min-width:0">
-                              <strong style="font-size:12.5px">${esc(wp.name)}</strong>
+                              <strong style="font-size:12.5px">${esc(wp.name)}</strong>${wp.isRegen ? ` <span class="pill pill-diamond" style="font-size:9.5px;padding:0 5px">🎲 新生代</span>` : ''}
                               <span class="small muted"> · ${esc(wp.pos)} · ${wp.age}岁 · <strong>${wp.ovr}</strong>/${wp.pa || wp.ovr}</span>
-                              <div class="small muted">${esc(wp.club)} · ${esc(wp.nat)}</div>
+                              <div class="small muted">${esc(wp.club)} · ${esc(wp.nat)}${wp.isRegen && wp.spawnYear ? ` · ${wp.spawnYear}届新星` : ''}</div>
                             </div>
                             <button class="btn btn-sm btn-orange" data-action="oc-buy-player" data-name="${esc(wp.name)}" type="button" ${owned || ((oc.clubBudget || 0) + p.cash) < price || (oc.roster || []).length >= 25 ? 'disabled' : ''}>${owned ? '已在阵' : `买 ${formatMoney(price)}`}</button>
                           </div>
                         </div>
                       `;
-                    }).join('')}
+                    }).join('') : `<p class="small muted mb-0">${(oc.marketFilter || 'wonderkid') === 'regen' && (state.seasonYear || 2026) <= 2026 ? '首赛季全球青训蓄势中，2027 赛季起每年都会涌现一批 16~19 岁新生代妖人！' : '暂未检索到匹配的球员，试试切换筛选或换个关键词。'}</p>`}
                   </div>
                 </div>
               </div>

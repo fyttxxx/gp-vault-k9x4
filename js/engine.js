@@ -1769,6 +1769,131 @@ function generateNatRegenPool(natName, targetYear, natCfgBaseOvr = 66, existingN
   return regens;
 }
 
+// 生成全球跨赛季新生代/随机球员池（2027 年起每年按各大足球强国确定性涌现，接班衰老退役的真人球星！）
+const GLOBAL_REGEN_NATIONS = ['西班牙', '英格兰', '法国', '德国', '意大利', '葡萄牙', '巴西', '阿根廷', '荷兰', '中国'];
+
+export function generateGlobalRegenPool(targetYear, extraNatName = '', existingNames = new Set()) {
+  const maxYears = Math.min(20, Math.max(0, (Number(targetYear) || 2026) - 2026));
+  if (maxYears <= 0) return [];
+  const nations = [...GLOBAL_REGEN_NATIONS];
+  if (extraNatName && !nations.includes(extraNatName)) nations.push(extraNatName);
+  const used = new Set(existingNames);
+  const posOrder = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+  const out = [];
+  for (let yr = 2027; yr <= 2026 + maxYears; yr += 1) {
+    // 每年全球涌现 10 名跨国新生代（涵盖门将/防线/中场/锋线与 74~95 潜力档）
+    nations.forEach((natName, nIdx) => {
+      const h = stablePlayerHash(`global_regen_${natName}_${yr}_${nIdx}`);
+      const asiaPool = REGEN_NAME_POOLS[natName];
+      const euroPool = REGEN_CLUB_FALLBACK[natName] || { bank: 'ES', clubs: [`${natName}竞技`], league: `${natName}联赛` };
+      const bk = YOUTH_NAME_BANKS[euroPool.bank] || YOUTH_NAME_BANKS.ES;
+      let name = '';
+      for (let t = 0; t < 18; t += 1) {
+        if (asiaPool) {
+          const sn = asiaPool.surnames[(h + t * 5) % asiaPool.surnames.length];
+          const gv = asiaPool.given[(h + t * 7 + nIdx * 3) % asiaPool.given.length];
+          name = `${sn}${gv}`;
+        } else {
+          const f = bk.f[(h + t * 3) % bk.f.length];
+          const l = bk.l[(h + t * 5 + nIdx * 2) % bk.l.length];
+          name = `${f}·${l}`;
+        }
+        if (!used.has(name)) break;
+      }
+      if (!name || used.has(name)) return;
+      used.add(name);
+      const pos = posOrder[(yr * 3 + nIdx * 2 + (h % 5)) % posOrder.length];
+      const spawnAge = 16 + (h % 4); // 16~19 岁冒头
+      const rollTier = h % 100;
+      // 约 25% 顶级妖人(88~95)，45% 主力档(80~87)，30% 轮换档(74~79)
+      const pa = rollTier < 25 ? 88 + (h % 8) : rollTier < 70 ? 80 + (h % 8) : 74 + (h % 6);
+      const baseOvr = clamp(pa - 14 - (h % 6), 58, 76);
+      const clubs = asiaPool ? asiaPool.clubs : euroPool.clubs;
+      const raw = {
+        name,
+        pos,
+        age: spawnAge,
+        ovr: baseOvr,
+        pa,
+        nat: natName,
+        club: clubs[h % clubs.length],
+        league: asiaPool ? asiaPool.league : euroPool.league,
+        real: false,
+        isRegen: true,
+        spawnYear: yr,
+      };
+      const sim = simulateWorldPlayerAtYear(raw, yr, targetYear);
+      if (sim.retired) return;
+      out.push({
+        ...raw,
+        age: sim.age,
+        ovr: sim.ovr,
+        pa: sim.pa,
+        retireAge: sim.retireAge,
+        retired: false,
+        nearRetire: sim.nearRetire,
+      });
+    });
+  }
+  return out;
+}
+
+// 统一实时转会市场 / 球员库检索（同步真实年龄/退役演化 + 2027+ 全球新生代随机人自然涌现！）
+export function searchLiveMarketPlayers(state, { query = '', pos = '', filter = 'wonderkid', excludeNames = null } = {}, limit = 16) {
+  const seasonYear = Number(state?.seasonYear) || 2026;
+  const q = String(query || '').trim().toLowerCase();
+  const baseDb = getWorldPlayerDb();
+  const liveReal = baseDb
+    .map((wp) => getLiveWorldPlayer(state, wp))
+    .filter((wp) => wp && !wp.retired);
+  const existingNames = new Set(liveReal.map((p) => p.name));
+  // 注意：generateGlobalRegenPool 已按 spawnYear -> seasonYear 完成真实成长模拟，切勿再过 getLiveWorldPlayer 重复 +age！
+  const moves = state?.worldRosterMoves || {};
+  const regens = generateGlobalRegenPool(seasonYear, state?.nat?.name || '', existingNames)
+    .map((rg) => {
+      const mv = moves[rg.name];
+      if (!mv) return rg;
+      return { ...rg, club: mv.club || rg.club, ovr: mv.ovr || rg.ovr, pa: Math.max(rg.pa || 0, mv.pa || 0) };
+    });
+
+  let pool = [...liveReal, ...regens];
+  if (filter === 'real') {
+    pool = liveReal.filter((p) => p.real);
+  } else if (filter === 'regen') {
+    pool = regens;
+  } else if (filter === 'wonderkid') {
+    pool = pool.filter((p) => p.age <= 20 && (p.pa || p.ovr) >= 74 && p.ovr >= 58);
+  }
+
+  if (pos) pool = pool.filter((p) => p.pos === pos);
+  if (q) {
+    pool = pool.filter((p) =>
+      String(p.name || '').toLowerCase().includes(q)
+      || String(p.club || '').toLowerCase().includes(q)
+      || String(p.nat || '').toLowerCase().includes(q)
+    );
+  } else if (excludeNames && excludeNames.size > 0) {
+    pool = pool.filter((p) => !excludeNames.has(p.name));
+  }
+
+  // 确定性排序：让新生代妖人随着年份推进自然混入推荐前排，而不是永远卡死同一批老真人！
+  if (filter === 'wonderkid') {
+    const pickKey = (p) => {
+      const h = stablePlayerHash(`${p.name}_${seasonYear}`);
+      // 2027 年起给予新生代随机人适度曝光加权，让榜单同时出现真人妖人与新生代！
+      const regenBoost = p.isRegen ? 3.5 : 0;
+      return (p.pa || p.ovr) * 0.72 + (p.ovr || 60) * 0.28 + regenBoost + (h % 9) * 0.65;
+    };
+    pool.sort((a, b) => pickKey(b) - pickKey(a));
+  } else if (filter === 'regen') {
+    pool.sort((a, b) => (b.pa || b.ovr) - (a.pa || a.ovr) || (b.ovr || 0) - (a.ovr || 0));
+  } else {
+    pool.sort((a, b) => (b.ovr || 0) - (a.ovr || 0) || (b.pa || 0) - (a.pa || 0));
+  }
+
+  return pool.slice(0, limit);
+}
+
 // 实时解析球员当前效力俱乐部/年龄/基础评分（优先：现效力俱乐部 → 名下私人俱乐部 → 世界转会账本 → 老存档转会日志兜底 → 静态球员库）
 export function resolveLiveWorldPlayer(state, wp) {
   if (!wp || !wp.name) return null;
@@ -9953,9 +10078,12 @@ export function buyOwnedClubPlayer(state, playerName) {
   if (!oc) return { ok: false, reason: '请先收购私人足球俱乐部' };
   if (oc.roster.length >= 25) return { ok: false, reason: '俱乐部一线队已满 25 人，请先出售部分球员' };
   if (oc.roster.some((r) => r.name === playerName)) return { ok: false, reason: `【${playerName}】已在你的俱乐部阵中` };
-  const rawWp = getWorldPlayerDb().find((x) => x.name === playerName);
-  if (!rawWp) return { ok: false, reason: '球员库中未找到该球员' };
-  const wp = getLiveWorldPlayer(state, rawWp);
+  const rawStatic = getWorldPlayerDb().find((x) => x.name === playerName);
+  const rawRegen = !rawStatic
+    ? generateGlobalRegenPool(state?.seasonYear || 2026, state?.nat?.name || '', new Set()).find((x) => x.name === playerName)
+    : null;
+  if (!rawStatic && !rawRegen) return { ok: false, reason: '球员库中未找到该球员' };
+  const wp = rawStatic ? getLiveWorldPlayer(state, rawStatic) : rawRegen;
   if (wp?.retired) return { ok: false, reason: `【${wp.name}】(${wp.age}岁)已挂靴退役，无法再签入！` };
   const price = calcWorldPlayerMarketPrice(wp);
   const pay = spendOwnedClubFunds(state, oc, price);
@@ -9972,6 +10100,7 @@ export function buyOwnedClubPlayer(state, playerName) {
     nat: wp.nat,
     originClub: wp.club,
     real: Boolean(wp.real),
+    isRegen: Boolean(wp.isRegen),
     buyPrice: price,
     signedDate: state.date,
   });
