@@ -1891,10 +1891,20 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.5.5';
+export const APP_VERSION = 'v1.5.6';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.5.6',
+    tag: '修复',
+    title: '彻底修复现役首发与私人俱乐部球员永不退役 bug',
+    items: [
+      '修复 evolveClubSquad 用 .map 忽视 stepPlayer 返回值导致首发老将踢到 45 岁也不退役的 bug：现在首发到龄挂靴后会正式离队，自动从替补席同位置最佳人选或青训新星提拔接班。',
+      '补齐私人俱乐部（ownedClub.roster）跨赛季退役机制：按统一真实年龄（门将 37~40、传奇外场 37~39、普通外场 34~38）自然退役并记入转会动态，缺额自动补本土青训。',
+      '老存档刷新时自动清理已超龄滞留（外场 ≥41 岁 / 门将 ≥42 岁）的非本人球员并补位。',
+    ],
+  },
   {
     ver: 'v1.5.5',
     tag: '修复',

@@ -4502,16 +4502,61 @@ export function evolveClubSquad(state) {
     if (delta >= 2) grown.push(`${p.name}(${ovr - delta}→${ovr})`);
     else if (delta <= -2) declined.push(`${p.name}(${ovr - delta}→${ovr})`);
 
-    // 37+ 岁（或 36 岁且状态显著下滑）自然挂靴退役
-    if (age >= 38 || (age >= 36 && ovr <= 74 && Math.random() < 0.5)) {
-      retired.push(p.name);
+    // 按统一真实退役年龄挂靴（门将 37~40 / 传奇外场 37~39 / 普通外场 34~38，或 36 岁后实力跌破 74）
+    const rAgeLimit = getWorldRetireAge({ name: p.origName || p.name, pos: p.role, pa, ovr });
+    if (age > rAgeLimit || (age >= 36 && ovr <= 74 && Math.random() < 0.55)) {
+      retired.push(p.origName || p.name);
       return false;
     }
     return true;
   };
 
-  state.club.squad = (state.club.squad || []).map((p) => { stepPlayer(p); return p; });
+  // 先结算替补席（退役者移出），再结算首发 11 人（退役者从替补席提拔最佳人选接班，绝不让 .map 忽视 false 变成 45 岁永动机！）
   state.club.bench = (state.club.bench || []).filter((p) => stepPlayer(p));
+  const usedNamesNow = new Set((state.club.squad || []).filter((x) => x && !x.isMe).map((x) => x.origName || x.name));
+  state.club.squad = (state.club.squad || []).map((p) => {
+    if (stepPlayer(p)) return p;
+    // 首发老将挂靴：优先从替补席提拔同位置（或最高分）接班，否则签入年轻随机新星
+    const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !usedNamesNow.has(b.origName || b.name));
+    const sameRole = cands.filter((b) => b.role === p.role).sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
+    const bestSub = sameRole[0] || cands.sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+    if (bestSub) {
+      state.club.bench = state.club.bench.filter((b) => b !== bestSub);
+      usedNamesNow.add(bestSub.origName || bestSub.name);
+      return {
+        ...p,
+        name: bestSub.name,
+        origName: bestSub.origName || bestSub.name,
+        age: bestSub.age || 23,
+        ovr: bestSub.ovr || 70,
+        origOvr: bestSub.ovr || 70,
+        pa: bestSub.pa || bestSub.ovr || 76,
+        affinity: bestSub.affinity ?? 60,
+        injuryDays: bestSub.injuryDays || 0,
+        evolved: true,
+        isMe: false,
+        isOutOfPos: bestSub.role !== p.role,
+      };
+    }
+    const ctry = inferClubCountry(state.club, state.nat);
+    const freshName = genLocalSquadFillerName(state.club.name, ctry, usedNamesNow);
+    usedNamesNow.add(freshName);
+    const freshOvr = clamp((state.club.strength || 70) + randInt(-6, 1), 50, 82);
+    return {
+      ...p,
+      name: freshName,
+      origName: freshName,
+      age: randInt(17, 21),
+      ovr: freshOvr,
+      origOvr: freshOvr,
+      pa: Math.min(90, freshOvr + randInt(7, 15)),
+      affinity: randInt(52, 68),
+      injuryDays: 0,
+      evolved: true,
+      isMe: false,
+      isOutOfPos: false,
+    };
+  });
 
   // 重新按首发 11 人平均战力更新俱乐部真实强度（球队真的会随新星成长而变强、随老将衰退而下滑！）
   const realOvrs = (state.club.squad || []).map((p) => p.ovr);
@@ -5362,6 +5407,40 @@ export function refreshSquadRole(state) {
   }
   detachPlayerFromOtherOwnedClubs(state);
   pruneUnqualifiedCupFixtures(state);
+
+  // 老存档清理：若旧版 bug 导致非本人首发/替补已达 40+(外场)/41+(门将)仍未退役，立即办理挂靴并从替补/青训补位！
+  const isOverAgeZombie = (pl) => {
+    if (!pl || pl.isMe || pl.name === state.player.name) return false;
+    const isGkZ = String(pl.role || pl.pos || '').toUpperCase() === 'GK';
+    return Number(pl.age || 0) >= (isGkZ ? 42 : 41);
+  };
+  const retiredLegacy = [];
+  state.club.bench = (state.club.bench || []).filter((b) => {
+    if (isOverAgeZombie(b)) { retiredLegacy.push(`${b.name}(${b.age}岁)`); return false; }
+    return true;
+  });
+  if ((state.club.squad || []).some(isOverAgeZombie)) {
+    const usedLeg = new Set((state.club.squad || []).filter((x) => x && !x.isMe && !isOverAgeZombie(x)).map((x) => x.origName || x.name));
+    state.club.squad = (state.club.squad || []).map((s) => {
+      if (!isOverAgeZombie(s)) return s;
+      retiredLegacy.push(`${s.origName || s.name}(${s.age}岁)`);
+      const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !usedLeg.has(b.origName || b.name));
+      const same = cands.filter((b) => b.role === s.role).sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
+      const sub = same[0] || cands.sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+      if (sub) {
+        state.club.bench = state.club.bench.filter((b) => b !== sub);
+        usedLeg.add(sub.origName || sub.name);
+        return { ...s, name: sub.name, origName: sub.origName || sub.name, age: sub.age || 23, ovr: sub.ovr || 70, origOvr: sub.ovr || 70, pa: sub.pa || sub.ovr || 76, affinity: sub.affinity ?? 60, injuryDays: 0, evolved: true, isMe: false };
+      }
+      const fn = genLocalSquadFillerName(state.club.name, inferClubCountry(state.club, state.nat), usedLeg);
+      usedLeg.add(fn);
+      const fo = clamp((state.club.strength || 70) + randInt(-6, 1), 50, 82);
+      return { ...s, name: fn, origName: fn, age: randInt(17, 21), ovr: fo, origOvr: fo, pa: Math.min(90, fo + randInt(7, 15)), affinity: 58, injuryDays: 0, evolved: true, isMe: false };
+    });
+  }
+  if (retiredLegacy.length) {
+    addLog(state, `👋 【老将挂靴】以下超龄老将已正式退役离队：${[...new Set(retiredLegacy)].slice(0, 4).join('、')}。`);
+  }
 
   // 旧存档兼容修复：若存在跳过预选赛和小组赛直接塞进来的「世界杯/欧洲杯/亚洲杯/美洲杯半决赛」，自动替换为真实 3 场小组赛！
   const legacyIntlIdx = (state.fixtures || []).findIndex((f) => !f.played && f.cupGroup === 'intl' && f.cupStage === 'semi' && !state.natCampaign);
@@ -9262,6 +9341,28 @@ function normalizeOwnedClub(state, oc, idx = 0) {
       oc.roster = oc.roster.filter((rp) => rp && !rp.isMe && rp.name !== state.player.name);
     }
   }
+  // 清洗私人俱乐部里因旧版漏退役导致的超龄球员（外场 ≥41 岁 / 门将 ≥42 岁直接办理挂靴并补青训！）
+  if (Array.isArray(oc.roster) && oc.roster.length) {
+    const ocRetired = [];
+    oc.roster = oc.roster.filter((rp) => {
+      if (!rp || rp.isMe || (state?.player?.name && rp.name === state.player.name)) return Boolean(rp);
+      const isGkRp = String(rp.pos || rp.role || '').toUpperCase() === 'GK';
+      if (Number(rp.age || 0) >= (isGkRp ? 42 : 41)) {
+        ocRetired.push(`${rp.name}(${rp.age}岁)`);
+        return false;
+      }
+      return true;
+    });
+    if (ocRetired.length) {
+      ocRetired.slice(0, 4).forEach((label) => {
+        oc.transferLog.unshift({ dir: 'out', tag: '挂靴退役', name: label.replace(/\(.+$/, ''), ovr: 0, otherClub: '退役名宿堂', fee: 0 });
+      });
+      if (oc.transferLog.length > 16) oc.transferLog = oc.transferLog.slice(0, 16);
+      if (oc.roster.length < 13) {
+        oc.roster.push(...generateOwnedClubLocalRoster(oc, 13 - oc.roster.length));
+      }
+    }
+  }
   return oc;
 }
 
@@ -10716,16 +10817,17 @@ export function finalizeSeason(state) {
       const playingHomeNow = isPlayingForOwnedClub(state, ownedClub);
       const homeSyncedNames = playingHomeNow ? syncOwnedHomeClubRoster(state, ownedClub) : new Set();
       if (playingHomeNow) syncOwnedHomeClubRecords(state, ownedClub);
-      // 私人俱乐部球员跨赛季成长/衰老（低买妖人 → 暴涨翻倍卖！）
+      // 私人俱乐部球员跨赛季成长/衰老与真实退役（低买妖人 → 暴涨翻倍卖；老将到龄挂靴！）
       let grownCount = 0;
-      ownedClub.roster.forEach((rp) => {
+      const ocRetiredNames = [];
+      ownedClub.roster = (ownedClub.roster || []).filter((rp) => {
         if (rp.isMe || rp.name === state.player.name) {
           rp.isMe = true;
           rp.age = (state.player.age || 22) + 1;
           rp.ovr = calcOvr(state.player);
-          return;
+          return true;
         }
-        if (homeSyncedNames.has(rp.name)) return;
+        if (homeSyncedNames.has(rp.name)) return true;
         rp.age = (rp.age || 22) + 1;
         const acadBonus = ownedClub.academyLv >= 6 ? 1 : 0;
         if (rp.age <= 22 && rp.ovr < (rp.pa || rp.ovr)) {
@@ -10736,9 +10838,26 @@ export function finalizeSeason(state) {
           rp.ovr += 1;
           grownCount += 1;
         } else if (rp.age >= 31 && Math.random() < 0.7) {
-          rp.ovr = Math.max(55, rp.ovr - (rp.age >= 34 ? 2 : 1));
+          rp.ovr = Math.max(52, rp.ovr - (rp.age >= 34 ? 2 : 1));
         }
+        const retireLimit = getWorldRetireAge({ name: rp.name, pos: rp.pos || rp.role, pa: rp.pa || rp.ovr, ovr: rp.ovr });
+        if (rp.age > retireLimit || (rp.age >= 35 && rp.ovr <= 57)) {
+          ocRetiredNames.push(`${rp.name}(${rp.age}岁)`);
+          return false;
+        }
+        return true;
       });
+      if (ocRetiredNames.length) {
+        if (!Array.isArray(ownedClub.transferLog)) ownedClub.transferLog = [];
+        ocRetiredNames.slice(0, 5).forEach((lbl) => {
+          ownedClub.transferLog.unshift({ dir: 'out', tag: '挂靴退役', name: lbl.replace(/\(.+$/, ''), ovr: 0, otherClub: '退役名宿堂', fee: 0 });
+        });
+        if (ownedClub.transferLog.length > 16) ownedClub.transferLog = ownedClub.transferLog.slice(0, 16);
+        if (ownedClub.roster.length < 13) {
+          ownedClub.roster.push(...generateOwnedClubLocalRoster(ownedClub, 13 - ownedClub.roster.length));
+        }
+        addLog(state, `👋 【${ownedClub.name}】球员挂靴退役：${ocRetiredNames.slice(0, 4).join('、')}，青训新星已自动补位！`);
+      }
       const teamOvr = calcOwnedClubTeamOvr(ownedClub);
       const ocMeta = LEAGUE_META_MAP[ownedClub.leaguePool];
       const ocLeagueLabel = getOwnedClubLeagueLabel(ownedClub);
