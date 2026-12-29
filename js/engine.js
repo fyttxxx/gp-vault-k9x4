@@ -3008,8 +3008,122 @@ function seedMidSeasonStandings(standings, roundsPlayed) {
   standings.sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
 }
 
+// 判定国内超级杯资格（西超杯/意超杯为四强制：联赛前2或杯赛决赛；社区盾/德超/法超/中超超级杯等为联赛冠军或国内杯赛冠军）
+function isDomesticSuperCupQualified(superCupName, prevQual, clubName) {
+  if (!prevQual || prevQual.clubName !== clubName) return false;
+  const isFinalFour = /西超杯|意超杯/.test(String(superCupName || ''));
+  if (isFinalFour) {
+    return Boolean(
+      prevQual.wonLeague
+      || (prevQual.leagueRank && prevQual.leagueRank <= 2)
+      || prevQual.wonDomesticCup
+      || prevQual.reachedDomCupFinal
+    );
+  }
+  return Boolean(prevQual.wonLeague || prevQual.wonDomesticCup);
+}
+
+// 读取某支球队上赛季的真实杯赛资格（严格绑定 clubName 与上季年份，绝不把老东家冠军带到新东家！）
+export function computeClubCupQualification(state, clubName, fallbackQual = null) {
+  if (!clubName) return null;
+  if (fallbackQual && fallbackQual.clubName === clubName) return fallbackQual;
+  const curY = state?.seasonYear || 2026;
+  const prevY = curY - 1;
+  const saved = state?.lastSeasonQual;
+  if (saved && saved.clubName === clubName && saved.seasonYear === prevY) {
+    return saved;
+  }
+  const honors = Array.isArray(state?.honors) ? state.honors : [];
+  const clubHonors = honors.filter((h) => {
+    if (!h || h.club !== clubName) return false;
+    if (h.seasonYear !== undefined) return h.seasonYear === prevY;
+    return h.year === prevY || h.year === curY;
+  });
+  if (!clubHonors.length) return null;
+  const wonLeague = clubHonors.some((h) => /(联赛|西甲|英超|意甲|德甲|法甲|中超|葡超|荷甲|俄超|土超|比甲|苏超|巴甲|阿甲|J联赛|K联赛).*冠军/.test(h.title || ''));
+  const wonDomesticCup = clubHonors.some((h) => /(国王杯|足总杯|意大利杯|德国杯|法国杯|足协杯|联赛杯|国内杯|葡萄牙杯|荷兰杯|天皇杯)/.test(h.title || '') && /冠军/.test(h.title || ''));
+  const wonUcl = clubHonors.some((h) => /欧冠.*冠军/.test(h.title || '') && !/青年欧冠/.test(h.title || ''));
+  const wonUel = clubHonors.some((h) => /欧联.*冠军/.test(h.title || ''));
+  const wonAcl = clubHonors.some((h) => /亚冠.*冠军/.test(h.title || ''));
+  const wonLib = clubHonors.some((h) => /解放者杯.*冠军/.test(h.title || ''));
+  return {
+    clubName,
+    seasonYear: prevY,
+    leagueRank: wonLeague ? 1 : null,
+    wonLeague,
+    wonDomesticCup,
+    reachedDomCupFinal: wonDomesticCup,
+    wonUcl,
+    wonUel,
+    wonAcl,
+    wonLib,
+    wonContinental: wonUcl || wonAcl || wonLib,
+  };
+}
+
+// 清洗老存档里不具备上季资格却被误排入赛程的未开赛杯赛（欧超杯 / 国内超级杯 / 社区盾 / 洲际杯）
+export function pruneUnqualifiedCupFixtures(state) {
+  if (!state?.club || !Array.isArray(state.fixtures) || !state.fixtures.length) return [];
+  const clubName = state.club.name;
+  const qual = computeClubCupQualification(state, clubName);
+  const cupNames = getCupPackNames(state.club, state.nat);
+  const removed = [];
+  state.fixtures = state.fixtures.filter((f) => {
+    if (!f || f.played) return true;
+    const tp = String(f.type || '');
+    const id = String(f.id || '');
+    if (id.endsWith('_uefa_sc') || tp === '欧超杯决赛') {
+      if (!(qual && (qual.wonUcl || qual.wonUel))) {
+        removed.push(tp || '欧超杯决赛');
+        return false;
+      }
+      return true;
+    }
+    if (id.endsWith('_supercup') || (/(西超杯|社区盾|意超杯|德超杯|法超杯|超级杯)决赛/.test(tp) && !tp.includes('欧超杯'))) {
+      if (!isDomesticSuperCupQualified(cupNames.superCup, qual, clubName)) {
+        removed.push(tp || `${cupNames.superCup}决赛`);
+        return false;
+      }
+      return true;
+    }
+    if (id.endsWith('_ic_semi') || tp === '世俱杯(洲际)半决赛') {
+      if (!(qual && qual.wonContinental)) {
+        removed.push(tp || '世俱杯(洲际)半决赛');
+        return false;
+      }
+      return true;
+    }
+    return true;
+  });
+  if (removed.length) {
+    addLog(state, `🧹 【赛程资格校准】已移除不符合【${clubName}】上季夺冠/排名资格的未开赛杯赛：${[...new Set(removed)].join('、')}。`);
+  }
+  return removed;
+}
+
+// 转会离队后清除所有非当前效力私人俱乐部阵容里的主角残留条目（彻底修复“已转会走仍显示我在巴萨”！）
+export function detachPlayerFromOtherOwnedClubs(state) {
+  if (!state?.player?.name) return 0;
+  const pName = state.player.name;
+  const seen = new Set();
+  const list = [...(state.empire?.ownedClubs || []), state.empire?.ownedClub].filter((oc) => {
+    if (!oc || seen.has(oc)) return false;
+    seen.add(oc);
+    return true;
+  });
+  let removed = 0;
+  list.forEach((oc) => {
+    if (!Array.isArray(oc.roster)) return;
+    if (isPlayingForOwnedClub(state, oc)) return;
+    const before = oc.roster.length;
+    oc.roster = oc.roster.filter((rp) => rp && !rp.isMe && rp.name !== pName);
+    removed += (before - oc.roster.length);
+  });
+  return removed;
+}
+
 // 生成 12/16/18/20 支联赛积分榜与完整赛季赛程（全部对手读取真实 FM 球队实力，按国家区分自然年/跨年赛历！）
-function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null, ownedClub = null) {
+function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null, ownedClub = null, prevQual = null) {
   const realInfo = getRealLeagueInfo(club, nat);
   club.league = realInfo.league;
   club.country = realInfo.country || inferClubCountry(club, nat);
@@ -3066,8 +3180,9 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
   const domesticFinalOpp = pick(domesticStrong.length ? domesticStrong : uniqueOpps) || uniqueOpps[0];
   const domCupOpp = pick(uniqueOpps.filter((o) => o.name !== domesticFinalOpp?.name)) || uniqueOpps[1] || domesticFinalOpp;
 
-  // 1) 超级杯揭幕战（自然年制如中超超级杯在 2 月底；跨年制西超杯在 1 月，其余在 8 月）
-  if (club.tier >= 3) {
+  // 1) 超级杯揭幕战（严格校验上季真实资格！西超杯/意超杯四强制，社区盾/德超/法超/中超超级杯须夺冠）
+  const qualNow = prevQual && prevQual.clubName === club.name ? prevQual : null;
+  if (club.tier >= 3 && isDomesticSuperCupQualified(cupNames.superCup, qualNow, club.name)) {
     fixtures.push({
       id: `fix_${year}_supercup`,
       round: 0,
@@ -3084,26 +3199,26 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
       skipped: false,
       result: null,
     });
-    // 欧超杯真实时间：8 月中旬（仅限欧洲顶级豪门！）
-    if (club.tier >= 4 && getClubRegionByCountry(club.country) === '欧洲') {
-      const ueOpp = pick(euroPool);
-      fixtures.push({
-        id: `fix_${year}_uefa_sc`,
-        round: 0,
-        date: `${year}-08-14`,
-        oppName: ueOpp.name,
-        oppShort: ueOpp.short,
-        oppStrength: getRealClubStrength(ueOpp.name, 81),
-        isHome: false,
-        type: '欧超杯决赛',
-        isKey: true,
-        isCupFinal: true,
-        trophyName: '🏆 欧洲超级杯(欧超杯)冠军',
-        played: false,
-        skipped: false,
-        result: null,
-      });
-    }
+  }
+  // 欧超杯真实规则：仅限上赛季欧冠冠军或欧联冠军（绝不再随便塞给未夺冠或刚转会的新俱乐部！）
+  if (club.tier >= 3 && getClubRegionByCountry(club.country) === '欧洲' && qualNow && (qualNow.wonUcl || qualNow.wonUel)) {
+    const ueOpp = pick(euroPool);
+    fixtures.push({
+      id: `fix_${year}_uefa_sc`,
+      round: 0,
+      date: `${year}-08-14`,
+      oppName: ueOpp.name,
+      oppShort: ueOpp.short,
+      oppStrength: getRealClubStrength(ueOpp.name, 81),
+      isHome: false,
+      type: '欧超杯决赛',
+      isKey: true,
+      isCupFinal: true,
+      trophyName: '🏆 欧洲超级杯(欧超杯)冠军',
+      played: false,
+      skipped: false,
+      result: null,
+    });
   }
 
   // 2) 真实联赛赛历（自然年制 3月1日—11月22日 / 跨年制 8月18日—次年5月19日），下半程严格主客反转！
@@ -3153,8 +3268,8 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     leagueDate = addDays(leagueDate, roundGap);
   });
 
-  // 3) 12 月中旬：年度版【洲际杯 / 世俱杯】（仅预排半决赛，决赛晋级后按各大洲唯一冠军规则动态生成！）
-  if (club.tier >= 4) {
+  // 3) 12 月中旬：年度版【洲际杯 / 老世俱杯】（严格限定上赛季大洲冠军：欧冠 / 亚冠 / 解放者杯！）
+  if (club.tier >= 4 && qualNow && qualNow.wonContinental) {
     const myRegion = getClubRegionByCountry(inferClubCountry(club, nat));
     const cwcOpps = [
       { name: '弗拉门戈', short: '弗拉门戈', region: '南美' },
@@ -3209,9 +3324,18 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     result: null,
   });
 
-  // 5) 欧冠 / 欧联（新赛制瑞士轮 8 场联赛阶段：按真实 4 档分池各抽 2 队！含冷门联赛黑马“菜鸡”队！）
-  if (club.tier >= 3 && club.squadLevel !== 'U19' && club.squadLevel !== 'U17' && club.squadLevel !== 'U15') {
-    const cName = cupNames.continental;
+  // 5) 欧冠 / 欧联（新赛制瑞士轮 8 场联赛阶段：若留队且有上季排名，严格按前4欧冠 / 5-6或杯赛欧联 / 7+无欧战！）
+  const isYouthNowFix = club.squadLevel === 'U19' || club.squadLevel === 'U17' || club.squadLevel === 'U15';
+  const hasPrevRank = Boolean(qualNow && qualNow.leagueRank);
+  const euroQualified = !hasPrevRank
+    || qualNow.wonUcl
+    || qualNow.wonUel
+    || qualNow.wonDomesticCup
+    || qualNow.leagueRank <= 6;
+  if (club.tier >= 3 && !isYouthNowFix && euroQualified) {
+    const cName = (hasPrevRank && getClubRegionByCountry(club.country) === '欧洲')
+      ? ((qualNow.leagueRank <= 4 || qualNow.wonUcl || qualNow.wonUel) ? '欧冠' : '欧联杯')
+      : cupNames.continental;
     const withStr = euroPool.map((o) => ({ ...o, _str: getRealClubStrength(o.name, 79) }));
     const pot1 = withStr.filter((o) => o._str >= 83).sort(() => Math.random() - 0.5);
     const pot2 = withStr.filter((o) => o._str >= 78 && o._str < 83).sort(() => Math.random() - 0.5);
@@ -5060,17 +5184,21 @@ export function refreshSquadRole(state) {
       }
     }
   });
-  // 旧存档兼容修复：按真实豪门标准上调偏低的旧违约金/买断费（若效力于自己控股的母队，保留免违约金特权！）
-  const playingOwnHome = Boolean(state.club?.isOwnedByMe || (state.empire?.ownedClubs || []).some((oc) => isPlayingForOwnedClub(state, oc)));
+  // 旧存档兼容修复：以 isPlayingForOwnedClub 为唯一真理源（绝不再被残留的 club.isOwnedByMe 误导为仍在巴萨！）
+  const allOwnedRefs = [...(state.empire?.ownedClubs || []), state.empire?.ownedClub].filter(Boolean);
+  const playingOwnHome = allOwnedRefs.some((oc) => isPlayingForOwnedClub(state, oc));
   if (playingOwnHome) {
     state.club.isOwnedByMe = true;
     state.club.releaseClause = 0;
   } else {
+    state.club.isOwnedByMe = false;
     const realisticFloor = calcRealisticReleaseClause(state);
     if (!state.club.releaseClause || state.club.releaseClause < realisticFloor * 0.65) {
       state.club.releaseClause = realisticFloor;
     }
   }
+  detachPlayerFromOtherOwnedClubs(state);
+  pruneUnqualifiedCupFixtures(state);
 
   // 旧存档兼容修复：若存在跳过预选赛和小组赛直接塞进来的「世界杯/欧洲杯/亚洲杯/美洲杯半决赛」，自动替换为真实 3 场小组赛！
   const legacyIntlIdx = (state.fixtures || []).findIndex((f) => !f.played && f.cupGroup === 'intl' && f.cupStage === 'semi' && !state.natCampaign);
@@ -7272,11 +7400,20 @@ function executeTransferNow(state, payload) {
     addLog(state, `🤝 【老友重逢】在【${payload.clubName}】遇到老熟人：${reunions.join('、')}，友情值完整保留！`);
   }
 
+  // 转会后同步刷新“是否效力自家控股俱乐部”标记并清理旧东家私人俱乐部阵容里的本人残留，同时清空上家夺冠资格！
+  const allOwnedAfter = [...(state.empire?.ownedClubs || []), state.empire?.ownedClub].filter(Boolean);
+  const stillPlayingOwn = allOwnedAfter.some((oc) => isPlayingForOwnedClub(state, oc));
+  state.club.isOwnedByMe = stillPlayingOwn;
+  if (stillPlayingOwn) state.club.releaseClause = 0;
+  detachPlayerFromOtherOwnedClubs(state);
+  state.lastSeasonQual = null;
+
   // 按新东家真实赛制（自然年 3-11月 / 跨年 8-5月）接入当前正在进行的赛季，支持半途转会！
   const destMeta = getLeagueScheduleMeta(state.club);
   const destCtx = getActiveSeasonContext(state.date, destMeta.isCalendarYear);
   state.seasonYear = destCtx.seasonYear;
-  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, destCtx.seasonYear, state.player.age, state.nat, state.empire?.ownedClub);
+  const newClubQual = computeClubCupQualification(state, state.club.name);
+  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, destCtx.seasonYear, state.player.age, state.nat, stillPlayingOwn ? allOwnedAfter.find((oc) => isPlayingForOwnedClub(state, oc)) : null, newClubQual);
   state.leagueTitleClinched = false;
   state.euroCampaign = null;
   state.selectedMonth = Number(String(state.date || '').split('-')[1]) || (destMeta.isCalendarYear ? 2 : 8);
@@ -8904,22 +9041,24 @@ function normalizeOwnedClub(state, oc, idx = 0) {
     oc.roster.push(...generateOwnedClubLocalRoster(oc, 13 - oc.roster.length));
     oc.localSeeded = true;
   }
-  // 修复旧存档/母队收购后本人与母队现役队友能力/年龄脱节的问题，始终与当前效力俱乐部同源！
+  // 修复旧存档/母队收购后本人与母队现役队友能力/年龄脱节；若已转会离开，则自动清除残留的本人记录！
   if (state?.player) {
-    const myOvr = calcOvr(state.player);
-    oc.roster.forEach((rp) => {
-      if (rp && (rp.isMe || rp.name === state.player.name)) {
-        rp.isMe = true;
-        rp.age = state.player.age;
-        rp.ovr = myOvr;
-        rp.pa = Math.max(rp.pa || myOvr, myOvr);
-        rp.pos = state.player.position;
-        rp.locked = true;
-      }
-    });
     if (isPlayingForOwnedClub(state, oc)) {
+      const myOvr = calcOvr(state.player);
+      oc.roster.forEach((rp) => {
+        if (rp && (rp.isMe || rp.name === state.player.name)) {
+          rp.isMe = true;
+          rp.age = state.player.age;
+          rp.ovr = myOvr;
+          rp.pa = Math.max(rp.pa || myOvr, myOvr);
+          rp.pos = state.player.position;
+          rp.locked = true;
+        }
+      });
       syncOwnedHomeClubRoster(state, oc);
       syncOwnedHomeClubRecords(state, oc);
+    } else if (Array.isArray(oc.roster)) {
+      oc.roster = oc.roster.filter((rp) => rp && !rp.isMe && rp.name !== state.player.name);
     }
   }
   return oc;
@@ -10480,6 +10619,31 @@ export function finalizeSeason(state) {
   }
   // 双骄时代同代宿敌跨季同步模拟（梅罗式追逐！）+ 动态仇敌降温出清
   advanceEraRivalSeason(state, record);
+  // 在翻篇前记录本季所效力俱乐部的真实排名与夺冠资格（用于下季欧超杯/西超杯/社区盾/洲际杯/欧战严格准入！）
+  const finPrevYear = state.seasonYear;
+  const finClubName = state.club.name;
+  const finHonors = (state.honors || []).filter((h) => h && h.club === finClubName && (h.seasonYear === finPrevYear || (h.seasonYear === undefined && (h.year === finPrevYear || h.year === finPrevYear + 1))));
+  const finWonLeague = myRank === 1 || finHonors.some((h) => /(联赛|西甲|英超|意甲|德甲|法甲|中超|葡超|荷甲).*冠军/.test(h.title || ''));
+  const finWonDomCup = finHonors.some((h) => /(国王杯|足总杯|意大利杯|德国杯|法国杯|足协杯|联赛杯|国内杯|葡萄牙杯|荷兰杯|天皇杯)/.test(h.title || '') && /冠军/.test(h.title || ''));
+  const finReachedDomCupFinal = finWonDomCup || (state.fixtures || []).some((f) => f && f.played && f.cupGroup === 'domestic' && f.isCupFinal);
+  const finWonUcl = finHonors.some((h) => /欧冠.*冠军/.test(h.title || '') && !/青年欧冠/.test(h.title || ''));
+  const finWonUel = finHonors.some((h) => /欧联.*冠军/.test(h.title || ''));
+  const finWonAcl = finHonors.some((h) => /亚冠.*冠军/.test(h.title || ''));
+  const finWonLib = finHonors.some((h) => /解放者杯.*冠军/.test(h.title || ''));
+  state.lastSeasonQual = {
+    clubName: finClubName,
+    seasonYear: finPrevYear,
+    leagueRank: myRank > 0 ? myRank : null,
+    wonLeague: finWonLeague,
+    wonDomesticCup: finWonDomCup,
+    reachedDomCupFinal: finReachedDomCupFinal,
+    wonUcl: finWonUcl,
+    wonUel: finWonUel,
+    wonAcl: finWonAcl,
+    wonLib: finWonLib,
+    wonContinental: finWonUcl || finWonAcl || finWonLib,
+  };
+
   decayRivalriesSeason(state);
   // 进入新赛季：年龄 +1、合同 -1、位置熟练度 +2、衰老曲线判定
   state.seasonYear += 1;
@@ -10720,8 +10884,9 @@ export function finalizeSeason(state) {
     }
   }
 
-  // 在晋升/离队/升降级完全确定后，生成与之 100% 匹配的联赛积分榜与新赛季赛程！
-  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, state.empire?.ownedClub);
+  // 在晋升/离队/升降级完全确定后，生成与之 100% 匹配的联赛积分榜与新赛季赛程（严格按该队上季真实资格排超级杯/欧超杯/洲际杯/欧战！）
+  const nextClubQual = executedTransfer ? null : computeClubCupQualification(state, state.club.name);
+  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, isPlayingOwnClub ? playingOwnClubObj : null, nextClubQual);
   state.standings = standings;
   state.fixtures = fixtures;
   maybeGenerateTransferOffers(state, true);
