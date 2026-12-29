@@ -10,7 +10,7 @@ import {
   APP_VERSION, CHANGELOG,
 } from './config.js';
 import {
-  calcOvr, calcOvrAtPosition, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, getStatUpgradeInfo,
+  calcOvr, calcOvrAtPosition, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, calcRealisticReleaseClause, getStatUpgradeInfo,
   getFixtureSuspendBucket, getSuspendBucketLabel, getSuspendMatchesLeft, getTotalSuspensions,
   formatMoney, formatXp, formatDate, getNextFixture,
   buildPlayerGoals, getPlayerGoldenBootRace,
@@ -1517,8 +1517,8 @@ export function renderClubTab(state) {
         <div class="kv-row"><span class="kv-label">剩余年限</span><span class="kv-val tabular">${club.contractYears} 年</span></div>
         <div class="kv-row"><span class="kv-label">队内身份</span><span class="kv-val">${club.isCaptain ? '队长 ©' : club.roleStatus === 'starter' ? '主力首发' : '年轻梯队'}</span></div>
         <div class="kv-row"><span class="kv-label">近期筹码（均分 / OVR门槛 / 热度）</span><span class="kv-val tabular">${avgForm} / ≥${Math.max(40, club.strength - 3)} / ${state.player.scoutHeat}</span></div>
-        <div class="kv-row"><span class="kv-label">市场身价</span><span class="kv-val gold tabular">${formatMoney(calcMarketValue(state))}</span></div>
-        <div class="kv-row"><span class="kv-label">违约金 / 买断费</span><span class="kv-val accent tabular">${formatMoney(club.releaseClause || Math.round(calcMarketValue(state) * 2.2))}</span></div>
+        <div class="kv-row"><span class="kv-label">市场身价 <span class="small muted">(随合同年限波动)</span></span><span class="kv-val gold tabular">${formatMoney(calcMarketValue(state))}</span></div>
+        <div class="kv-row"><span class="kv-label">违约金 / 买断费</span><span class="kv-val accent tabular">${club.isOwnedByMe ? '免违约金（自家俱乐部）' : formatMoney(club.releaseClause || calcRealisticReleaseClause(state))}</span></div>
         <div class="mt-10">
           <button class="btn-orange btn-full" data-action="renew-contract" type="button" ${ren.canNegotiate ? '' : 'disabled'}>
             ${ren.canNegotiate ? '✍️ 谈判续约并申请加薪' : `⏳ 谈判冷却中（还剩 ${ren.daysLeft} 天）`}
@@ -2603,7 +2603,7 @@ export function renderMyClubTab(state) {
             `;
           }
           return `
-            <div class="kv-row"><span class="kv-label" style="white-space:nowrap">俱乐部 / 国家</span><span class="kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">${isPlayingForOwnedClub(state, oc) ? `<span class="pill pill-diamond" style="font-size:10px">👑 球员兼老板</span>` : ''}${renderClubCrestSvg(oc.name, 26)} ${esc(oc.name)} ${oc.originClubName && oc.originClubName !== oc.name ? `<span class="small muted">(原${esc(oc.originClubName)})</span>` : ''} · ${renderFlagSvg(ocCp.flag, 18)} <strong class="gold">OVR ${teamOvr}</strong>（${(oc.roster || []).length}/25人）</span></div>
+            <div class="kv-row"><span class="kv-label" style="white-space:nowrap">俱乐部 / 国家</span><span class="kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">${isPlayingForOwnedClub(state, oc) ? `<span class="pill pill-diamond" style="font-size:10px">👑 球员兼老板</span>` : `<span class="pill pill-soft" style="font-size:10px">🏢 仅控股（现效力：${esc(state.club.shortName || state.club.name)}）</span>`}${renderClubCrestSvg(oc.name, 26)} ${esc(oc.name)} ${oc.originClubName && oc.originClubName !== oc.name ? `<span class="small muted">(原${esc(oc.originClubName)})</span>` : ''} · ${renderFlagSvg(ocCp.flag, 18)} <strong class="gold">OVR ${teamOvr}</strong>（${(oc.roster || []).length}/25人）</span></div>
             <details class="mt-6 mb-6">
               <summary class="small" style="cursor:pointer;font-weight:800;color:var(--navy)">🎨 自定义队徽颜色 / 纹样 / 更名</summary>
               <div class="crest-picker-grid mt-6">

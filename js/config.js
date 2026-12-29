@@ -1891,10 +1891,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.5.2';
+export const APP_VERSION = 'v1.5.3';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.5.3',
+    tag: '修复',
+    title: '修复违约金随合同年限递减显示 bug 与私队控股身份提示',
+    items: [
+      '修复自家俱乐部（releaseClause=0）或缺失违约金时，界面回退成 2.2× 市场身价导致违约金随剩余合同年限逐年缩水的问题；现在自家俱乐部明确显示「免违约金（自家俱乐部）」，违约金基数亦不受剩余合同年限影响。',
+      '私队界面新增「🏢 仅控股（现效力：XX）」标签，清晰区分“仍持有该俱乐部股权”与“当前正在为哪支球队效力”。',
+    ],
+  },
   {
     ver: 'v1.5.2',
     tag: '修复',

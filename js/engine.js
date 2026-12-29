@@ -486,11 +486,14 @@ export function getStatUpgradeInfo(player, statKey) {
 }
 
 // 估算当前球员身价（写实转会市场标尺：60≈200万 / 70≈1200万 / 80≈5500万 / 85≈1亿 / 90≈1.7亿 / 94≈2.4亿！）
-export function calcMarketValue(state) {
+export function calcMarketValue(state, opts = {}) {
   const { player, club } = state;
   const ovr = calcOvr(player);
   const ageFactor = player.age <= 20 ? 1.38 : player.age <= 24 ? 1.48 : player.age <= 28 ? 1.25 : player.age <= 31 ? 0.85 : player.age <= 34 ? 0.5 : 0.28;
-  const contractFactor = 0.72 + Math.min(4, club.contractYears || 1) * 0.14;
+  // 市场身价会随剩余合同年限自然波动；而计算违约金基数时传 ignoreContractYears 避免合同期违约金逐年缩水！
+  const contractFactor = opts.ignoreContractYears
+    ? 1.14
+    : (0.72 + Math.min(4, club.contractYears || 1) * 0.14);
   const formVal = state.recentRatings.length
     ? state.recentRatings.reduce((a, b) => a + b, 0) / state.recentRatings.length
     : 6.5;
@@ -506,7 +509,7 @@ export function calcMarketValue(state) {
 export function calcRealisticReleaseClause(state, opts = {}) {
   const ovr = opts.ovr ?? calcOvr(state.player);
   const age = opts.age ?? state.player.age;
-  const mv = opts.mv ?? calcMarketValue(state);
+  const mv = opts.mv ?? calcMarketValue(state, { ignoreContractYears: true });
   const tier = opts.tier ?? state.club.tier ?? 1;
   const league = opts.league ?? state.club.league ?? '';
   const clubName = opts.clubName ?? state.club.name ?? '';
