@@ -1112,7 +1112,116 @@ function getRealDerbyLabel(clubName, oppName, squadLevel = '一线队') {
 }
 
 // 根据俱乐部所在国家与梯队解析真实联赛名称与对应级别对手池
-function getRealLeagueInfo(club, nat = null) {
+// 获取实时生效的联赛球队池（优先读取已发生过真实升降级的存档动态池 state.worldLeaguePools）
+function getEffectiveLeaguePool(poolKey, worldLeaguePools = null) {
+  if (!poolKey) return null;
+  const live = worldLeaguePools?.[poolKey];
+  if (Array.isArray(live) && live.length >= 6) return live;
+  return REAL_LEAGUE_POOLS[poolKey] || null;
+}
+
+// 赛季末真实持久化 AI 升降级（彻底修复「热刺倒数第一却下赛季原地复活回英超」的假升降级 bug！）
+function applyAiLeaguePromoRelegation(state, curPool, sortedStandings, pyr) {
+  if (!state || !curPool || !pyr || !Array.isArray(sortedStandings) || sortedStandings.length < 8) {
+    return { promotedTeams: [], relegatedTeams: [], upFromDown: [], downFromUp: [] };
+  }
+  const baseCur = getEffectiveLeaguePool(curPool, state.worldLeaguePools);
+  if (!baseCur) {
+    const promotedTeams = pyr.up ? sortedStandings.slice(0, 3).map((x) => x.name) : [];
+    const relegatedTeams = pyr.down ? sortedStandings.slice(-3).map((x) => x.name) : [];
+    return { promotedTeams, relegatedTeams, upFromDown: [], downFromUp: [] };
+  }
+  if (!state.worldLeaguePools) state.worldLeaguePools = {};
+  const clonePool = (k) => {
+    if (!k) return null;
+    if (!Array.isArray(state.worldLeaguePools[k])) {
+      const src = REAL_LEAGUE_POOLS[k];
+      if (!Array.isArray(src)) return null;
+      state.worldLeaguePools[k] = src.map((x) => ({ name: x.name, short: x.short }));
+    }
+    return state.worldLeaguePools[k];
+  };
+  const makeEntry = (row) => ({ name: row.name, short: row.short || String(row.name || '').slice(0, 2) });
+  const dedupePush = (arr, item) => {
+    if (!item?.name || arr.some((x) => x.name === item.name)) return;
+    arr.push(item);
+  };
+
+  const curArr = clonePool(curPool);
+  const myClubName = state.club?.name || '';
+  const swapCount = Math.min(3, Math.floor(sortedStandings.length / 4));
+  let promotedTeams = [];
+  let relegatedTeams = [];
+  let upFromDown = [];
+  let downFromUp = [];
+
+  // 1) 降级换血：本联赛后 3 名真正跌入次级联赛（pyr.down），次级联赛前 3 名实力较强的 AI 球队真正升入本联赛！
+  if (pyr.down && REAL_LEAGUE_POOLS[pyr.down]) {
+    const downArr = clonePool(pyr.down);
+    const downRows = sortedStandings.slice(-swapCount);
+    const nDown = downArr ? Math.min(downRows.length, downArr.length) : downRows.length;
+    const realDown = downRows.slice(0, nDown);
+    relegatedTeams = realDown.map((x) => x.name);
+    if (downArr && curArr) {
+      const downSet = new Set(relegatedTeams);
+      const curRemainingNames = new Set(curArr.filter((x) => !downSet.has(x.name)).map((x) => x.name));
+      const promoteCands = downArr
+        .filter((x) => x.name && x.name !== myClubName && !curRemainingNames.has(x.name) && !downSet.has(x.name))
+        .map((x) => ({ x, score: getRealClubStrength(x.name, 65) + Math.random() * 14 }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, nDown)
+        .map((c) => c.x);
+      const upSet = new Set(promoteCands.map((x) => x.name));
+      upFromDown = promoteCands.map((x) => x.name);
+      state.worldLeaguePools[curPool] = curArr.filter((x) => !downSet.has(x.name) && !upSet.has(x.name));
+      promoteCands.forEach((it) => dedupePush(state.worldLeaguePools[curPool], { name: it.name, short: it.short }));
+      state.worldLeaguePools[pyr.down] = downArr.filter((x) => !upSet.has(x.name) && !downSet.has(x.name));
+      realDown.forEach((r) => dedupePush(state.worldLeaguePools[pyr.down], makeEntry(r)));
+    }
+  }
+
+  // 2) 升级换血（玩家处于次级联赛如英冠/西乙时）：本联赛前 3 名真正升入上级联赛（pyr.up），上级联赛末 3 名 AI 球队真正降下来！
+  if (pyr.up && REAL_LEAGUE_POOLS[pyr.up]) {
+    const upArr = clonePool(pyr.up);
+    const curArrNow = clonePool(curPool);
+    const upRows = sortedStandings.slice(0, swapCount);
+    const nUp = upArr ? Math.min(upRows.length, upArr.length) : upRows.length;
+    const realUp = upRows.slice(0, nUp);
+    promotedTeams = realUp.map((x) => x.name);
+    if (upArr && curArrNow) {
+      const upSet = new Set(promotedTeams);
+      const curRemainingNames = new Set(curArrNow.filter((x) => !upSet.has(x.name)).map((x) => x.name));
+      const relCands = upArr
+        .filter((x) => x.name && x.name !== myClubName && !curRemainingNames.has(x.name) && !upSet.has(x.name))
+        .map((x) => ({ x, score: getRealClubStrength(x.name, 75) - Math.random() * 14 }))
+        .sort((a, b) => a.score - b.score)
+        .slice(0, nUp)
+        .map((c) => c.x);
+      const relSet = new Set(relCands.map((x) => x.name));
+      downFromUp = relCands.map((x) => x.name);
+      state.worldLeaguePools[curPool] = curArrNow.filter((x) => !upSet.has(x.name) && !relSet.has(x.name));
+      relCands.forEach((it) => dedupePush(state.worldLeaguePools[curPool], { name: it.name, short: it.short }));
+      state.worldLeaguePools[pyr.up] = upArr.filter((x) => !relSet.has(x.name) && !upSet.has(x.name));
+      realUp.forEach((r) => dedupePush(state.worldLeaguePools[pyr.up], makeEntry(r)));
+    }
+  }
+
+  if (!Array.isArray(state.lastRelegationHistory)) state.lastRelegationHistory = [];
+  if (promotedTeams.length || relegatedTeams.length) {
+    state.lastRelegationHistory.unshift({
+      season: Number(state.seasonYear) - 1,
+      league: pyr.name || curPool,
+      promoted: promotedTeams,
+      relegated: relegatedTeams,
+      upFromDown,
+      downFromUp,
+    });
+    if (state.lastRelegationHistory.length > 20) state.lastRelegationHistory.length = 20;
+  }
+  return { promotedTeams, relegatedTeams, upFromDown, downFromUp };
+}
+
+function getRealLeagueInfo(club, nat = null, worldLeaguePools = null) {
   const lv = club.squadLevel || '一线队';
   const isYouth = lv === 'U15' || lv === 'U17' || lv === 'U19';
   const isB = lv === '二队/B队';
@@ -1166,8 +1275,22 @@ function getRealLeagueInfo(club, nat = null) {
       tier: pm.tierRank === 1 ? Math.max(club.tier || pm.tier, pm.tier === 4 ? 3 : 2) : pm.tier,
     };
   }
-  // 匹配俱乐部当前真实所属联赛池（支持多级联赛）
+  // 匹配俱乐部当前真实所属联赛池（优先读持久化升降级后的 worldLeaguePools，确保降级后的热刺真的在英冠！）
   const cleanName = String(club.baseName || club.name || '').replace(/(U15|U17|U19|二队|B队)$/g, '').trim();
+  if (worldLeaguePools && typeof worldLeaguePools === 'object') {
+    for (const [poolKey, list] of Object.entries(worldLeaguePools)) {
+      const pm = LEAGUE_META_MAP[poolKey];
+      if (!pm || !Array.isArray(list)) continue;
+      if (list.some((o) => o && cleanName === o.name)) {
+        return {
+          league: pm.name,
+          pool: poolKey,
+          country: pm.country,
+          tier: pm.tierRank === 1 ? Math.max(club.tier || pm.tier, pm.tier === 4 ? 3 : 2) : pm.tier,
+        };
+      }
+    }
+  }
   for (const [poolKey, list] of Object.entries(REAL_LEAGUE_POOLS)) {
     const pm = LEAGUE_META_MAP[poolKey];
     if (!pm || !Array.isArray(list)) continue;
@@ -3392,8 +3515,8 @@ export function detachPlayerFromOtherOwnedClubs(state) {
 }
 
 // 生成 12/16/18/20 支联赛积分榜与完整赛季赛程（全部对手读取真实 FM 球队实力，按国家区分自然年/跨年赛历！）
-function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null, ownedClub = null, prevQual = null) {
-  const realInfo = getRealLeagueInfo(club, nat);
+function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null, ownedClub = null, prevQual = null, worldLeaguePools = null) {
+  const realInfo = getRealLeagueInfo(club, nat, worldLeaguePools);
   club.league = realInfo.league;
   club.country = realInfo.country || inferClubCountry(club, nat);
   const schedMeta = getLeagueScheduleMeta(club);
@@ -3401,10 +3524,11 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
   const youthList = realInfo.isYouthPool
     ? getYouthPoolForLevel(realInfo.youthCountry, realInfo.youthLevel || club.squadLevel)
     : null;
+  const liveLeagueArr = !youthList ? getEffectiveLeaguePool(realInfo.pool, worldLeaguePools) : null;
   const oppSource = youthList
     ? youthList
-    : REAL_LEAGUE_POOLS[realInfo.pool]
-      ? REAL_LEAGUE_POOLS[realInfo.pool]
+    : liveLeagueArr
+      ? liveLeagueArr
       : realInfo.pool === 'pro'
         ? OPPONENT_POOLS.pro
         : BTEAM_OPPONENTS;
@@ -3413,7 +3537,7 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
   // 按真实所在大洲生成洲际杯对手池（中国/日本/沙特→亚冠精英，巴西/阿根廷→南美解放者杯，欧洲→欧冠/欧联！）
   const euroPool = getContinentalPoolForClub(club, nat, domesticSet, ownedClub);
 
-  const maxOpps = youthList ? Math.min(13, youthList.length - 1) : REAL_LEAGUE_POOLS[realInfo.pool] ? REAL_LEAGUE_POOLS[realInfo.pool].length - 1 : 11;
+  const maxOpps = youthList ? Math.min(13, youthList.length - 1) : liveLeagueArr ? liveLeagueArr.length - 1 : 11;
   // 每赛季洗牌打乱对手顺序，避免年年赛程雷同（过滤自身与母队同名防止B队打自家一队）！
   const parentBase = String(club.baseName || club.name || '').replace(/(U15|U17|U19|U21|U23|二队|B队|B|青年队)$/g, '').trim();
   const uniqueOpps = shuffleArr(oppSource.filter((o) => o.name !== club.name && (!realInfo.isReserveLeague || o.name !== parentBase)).slice(0, maxOpps));
@@ -6616,7 +6740,7 @@ function promotePlayerToSquadTier(state, targetLevel, triggerText) {
   state.club.roleStatus = rebuilt.roleStatus;
 
   // 立即刷新联赛积分榜与新梯队/一线队对手赛程，杜绝一线队踢青年队
-  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, state.empire?.ownedClub);
+  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, state.empire?.ownedClub, null, state.worldLeaguePools);
   state.standings = standings;
   const startFrom = addDays(state.date, 3);
   const upcoming = fixtures.filter((f) => f.date >= startFrom);
@@ -7834,7 +7958,7 @@ function executeTransferNow(state, payload) {
   const destCtx = getActiveSeasonContext(state.date, destMeta.isCalendarYear);
   state.seasonYear = destCtx.seasonYear;
   const newClubQual = computeClubCupQualification(state, state.club.name);
-  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, destCtx.seasonYear, state.player.age, state.nat, stillPlayingOwn ? allOwnedAfter.find((oc) => isPlayingForOwnedClub(state, oc)) : null, newClubQual);
+  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, destCtx.seasonYear, state.player.age, state.nat, stillPlayingOwn ? allOwnedAfter.find((oc) => isPlayingForOwnedClub(state, oc)) : null, newClubQual, state.worldLeaguePools);
   state.leagueTitleClinched = false;
   state.euroCampaign = null;
   state.selectedMonth = Number(String(state.date || '').split('-')[1]) || (destMeta.isCalendarYear ? 2 : 8);
@@ -8447,13 +8571,15 @@ export function renameOwnedClub(state, newName) {
   return { ok: true, oldName, newName: clean };
 }
 
-function getOwnedClubDomesticPool(oc) {
-  if (oc?.leaguePool && REAL_LEAGUE_POOLS[oc.leaguePool]) {
-    return REAL_LEAGUE_POOLS[oc.leaguePool];
+function getOwnedClubDomesticPool(oc, state = null) {
+  const wlp = state?.worldLeaguePools || null;
+  if (oc?.leaguePool) {
+    const eff = getEffectiveLeaguePool(oc.leaguePool, wlp);
+    if (eff) return eff;
   }
   const cp = getCountryPyramid(oc?.country || '西班牙');
   const idx = clamp(oc?.leagueIdx || 0, 0, cp.chain.length - 1);
-  return REAL_LEAGUE_POOLS[cp.chain[idx]] || BTEAM_OPPONENTS;
+  return getEffectiveLeaguePool(cp.chain[idx], wlp) || BTEAM_OPPONENTS;
 }
 
 export function getOwnedClubRoundsCount(oc) {
@@ -8503,7 +8629,7 @@ export function buildOwnedClubLeagueTable(oc, state = null) {
       isMe: Boolean(r.isMe),
     }));
   }
-  const pool = getOwnedClubDomesticPool(oc);
+  const pool = getOwnedClubDomesticPool(oc, state);
   const exclude = new Set([oc.name, oc.originClubName].filter(Boolean));
   const peers = pool.filter((o) => !exclude.has(o.name)).slice(0, 19);
   const totalTeams = peers.length + 1;
@@ -10826,6 +10952,9 @@ export function actOwnedClub(state, kind, opts = {}) {
 export function finalizeSeason(state) {
   const ss = state.seasonStats;
   const avgRating = ss.apps > 0 ? Number((ss.ratingSum / ss.apps).toFixed(2)) : 6.0;
+  if (Array.isArray(state.standings) && state.standings.length > 1) {
+    state.standings.sort((a, b) => (b.pts || 0) - (a.pts || 0) || ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) || (b.gf || 0) - (a.gf || 0));
+  }
   const myRank = state.standings.findIndex((r) => r.isMe) + 1;
   const awards = [];
 
@@ -11349,7 +11478,7 @@ export function finalizeSeason(state) {
   // 真实多级联赛升降级判定（支持 2/3/4/5/6 级连续升降；B队/预备队受真实足坛铁律限制不可升入母队顶级联赛！）
   // 若主角已回归自家私人俱乐部踢球，则以实际比赛排名统一同步 state.club 与 state.empire.ownedClub，绝不再分叉！
   let promoRelMsg = '';
-  const curLeagueInfo = getRealLeagueInfo(state.club, state.nat);
+  const curLeagueInfo = getRealLeagueInfo(state.club, state.nat, state.worldLeaguePools);
   const pyr = LEAGUE_PYRAMID[curLeagueInfo.pool];
   const playingOwnClubObj = (state.empire?.ownedClubs || (state.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean).find((oc) => isPlayingForOwnedClub(state, oc)) || null;
   const isPlayingOwnClub = Boolean(playingOwnClubObj);
@@ -11357,9 +11486,9 @@ export function finalizeSeason(state) {
     promoRelMsg = `🏅 本季随【${state.club.name}】夺得【${curLeagueInfo.league}】第 ${myRank} 名（按真实足坛规则，预备队/B队不可升入母队所在顶级联赛，争取个人升入一线队！）`;
     addLog(state, promoRelMsg);
   } else if (pyr && state.club.squadLevel === '一线队' && !executedTransfer && state.standings?.length >= 8) {
-    const totalTeams = state.standings.length;
-    const promotedTeams = pyr.up ? state.standings.slice(0, 3).map((x) => x.name) : [];
-    const relegatedTeams = pyr.down ? state.standings.slice(-3).map((x) => x.name) : [];
+    const sortedStandings = [...state.standings].sort((a, b) => (b.pts || 0) - (a.pts || 0) || ((b.gf || 0) - (b.ga || 0)) - ((a.gf || 0) - (a.ga || 0)) || (b.gf || 0) - (a.gf || 0));
+    const totalTeams = sortedStandings.length;
+    const { promotedTeams, relegatedTeams, upFromDown, downFromUp } = applyAiLeaguePromoRelegation(state, curLeagueInfo.pool, sortedStandings, pyr);
     if (pyr.down && myRank >= totalTeams - 2) {
       const downMeta = LEAGUE_PYRAMID[pyr.down];
       state.club.leaguePoolOverride = pyr.down;
@@ -11394,15 +11523,18 @@ export function finalizeSeason(state) {
         state.club.leaguePoolOverride = curLeagueInfo.pool;
       }
       const notes = [];
-      if (pyr.up) notes.push(`📈 升级球队：${promotedTeams.join('、')} → 【${pyr.upName}】`);
-      if (pyr.down) notes.push(`📉 降级球队：${relegatedTeams.join('、')} → 【${pyr.downName}】`);
+      if (pyr.up && promotedTeams.length) notes.push(`📈 升级球队：${promotedTeams.join('、')} → 【${pyr.upName}】`);
+      if (pyr.down && relegatedTeams.length) notes.push(`📉 降级球队：${relegatedTeams.join('、')} → 【${pyr.downName}】`);
+      if (pyr.down && upFromDown.length) notes.push(`🆕 升入本联赛：${upFromDown.join('、')}`);
+      if (pyr.up && downFromUp.length) notes.push(`⬇️ 降入本联赛：${downFromUp.join('、')}`);
       promoRelMsg = notes.join(' ｜ ');
+      if (promoRelMsg) addLog(state, promoRelMsg);
     }
   }
 
   // 在晋升/离队/升降级完全确定后，生成与之 100% 匹配的联赛积分榜与新赛季赛程（严格按该队上季真实资格排超级杯/欧超杯/洲际杯/欧战！）
   const nextClubQual = executedTransfer ? null : computeClubCupQualification(state, state.club.name);
-  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, isPlayingOwnClub ? playingOwnClubObj : null, nextClubQual);
+  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, isPlayingOwnClub ? playingOwnClubObj : null, nextClubQual, state.worldLeaguePools);
   state.standings = standings;
   state.fixtures = fixtures;
   maybeGenerateTransferOffers(state, true);
@@ -12671,7 +12803,7 @@ export function createLegacyHeirCareer(parentState, childId) {
   next.club.squadLevel = 'U17';
   next.club.name = `${next.club.baseName}U17`;
   next.club.shortName = `${next.club.baseName.slice(0, 2)}U17`;
-  const heirSeason = generateSeasonLeagueAndFixtures(next.club, next.seasonYear, next.player.age, next.nat, next.empire?.ownedClub);
+  const heirSeason = generateSeasonLeagueAndFixtures(next.club, next.seasonYear, next.player.age, next.nat, next.empire?.ownedClub, null, next.worldLeaguePools);
   next.standings = heirSeason.standings;
   next.fixtures = heirSeason.fixtures;
   next.player.statCaps = Object.fromEntries(ALL_STAT_KEYS.map((k) => [k, Math.min(99, heirPot + randInt(-2, 3))]));

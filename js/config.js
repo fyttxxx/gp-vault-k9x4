@@ -1897,10 +1897,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.7.2';
+export const APP_VERSION = 'v1.7.3';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.7.3',
+    tag: '修复',
+    title: '彻底修复 AI 球队（如热刺倒数第一）降级后下赛季不降级的假升降级 bug',
+    items: [
+      '以前赛季结算只打印了「降级球队：XX → 【英冠】」，却从未持久化修改联赛球队池，导致下赛季生成赛程仍读静态原始表（热刺原地复活回英超）。',
+      '新增持久化动态联赛池 state.worldLeaguePools：每季末严格按积分/净胜球/进球排序，将真实降级队（含热刺等）移入次级联赛（如英冠），并从次级联赛提拔升级队补位；升级/转会/私人俱乐部积分榜全部读取动态池并记录历年升降级账本。',
+    ],
+  },
   {
     ver: 'v1.7.2',
     tag: '修复',
