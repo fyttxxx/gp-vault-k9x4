@@ -196,7 +196,9 @@ export function searchWorldPlayers({ query = '', pos = '', filter = 'top' } = {}
     if (filter === 'real' && !p.real) continue;
     if (filter === 'wonderkid' && (p.age > 20 || p.ovr < 68)) continue;
     if (pos && p.pos !== pos) continue;
-    if (q && !p.name.toLowerCase().includes(q) && !p.club.toLowerCase().includes(q) && !p.nat.toLowerCase().includes(q)) continue;
+    const isCr7Q = /阿伟罗|cr7|ronaldo|克里斯蒂亚诺|总裁/.test(q);
+    const isMessiQ = /messi|梅老板|里奥|球王/.test(q);
+    if (q && !p.name.toLowerCase().includes(q) && !p.club.toLowerCase().includes(q) && !p.nat.toLowerCase().includes(q) && !(isCr7Q && p.name === 'C罗') && !(isMessiQ && p.name === '梅西')) continue;
     results.push(p);
     if (results.length >= limit) break;
   }

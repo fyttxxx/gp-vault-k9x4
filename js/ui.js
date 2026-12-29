@@ -2070,6 +2070,7 @@ export function renderNationalTab(state) {
           <span class="badge-navy">${renderFlagSvg(n.name, 18)} ${esc(n.name)} · 23人国家队大名单</span>
           <span class="pill pill-gold tabular">综合强度 ${sq.derivedStrength}</span>
         </div>
+        ${sq.players.some((tm) => tm.name === '梅西' || tm.name === 'C罗') ? `<div class="goal-banner mb-6" style="background:linear-gradient(90deg,#92400e,#d97706);font-size:12px">👑 传奇偶像在阵！你正与【${sq.players.filter((tm) => tm.name === '梅西' || tm.name === 'C罗').map((tm) => tm.name === 'C罗' ? 'C罗（阿伟罗）' : tm.name).join('、')}】同披国家队战袍并肩作战，可直接结交互动刷满默契！</div>` : ''}
         <div class="small muted mb-6">实力与本名单实时同源（<strong>综合强度 = 主力11人×65% + 23人厚度×35%</strong>）${sq.investBonus > 0 ? ` · 青训/荣誉已为全队提升 <strong>+${sq.investBonus}</strong>` : ''}。可直接结交真实国脚为好友，或喝咖啡/送礼提升默契！</div>
         <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center">
           <div style="padding:6px 4px;border-radius:7px;background:var(--bg-soft);border:1.5px solid rgba(23,26,28,.12)">
@@ -2103,8 +2104,9 @@ export function renderNationalTab(state) {
                 <div class="flex-between" style="padding:7px 8px;border:1.5px solid ${tm.isMe ? 'var(--navy)' : 'rgba(23,26,28,.12)'};border-radius:8px;background:${tm.isMe ? '#fff8e1' : 'var(--bg-soft)'};gap:6px;flex-wrap:wrap">
                   <div style="font-size:12px;min-width:0;flex:1 1 160px">
                     <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
-                      <strong>${esc(tm.name)}</strong>
+                      <strong>${esc(tm.name)}${tm.name === 'C罗' ? '<span class="small muted">（阿伟罗）</span>' : ''}</strong>
                       <span class="pill ${tm.isMe ? 'pill-gold' : 'pill-soft'} tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}${tm.boost > 0 ? `(+${tm.boost})` : ''}</span>
+                      ${tm.name === '梅西' || tm.name === 'C罗' ? '<span class="pill pill-gold" style="font-size:10px">👑 传奇偶像</span>' : ''}
                       ${tm.isMe ? '<span class="pill pill-gold" style="font-size:10px">★ 我</span>' : ''}
                       ${tm.isClubMate ? '<span class="pill pill-diamond" style="font-size:10px">🔗 俱乐部队友</span>' : tm.isOwnedClubMate ? '<span class="pill pill-gold" style="font-size:10px">🏢 旗下球员</span>' : ''}
                       ${tm.isFriend ? `<span class="pill ${tm.affinity >= 75 ? 'pill-green' : 'pill-gold'} tabular" style="font-size:10px">🤝 ${tm.affinity}</span>` : ''}
@@ -4105,7 +4107,7 @@ export function renderNatSquadPreviewModal(state, natCode) {
               <div class="stat-list">
                 ${list.map((tm) => `
                   <div class="flex-between" style="padding:5px 7px;border-radius:6px;background:var(--bg-soft);font-size:12px">
-                    <span><strong>${esc(tm.name)}</strong> <span class="pill pill-soft tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}</span> ${tm.real ? '<span class="pill pill-soft" style="font-size:9.5px">真实</span>' : tm.isRegen ? '<span class="pill pill-green" style="font-size:9.5px">新生代</span>' : ''}</span>
+                    <span><strong>${esc(tm.name)}${tm.name === 'C罗' ? '（阿伟罗）' : ''}</strong> <span class="pill pill-soft tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}</span> ${tm.name === '梅西' || tm.name === 'C罗' ? '<span class="pill pill-gold" style="font-size:9.5px">👑 传奇偶像</span>' : ''} ${tm.real ? '<span class="pill pill-soft" style="font-size:9.5px">真实</span>' : tm.isRegen ? '<span class="pill pill-green" style="font-size:9.5px">新生代</span>' : ''}</span>
                     <span class="small muted">${tm.age}岁 · ${esc(tm.club)}</span>
                   </div>
                 `).join('')}

@@ -1628,8 +1628,8 @@ function getWorldRetireAge(wp = {}) {
   // 真实足坛常青树专属退役年龄（避免开局就把梅西 39、C罗 41、三浦知良等误判已退役）
   if (/三浦知良|Miura/i.test(nm)) return 58;
   if (/布冯|Buffon/i.test(nm)) return 44;
-  if (/阿伟罗|C罗|克里斯蒂亚诺|Cristiano/i.test(nm)) return 41 + (h % 2); // 41~42 岁
-  if (/梅西|梅老板|Messi/i.test(nm)) return 39 + (h % 2); // 39~40 岁
+  if (/阿伟罗|C罗|克里斯蒂亚诺|Cristiano/i.test(nm)) return 43; // 43 岁挂靴（2026-2028 三季可并肩作战）
+  if (/梅西|梅老板|Messi/i.test(nm)) return 42; // 42 岁挂靴（2026-2029 四季可与偶像并肩作战）
   if (/莫德里奇|Modric/i.test(nm)) return 40 + (h % 2); // 40~41 岁
   if (/莱万|Lewandowski|蒂亚戈·席尔瓦|拉莫斯|佩佩|哲科|苏亚雷斯/i.test(nm)) return 39 + (h % 2);
   const isGk = String(wp.pos || wp.role || '').toUpperCase() === 'GK';
@@ -1907,10 +1907,14 @@ export function searchLiveMarketPlayers(state, { query = '', pos = '', filter = 
 
   if (pos) pool = pool.filter((p) => p.pos === pos);
   if (q) {
+    const isCr7Q = /阿伟罗|cr7|ronaldo|克里斯蒂亚诺|总裁/.test(q);
+    const isMessiQ = /messi|梅老板|里奥|球王/.test(q);
     pool = pool.filter((p) =>
       String(p.name || '').toLowerCase().includes(q)
       || String(p.club || '').toLowerCase().includes(q)
       || String(p.nat || '').toLowerCase().includes(q)
+      || (isCr7Q && p.name === 'C罗')
+      || (isMessiQ && p.name === '梅西')
     );
   } else if (excludeNames && excludeNames.size > 0) {
     pool = pool.filter((p) => !excludeNames.has(p.name));
@@ -10386,10 +10390,13 @@ export function buyOwnedClubPlayer(state, playerName) {
   const oc = emp.ownedClub;
   if (!oc) return { ok: false, reason: '请先收购私人足球俱乐部' };
   if (oc.roster.length >= 25) return { ok: false, reason: '俱乐部一线队已满 25 人，请先出售部分球员' };
-  if (oc.roster.some((r) => r.name === playerName)) return { ok: false, reason: `【${playerName}】已在你的俱乐部阵中` };
-  const rawStatic = getWorldPlayerDb().find((x) => x.name === playerName);
+  const resolvedName = /^(阿伟罗|克里斯蒂亚诺|CR7)$/i.test(String(playerName || '').trim()) ? 'C罗'
+    : /^(梅老板|Messi)$/i.test(String(playerName || '').trim()) ? '梅西'
+      : playerName;
+  if (oc.roster.some((r) => r.name === resolvedName)) return { ok: false, reason: `【${resolvedName}】已在你的俱乐部阵中` };
+  const rawStatic = getWorldPlayerDb().find((x) => x.name === resolvedName);
   const rawRegen = !rawStatic
-    ? getGlobalRegenPoolForState(state).find((x) => x.name === playerName)
+    ? getGlobalRegenPoolForState(state).find((x) => x.name === resolvedName)
     : null;
   if (!rawStatic && !rawRegen) return { ok: false, reason: '球员库中未找到该球员' };
   const wp = rawStatic ? getLiveWorldPlayer(state, rawStatic) : rawRegen;
