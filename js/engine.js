@@ -2394,7 +2394,26 @@ export function getNationalTeamSquad(state, natOverride = null) {
       if (wp && wp.nat && (wp.nat.includes(natName) || natName.includes(wp.nat))) pushCand(wp);
     });
   }
-  // 随赛季年份自然涌现新一代本土国脚（regen），接班退役老将，保障 2030/2034/2040 阵容常青！
+  // 1) 优先并入全球新生代池（getGlobalRegenPoolForState，含你在市场里看到的 78/93 中国妖人李振宇、周致远等！）
+  const globalRegens = getGlobalRegenPoolForState(state).filter((rg) => rg && rg.nat === natName && rg.name !== myName);
+  globalRegens.forEach((rg) => {
+    if (dedup.has(rg.name)) return;
+    const liveRg = resolveLiveWorldPlayer(state, { ...rg, real: false });
+    if (liveRg?.retired) return;
+    dedup.set(rg.name, {
+      ...rg,
+      club: liveRg?.club || rg.club,
+      league: liveRg?.league || rg.league || '',
+      age: liveRg?.age || rg.age,
+      ovr: liveRg?.ovr || rg.ovr,
+      pa: Math.max(liveRg?.ovr || rg.ovr, liveRg?.pa || rg.pa || rg.ovr),
+      inDb: false,
+      isRegen: true,
+      isClubMate: Boolean(liveRg?.isClubMate),
+      isOwnedClubMate: Boolean(liveRg?.isOwnedClubMate),
+    });
+  });
+  // 2) 同步并入本国本土青训 regen（保障 2030/2034/2040 阵容常青，接班退役老将！）
   const existingNamesForRegen = new Set([myName, ...dedup.keys()]);
   const regens = generateNatRegenPool(natName, curSeasonYear, Number(natCfgRef?.baseOvr ?? state?.nat?.baseOvr ?? 66), existingNamesForRegen);
   regens.forEach((rg) => {
@@ -2402,12 +2421,35 @@ export function getNationalTeamSquad(state, natOverride = null) {
       dedup.set(rg.name, { ...rg, inDb: false, isClubMate: false, isOwnedClubMate: false });
     }
   });
+  // 3) 若玩家已把同国籍的新生代签进自己效力的俱乐部或私人俱乐部，也同步纳管其最新成长数据
+  const ownedList = (state?.empire?.ownedClubs || (state?.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean);
+  [...(state?.club?.squad || []), ...(state?.club?.bench || [])].forEach((tm) => {
+    if (!tm || tm.isMe || tm.name === myName || dedup.has(tm.origName || tm.name)) return;
+    if (tm.nat === natName && (tm.isRegen || tm.isYouthPromo)) {
+      dedup.set(tm.name, {
+        name: tm.name, pos: tm.role || tm.pos || 'CM', age: tm.age || 19, ovr: tm.ovr || 70, pa: tm.pa || tm.ovr || 75,
+        nat: natName, club: myClubName, league: state?.club?.league || '', real: false, isRegen: true, inDb: false, isClubMate: true, isOwnedClubMate: false,
+      });
+    }
+  });
+  ownedList.forEach((oc) => {
+    (oc.roster || []).forEach((rp) => {
+      if (!rp || rp.isMe || rp.name === myName || rp.nat !== natName || dedup.has(rp.name)) return;
+      if (rp.isRegen || !rp.real) {
+        dedup.set(rp.name, {
+          name: rp.name, pos: rp.pos || 'CM', age: rp.age || 19, ovr: rp.ovr || 70, pa: rp.pa || rp.ovr || 75,
+          nat: natName, club: oc.name, league: getOwnedClubLeagueLabel(oc), real: false, isRegen: true, inDb: false,
+          isClubMate: myClubName === oc.name, isOwnedClubMate: true,
+        });
+      }
+    });
+  });
 
   const allCands = [...dedup.values()].sort((a, b) => {
     const ar = a.real ? 1 : 0;
     const br = b.real ? 1 : 0;
-    // 优先征召现役真实国脚（除非新生代/高潜新星高出 >= 4 分）
-    if (ar !== br && Math.abs((b.ovr || 0) - (a.ovr || 0)) < 4) return br - ar;
+    // 真实国脚仅在差距 < 2 分时优先；实力明显高出 ≥ 2 分的新生代妖人凭硬实力直接入选国家队！
+    if (ar !== br && Math.abs((b.ovr || 0) - (a.ovr || 0)) < 2) return br - ar;
     return (b.ovr || 0) - (a.ovr || 0) || br - ar;
   });
   const pools = { GK: [], DEF: [], MID: [], ATT: [] };

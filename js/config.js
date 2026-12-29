@@ -1920,10 +1920,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.0';
+export const APP_VERSION = 'v1.8.1';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.1',
+    tag: '修复',
+    title: '打通市场强力新生代妖人与国家队大名单，强力新星不再落选',
+    items: [
+      '修复国家队（getNationalTeamSquad）之前未接入转会市场全球新生代池（getGlobalRegenPoolForState）的 bug：现在市场里成长起来的高潜新生代（如 78/93 的中国天才新星等）会同步进入国家队征召名单。',
+      '同步关联现效力俱乐部/私人俱乐部已签入的同国籍新生代最新能力值与「旗下球员 / 俱乐部队友」徽章，并将真实国脚保护阈值从 4 分调整为 2 分（新星只要高出 ≥2 分即可凭硬实力入选）。',
+    ],
+  },
   {
     ver: 'v1.8.0',
     tag: '新增',
