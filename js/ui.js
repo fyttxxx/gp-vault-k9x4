@@ -303,28 +303,32 @@ export function renderSetupScreen(setup, slotsInfo = null, activeSlot = 1) {
       </div>
 
       <div class="form-field">
-        <label class="form-label" for="setup-nat">第一国籍 / 初始效力国家队</label>
+        <label class="form-label" for="setup-nat">第一国籍 / 初始效力国家队（共 ${NATIONALITIES.length} 国）</label>
         <select id="setup-nat" class="select-input">
-          ${NATIONALITIES.map((n) => `
-            <option value="${n.code}" ${setup.natCode === n.code ? 'selected' : ''}>
-              ${n.name}（FIFA第${n.fifaRank}位 · 基准OVR ${n.baseOvr}）
-            </option>
-          `).join('')}
+          ${['亚洲', '欧洲', '南美', '非洲', '北美'].map((region) => {
+            const grp = NATIONALITIES.filter((n) => n.label === region);
+            if (!grp.length) return '';
+            return `<optgroup label="${region}（${grp.length}国）">${grp.map((n) => `
+              <option value="${n.code}" ${setup.natCode === n.code ? 'selected' : ''}>
+                ${n.name}（FIFA第${n.fifaRank}位 · 基准OVR ${n.baseOvr}）
+              </option>
+            `).join('')}</optgroup>`;
+          }).join('')}
         </select>
       </div>
 
       <div class="form-field">
         <div class="form-label">
-          <span>额外国籍（可选 · 多国籍护照，最多再选 6 个）</span>
-          <span class="small muted">${(setup.extraNatCodes || []).length ? `已选 ${(setup.extraNatCodes || []).length + 1} 国籍` : '单一国籍'}</span>
+          <span>额外国籍（可选 · 多国籍护照，最多再选 12 个）</span>
+          <span class="small muted">${(setup.extraNatCodes || []).length ? `已选 ${(setup.extraNatCodes || []).length + 1} 国籍` : '单一国籍 · 可下滑选择'}</span>
         </div>
-        <div class="pos-pick-grid" style="grid-template-columns:repeat(auto-fill,minmax(74px,1fr))">
+        <div class="pos-pick-grid" style="grid-template-columns:repeat(auto-fill,minmax(74px,1fr));max-height:190px;overflow-y:auto;padding:2px">
           ${NATIONALITIES.filter((n) => n.code !== setup.natCode).map((n) => {
             const on = (setup.extraNatCodes || []).includes(n.code);
             return `
               <button type="button" class="pos-pick-btn ${on ? 'active' : ''}" style="${on ? 'background:var(--navy);border-color:var(--ink);color:#fff' : ''}" data-action="setup-extra-nat" data-code="${n.code}">
                 <div style="display:flex;align-items:center;justify-content:center;gap:3px">${renderFlagSvg(n.name, 14)}<span>${n.name}</span></div>
-                <div style="font-size:10px;opacity:.8">${on ? '✓已持' : `#${n.fifaRank}`}</div>
+                <div style="font-size:10px;opacity:.8">${on ? '✓已持' : `${n.label} #${n.fifaRank}`}</div>
               </button>
             `;
           }).join('')}
@@ -1894,7 +1898,7 @@ export function renderNationalTab(state) {
         <p class="muted mt-8">
           ${p.age < 16
             ? '未满 16 岁，暂不参加国字号正式考察——先在青年联赛练级，16 岁起踏上国少队（U17）与成年国家队阶梯。'
-            : `已具备代表【${esc(n.name)}】出战 ${n.label === '亚洲' ? '亚洲杯' : n.label === '欧洲' ? '欧洲杯' : '美洲杯'} / 世界杯资格！`
+            : `已具备代表【${esc(n.name)}】出战 ${n.label === '亚洲' ? '亚洲杯' : n.label === '欧洲' ? '欧洲杯' : n.label === '非洲' ? '非洲杯' : n.label === '北美' ? '金杯赛' : '美洲杯'} / 世界杯资格！`
           }
         </p>
         ${(() => {

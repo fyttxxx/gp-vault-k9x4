@@ -653,9 +653,9 @@ async function handleAction(action, target) {
     if (idx >= 0) {
       setupState.extraNatCodes.splice(idx, 1);
       SFX.click();
-    } else if (setupState.extraNatCodes.length >= 6) {
+    } else if (setupState.extraNatCodes.length >= 12) {
       SFX.miss();
-      toast('开局最多额外勾选 6 个国籍（后续也可在外国踢满 5 季继续入籍）！', 'bad');
+      toast('开局最多额外勾选 12 个国籍（后续也可在外国踢满 5 季继续入籍）！', 'bad');
       return;
     } else {
       setupState.extraNatCodes.push(code);

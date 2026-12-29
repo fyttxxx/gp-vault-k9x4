@@ -419,20 +419,43 @@ export const ACADEMIES = [
 
 // 基准均评与综合战力均与世界球员库 23 人真实大名单（含 calibrateRealPlayerOvr）严格对齐
 export const NATIONALITIES = [
+  // 亚洲
   { code: 'CN', name: '中国', fifaRank: 78, confedRank: 15, interest: 40, regPlayers: 5.4, baseOvr: 65.8, strength: 67, label: '亚洲' },
-  { code: 'ES', name: '西班牙', fifaRank: 3, confedRank: 2, interest: 88, regPlayers: 112.0, baseOvr: 83.7, strength: 85, label: '欧洲' },
+  { code: 'JP', name: '日本', fifaRank: 15, confedRank: 1, interest: 76, regPlayers: 82.0, baseOvr: 77.1, strength: 79, label: '亚洲' },
+  { code: 'KR', name: '韩国', fifaRank: 23, confedRank: 3, interest: 72, regPlayers: 16.0, baseOvr: 74.2, strength: 76, label: '亚洲' },
+  { code: 'SA', name: '沙特', fifaRank: 56, confedRank: 7, interest: 78, regPlayers: 9.0, baseOvr: 70.5, strength: 72, label: '亚洲' },
+  // 欧洲
   { code: 'FR', name: '法国', fifaRank: 2, confedRank: 1, interest: 84, regPlayers: 215.0, baseOvr: 83.9, strength: 85, label: '欧洲' },
+  { code: 'ES', name: '西班牙', fifaRank: 3, confedRank: 2, interest: 88, regPlayers: 112.0, baseOvr: 83.7, strength: 85, label: '欧洲' },
+  { code: 'EN', name: '英格兰', fifaRank: 4, confedRank: 3, interest: 90, regPlayers: 156.0, baseOvr: 84.2, strength: 86, label: '欧洲' },
+  { code: 'PT', name: '葡萄牙', fifaRank: 6, confedRank: 4, interest: 87, regPlayers: 26.0, baseOvr: 83.1, strength: 84, label: '欧洲' },
+  { code: 'NL', name: '荷兰', fifaRank: 7, confedRank: 5, interest: 84, regPlayers: 122.0, baseOvr: 81.7, strength: 83, label: '欧洲' },
+  { code: 'BE', name: '比利时', fifaRank: 8, confedRank: 6, interest: 80, regPlayers: 45.0, baseOvr: 79.7, strength: 81, label: '欧洲' },
+  { code: 'IT', name: '意大利', fifaRank: 9, confedRank: 7, interest: 89, regPlayers: 138.0, baseOvr: 82.4, strength: 83, label: '欧洲' },
+  { code: 'DE', name: '德国', fifaRank: 10, confedRank: 8, interest: 86, regPlayers: 228.0, baseOvr: 83.0, strength: 85, label: '欧洲' },
+  { code: 'HR', name: '克罗地亚', fifaRank: 12, confedRank: 9, interest: 86, regPlayers: 12.0, baseOvr: 76.8, strength: 79, label: '欧洲' },
+  { code: 'CH', name: '瑞士', fifaRank: 17, confedRank: 10, interest: 74, regPlayers: 26.0, baseOvr: 76.5, strength: 78, label: '欧洲' },
+  { code: 'DK', name: '丹麦', fifaRank: 21, confedRank: 11, interest: 79, regPlayers: 34.0, baseOvr: 77.2, strength: 79, label: '欧洲' },
+  { code: 'AT', name: '奥地利', fifaRank: 22, confedRank: 12, interest: 74, regPlayers: 28.0, baseOvr: 76.0, strength: 78, label: '欧洲' },
+  { code: 'UA', name: '乌克兰', fifaRank: 25, confedRank: 13, interest: 76, regPlayers: 24.0, baseOvr: 75.5, strength: 77, label: '欧洲' },
+  { code: 'TR', name: '土耳其', fifaRank: 27, confedRank: 14, interest: 88, regPlayers: 42.0, baseOvr: 76.4, strength: 78, label: '欧洲' },
+  { code: 'SE', name: '瑞典', fifaRank: 28, confedRank: 15, interest: 76, regPlayers: 38.0, baseOvr: 76.0, strength: 78, label: '欧洲' },
+  { code: 'PL', name: '波兰', fifaRank: 31, confedRank: 16, interest: 81, regPlayers: 40.0, baseOvr: 76.2, strength: 78, label: '欧洲' },
+  { code: 'RS', name: '塞尔维亚', fifaRank: 32, confedRank: 17, interest: 82, regPlayers: 20.0, baseOvr: 75.8, strength: 78, label: '欧洲' },
+  { code: 'NO', name: '挪威', fifaRank: 43, confedRank: 21, interest: 75, regPlayers: 32.0, baseOvr: 75.8, strength: 78, label: '欧洲' },
+  // 南美
   { code: 'AR', name: '阿根廷', fifaRank: 1, confedRank: 1, interest: 95, regPlayers: 145.0, baseOvr: 82.3, strength: 84, label: '南美' },
   { code: 'BR', name: '巴西', fifaRank: 5, confedRank: 2, interest: 93, regPlayers: 210.0, baseOvr: 83.8, strength: 85, label: '南美' },
-  { code: 'EN', name: '英格兰', fifaRank: 4, confedRank: 3, interest: 90, regPlayers: 156.0, baseOvr: 84.2, strength: 86, label: '欧洲' },
-  { code: 'DE', name: '德国', fifaRank: 10, confedRank: 6, interest: 86, regPlayers: 228.0, baseOvr: 83.0, strength: 85, label: '欧洲' },
-  { code: 'JP', name: '日本', fifaRank: 15, confedRank: 1, interest: 76, regPlayers: 82.0, baseOvr: 77.1, strength: 79, label: '亚洲' },
-  { code: 'IT', name: '意大利', fifaRank: 9, confedRank: 5, interest: 89, regPlayers: 138.0, baseOvr: 82.4, strength: 83, label: '欧洲' },
-  { code: 'NL', name: '荷兰', fifaRank: 7, confedRank: 4, interest: 84, regPlayers: 122.0, baseOvr: 81.7, strength: 83, label: '欧洲' },
-  { code: 'PT', name: '葡萄牙', fifaRank: 6, confedRank: 4, interest: 87, regPlayers: 26.0, baseOvr: 83.1, strength: 84, label: '欧洲' },
-  { code: 'BE', name: '比利时', fifaRank: 8, confedRank: 5, interest: 80, regPlayers: 45.0, baseOvr: 79.7, strength: 81, label: '欧洲' },
   { code: 'UY', name: '乌拉圭', fifaRank: 11, confedRank: 3, interest: 92, regPlayers: 18.0, baseOvr: 78.1, strength: 80, label: '南美' },
-  { code: 'KR', name: '韩国', fifaRank: 23, confedRank: 3, interest: 72, regPlayers: 16.0, baseOvr: 74.2, strength: 76, label: '亚洲' },
+  { code: 'CO', name: '哥伦比亚', fifaRank: 12, confedRank: 4, interest: 89, regPlayers: 38.0, baseOvr: 76.0, strength: 78, label: '南美' },
+  { code: 'CL', name: '智利', fifaRank: 50, confedRank: 8, interest: 82, regPlayers: 16.0, baseOvr: 73.0, strength: 75, label: '南美' },
+  // 北美
+  { code: 'US', name: '美国', fifaRank: 16, confedRank: 1, interest: 68, regPlayers: 240.0, baseOvr: 75.2, strength: 77, label: '北美' },
+  // 非洲
+  { code: 'MA', name: '摩洛哥', fifaRank: 14, confedRank: 1, interest: 90, regPlayers: 28.0, baseOvr: 77.2, strength: 79, label: '非洲' },
+  { code: 'SN', name: '塞内加尔', fifaRank: 18, confedRank: 2, interest: 86, regPlayers: 14.0, baseOvr: 76.2, strength: 78, label: '非洲' },
+  { code: 'NG', name: '尼日利亚', fifaRank: 36, confedRank: 4, interest: 89, regPlayers: 35.0, baseOvr: 76.0, strength: 78, label: '非洲' },
+  { code: 'CI', name: '科特迪瓦', fifaRank: 38, confedRank: 5, interest: 84, regPlayers: 14.0, baseOvr: 75.6, strength: 78, label: '非洲' },
 ];
 
 // 位置与核心属性定义（★ 核心属性升级半价）
@@ -1897,10 +1920,20 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.7.3';
+export const APP_VERSION = 'v1.8.0';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.0',
+    tag: '新增',
+    title: '开局可选国籍扩充至 32 国（五大洲全覆盖），并支持非洲杯与金杯赛',
+    items: [
+      '开局第一国籍与多国籍护照从 14 国大幅扩充至 32 国，新增克罗地亚、丹麦、瑞士、挪威、瑞典、波兰、塞尔维亚、奥地利、土耳其、乌克兰、哥伦比亚、智利、美国、沙特、摩洛哥、塞内加尔、尼日利亚、科特迪瓦（全部配备本地官方国旗 SVG）。',
+      '创角多国籍选择框改为分组下拉 + 紧凑可滚动勾选面板，额外国籍上限放宽至 12 国。',
+      '补齐非洲杯（摩洛哥/塞内加尔/尼日利亚/科特迪瓦）与中北美金杯赛（美国）对手池、大洲排名基准与世预赛标签，不再错显为欧洲杯/美洲杯。',
+    ],
+  },
   {
     ver: 'v1.7.3',
     tag: '修复',

@@ -162,7 +162,13 @@ export function randomPlayerName(natCode = 'CN') {
   if (natCode === 'KR' && REGEN_NAME_POOLS?.韩国) {
     return pick(REGEN_NAME_POOLS.韩国.surnames) + pick(REGEN_NAME_POOLS.韩国.given);
   }
-  const bankMap = { ES: 'ES', AR: 'ES', UY: 'ES', EN: 'EN', DE: 'DE', FR: 'FR', BE: 'FR', IT: 'IT', PT: 'PT', BR: 'PT' };
+  const bankMap = {
+    ES: 'ES', AR: 'ES', UY: 'ES', CO: 'ES', CL: 'ES',
+    EN: 'EN', US: 'EN',
+    DE: 'DE', AT: 'DE', CH: 'DE', NL: 'DE', DK: 'DE', SE: 'DE', NO: 'DE', PL: 'DE', UA: 'DE', HR: 'DE', RS: 'DE', TR: 'DE',
+    FR: 'FR', BE: 'FR', MA: 'FR', SN: 'FR', CI: 'FR', NG: 'FR',
+    IT: 'IT', PT: 'PT', BR: 'PT',
+  };
   const bk = bankMap[natCode] && YOUTH_NAME_BANKS?.[bankMap[natCode]];
   if (bk && bk.f?.length && bk.l?.length) return `${pick(bk.f)}·${pick(bk.l)}`;
   return pick(EURO_NAMES);
@@ -2633,12 +2639,20 @@ export function syncNationalTeamMetrics(state) {
   return sq;
 }
 
+function getConfedCupName(label) {
+  if (label === '亚洲') return '亚洲杯';
+  if (label === '南美') return '美洲杯';
+  if (label === '非洲') return '非洲杯';
+  if (label === '北美') return '金杯赛';
+  return '欧洲杯';
+}
+
 function getYouthNatOppPool(nat, tier = 'u20') {
   if (tier === 'olympic') {
     return OLYMPIC_U23_POOL.filter((o) => !nat || !o.name.includes(nat.name));
   }
   const base = tier === 'u23'
-    ? (nat?.label === '亚洲' ? INTL_TOURNAMENT_POOLS.亚洲杯 : nat?.label === '南美' ? INTL_TOURNAMENT_POOLS.美洲杯 : INTL_TOURNAMENT_POOLS.欧洲杯)
+    ? (INTL_TOURNAMENT_POOLS[getConfedCupName(nat?.label)] || INTL_TOURNAMENT_POOLS.欧洲杯)
     : INTL_TOURNAMENT_POOLS.世界杯;
   const tag = tier === 'u23' ? 'U23' : 'U20';
   const delta = tier === 'u23' ? 8 : 13;
@@ -3087,6 +3101,27 @@ const INTL_TOURNAMENT_POOLS = {
     { name: '墨西哥国家队', short: '墨西哥', strength: 75 },
     { name: '加拿大国家队', short: '加拿大', strength: 74 },
     { name: '委内瑞拉国家队', short: '委内瑞拉', strength: 72 },
+  ],
+  非洲杯: [
+    { name: '摩洛哥国家队', short: '摩洛哥', strength: 79 },
+    { name: '塞内加尔国家队', short: '塞内加尔', strength: 78 },
+    { name: '尼日利亚国家队', short: '尼日利亚', strength: 78 },
+    { name: '科特迪瓦国家队', short: '科特迪瓦', strength: 77 },
+    { name: '埃及国家队', short: '埃及', strength: 75 },
+    { name: '阿尔及利亚国家队', short: '阿尔及利亚', strength: 76 },
+    { name: '喀麦隆国家队', short: '喀麦隆', strength: 75 },
+    { name: '加纳国家队', short: '加纳', strength: 74 },
+    { name: '突尼斯国家队', short: '突尼斯', strength: 73 },
+    { name: '马里国家队', short: '马里', strength: 73 },
+  ],
+  金杯赛: [
+    { name: '美国国家队', short: '美国', strength: 77 },
+    { name: '墨西哥国家队', short: '墨西哥', strength: 75 },
+    { name: '加拿大国家队', short: '加拿大', strength: 74 },
+    { name: '巴拿马国家队', short: '巴拿马', strength: 71 },
+    { name: '哥斯达黎加国家队', short: '哥斯达', strength: 70 },
+    { name: '牙买加国家队', short: '牙买加', strength: 70 },
+    { name: '洪都拉斯国家队', short: '洪都拉斯', strength: 68 },
   ],
 };
 
@@ -3892,22 +3927,22 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     const isTourSeason = playerAge >= 17 && tourYear % 2 === 0;
     const isWorldCup = tourYear % 4 === 2;
     const intlName = isTourSeason
-      ? (isWorldCup ? '世界杯' : (nat.label === '欧洲' ? '欧洲杯' : nat.label === '亚洲' ? '亚洲杯' : '美洲杯'))
+      ? (isWorldCup ? '世界杯' : getConfedCupName(nat.label))
       : null;
     // 预选赛/欧国联/大洲杯预选/U17预选严格锁定本大洲对手池（彻底杜绝法国跑来踢亚洲18强赛！）
-    const qualPoolName = nat.label === '亚洲' ? '亚洲杯' : nat.label === '欧洲' ? '欧洲杯' : '美洲杯';
+    const qualPoolName = getConfedCupName(nat.label);
     const intPool = [...getIntlPoolExcluding(qualPoolName, nat)].sort(() => Math.random() - 0.5);
     const intlDates = isCal
       ? [`${year}-03-25`, `${year}-06-08`, `${year}-09-06`, `${year}-10-12`]
       : [`${year}-09-06`, `${year}-10-12`, `${year}-11-16`, `${nextYear}-03-25`];
     const isYouthInt = playerAge < 17;
     const qualPrefix = isYouthInt
-      ? (nat.label === '亚洲' ? 'U17亚青赛预选' : 'U17欧青赛预选')
+      ? (nat.label === '亚洲' ? 'U17亚青赛预选' : nat.label === '非洲' ? 'U17非青赛预选' : nat.label === '北美' ? 'U17中北美预选' : 'U17欧青赛预选')
       : isTourSeason
         ? (isWorldCup
-          ? (nat.label === '亚洲' ? '亚洲18强赛' : nat.label === '欧洲' ? '欧洲区世预赛' : '南美区世预赛')
+          ? (nat.label === '亚洲' ? '亚洲18强赛' : nat.label === '欧洲' ? '欧洲区世预赛' : nat.label === '非洲' ? '非洲区世预赛' : nat.label === '北美' ? '中北美世预赛' : '南美区世预赛')
           : `${intlName}预选赛`)
-        : (nat.label === '欧洲' ? '欧国联' : nat.label === '亚洲' ? '18强赛/热身' : '南美世预赛');
+        : (nat.label === '欧洲' ? '欧国联' : nat.label === '亚洲' ? '18强赛/热身' : nat.label === '非洲' ? '非洲世预赛/热身' : nat.label === '北美' ? '中北美金杯/热身' : '南美世预赛');
 
     intlDates.forEach((dt, idx) => {
       const opp = intPool[idx % intPool.length] || { name: '巴西国家队', short: '巴西', strength: 84 };
@@ -4136,14 +4171,14 @@ export function createNewCareer({ name, natCode, secondNatCode = '', extraNatCod
   const footObj = PREFERRED_FEET.find((f) => f.id === phy.preferredFootId) || PREFERRED_FEET[0];
   const injObj = INJURY_TRAITS.find((i) => i.id === phy.injuryTraitId) || INJURY_TRAITS[1];
   const nat = NATIONALITIES.find((n) => n.code === natCode) || NATIONALITIES[0];
-  // 支持多国籍创角（向下兼容 secondNatCode，最多额外 6 本外国护照）
+  // 支持多国籍创角（向下兼容 secondNatCode，最多额外 12 本外国护照）
   const rawExtras = [
     ...(Array.isArray(extraNatCodes) ? extraNatCodes : []),
     ...(secondNatCode ? [secondNatCode] : []),
   ];
   const validExtras = [];
   rawExtras.forEach((c) => {
-    if (!c || c === nat.code || validExtras.length >= 6) return;
+    if (!c || c === nat.code || validExtras.length >= 12) return;
     if (validExtras.some((x) => x.code === c)) return;
     const found = NATIONALITIES.find((n) => n.code === c);
     if (found) validExtras.push(found);
@@ -4391,6 +4426,8 @@ const CONFED_BENCHMARK_RANKS = {
   亚洲: [15, 19, 23, 25, 45, 53, 56, 59, 64, 68, 72, 75, 77, 81, 86, 92, 99],
   欧洲: [2, 3, 4, 6, 7, 8, 9, 10, 12, 14, 16, 18, 21, 24, 27, 30, 34, 39, 44, 49],
   南美: [1, 5, 11, 13, 28, 33, 38, 43, 52, 60],
+  非洲: [14, 18, 26, 30, 36, 38, 41, 47, 51, 58, 63, 70],
+  北美: [16, 19, 31, 45, 52, 61, 69, 76],
 };
 
 export function syncConfedRank(nat) {
@@ -13794,15 +13831,26 @@ export function createNationalMatchFixture(state) {
       { name: '乌拉圭国家队', short: '乌拉圭', strength: 80 },
       { name: '哥伦比亚国家队', short: '哥伦', strength: 79 },
     ],
+    非洲: [
+      { name: '摩洛哥国家队', short: '摩洛哥', strength: 79 },
+      { name: '塞内加尔国家队', short: '塞内加尔', strength: 78 },
+      { name: '尼日利亚国家队', short: '尼日利亚', strength: 78 },
+      { name: '科特迪瓦国家队', short: '科特迪瓦', strength: 77 },
+    ],
+    北美: [
+      { name: '美国国家队', short: '美国', strength: 77 },
+      { name: '墨西哥国家队', short: '墨西哥', strength: 75 },
+      { name: '加拿大国家队', short: '加拿大', strength: 74 },
+    ],
   };
   const pool = (oppMap[n.label] || oppMap.欧洲).filter((o) => !o.name.includes(n.name));
   const opp = pick(pool) || { name: '巴西国家队', short: '巴西', strength: 84 };
   const isYouth = age < 18;
   const cupTitle = isYouth
-    ? `${n.label === '亚洲' ? '亚青赛' : '欧青赛'}淘汰赛`
+    ? `${n.label === '亚洲' ? '亚青赛' : n.label === '非洲' ? '非青赛' : '欧青赛'}淘汰赛`
     : state.seasonYear % 4 === 2
       ? '世界杯小组关键战'
-      : n.label === '亚洲' ? '亚洲杯焦点战' : n.label === '欧洲' ? '欧洲杯焦点战' : '美洲杯焦点战';
+      : `${getConfedCupName(n.label)}焦点战`;
 
   return {
     id: `nat_${Date.now()}`,
