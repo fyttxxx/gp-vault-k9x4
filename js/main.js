@@ -1966,14 +1966,16 @@ async function handleAction(action, target) {
         SFX.upgrade();
       }
     }
-    if (liveMatch.red > 0) {
+    if (liveMatch.red > 0 || liveMatch.subbedOff) {
       finishMatch(liveMatch, state);
       if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
         liveMatch.fanComments = buildFanComments(state, liveMatch);
         liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
         persist();
       }
-      triggerFxBanner('RED CARD!', 'red', false, true);
+      if (liveMatch.red > 0) triggerFxBanner('RED CARD!', 'red', false, true);
+      else if (liveMatch.subbedOffReason === 'injury') triggerFxBanner('INJURY SUB!', 'red', false, true);
+      else triggerFxBanner('SUBBED OFF!', 'gold', false, true);
       renderModal();
       return;
     }
@@ -2544,10 +2546,19 @@ async function handleAction(action, target) {
   // ===== 秘密开关控制台操作 =====
   if (action === 'toggle-god-mode') {
     state.godMode = !state.godMode;
+    if (state.godMode) {
+      state.player.injuryDays = 0;
+      state.pendingInjuryChoice = null;
+      if (liveMatch) {
+        liveMatch.injuryDays = 0;
+        liveMatch.yellow = 0;
+        liveMatch.red = 0;
+      }
+    }
     SFX.ssr();
     persist();
     render();
-    toast(state.godMode ? '⚡ 炸鱼无敌模式已开启！每场轻松狂轰进球！' : '已关闭炸鱼无敌模式', 'gold');
+    toast(state.godMode ? '⚡ 炸鱼无敌模式已开启！免疫所有伤病与红黄牌，每场轻松狂轰进球！' : '已关闭炸鱼无敌模式', 'gold');
     return;
   }
   if (action === 'toggle-nightlife') {
@@ -2908,14 +2919,16 @@ async function handleAction(action, target) {
   }
   if (action === 'var-react' && liveMatch) {
     const txt = resolveVarReaction(state, liveMatch, target.dataset.kind);
-    if (liveMatch.red > 0) {
+    if (liveMatch.red > 0 || liveMatch.subbedOff) {
       finishMatch(liveMatch, state);
       if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
         liveMatch.fanComments = buildFanComments(state, liveMatch);
         liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
         persist();
       }
-      triggerFxBanner('RED CARD!', 'red', false, true);
+      if (liveMatch.red > 0) triggerFxBanner('RED CARD!', 'red', false, true);
+      else if (liveMatch.subbedOffReason === 'injury') triggerFxBanner('INJURY SUB!', 'red', false, true);
+      else triggerFxBanner('SUBBED OFF!', 'gold', false, true);
     } else if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
       liveMatch.fanComments = buildFanComments(state, liveMatch);
       liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);

@@ -1616,11 +1616,34 @@ function stablePlayerHash(str = '') {
 }
 
 function getWorldRetireAge(wp = {}) {
-  const h = stablePlayerHash(`${wp.name || ''}_${wp.nat || ''}`);
-  const isGk = String(wp.pos || '').toUpperCase() === 'GK';
-  if (isGk) return 37 + (h % 4); // 门将 37~40 岁挂靴，绝不再出现 43/45 岁门神！
-  if ((wp.pa || wp.ovr || 70) >= 90) return 37 + (h % 3); // 传奇外场 37~39 岁
-  return 34 + (h % 5); // 普通外场 34~38 岁
+  const nm = String(wp.name || '');
+  const h = stablePlayerHash(`${nm}_${wp.nat || ''}`);
+  // 真实足坛常青树专属退役年龄（避免开局就把梅西 39、C罗 41、三浦知良等误判已退役）
+  if (/三浦知良|Miura/i.test(nm)) return 58;
+  if (/布冯|Buffon/i.test(nm)) return 44;
+  if (/阿伟罗|C罗|克里斯蒂亚诺|Cristiano/i.test(nm)) return 41 + (h % 2); // 41~42 岁
+  if (/梅西|梅老板|Messi/i.test(nm)) return 39 + (h % 2); // 39~40 岁
+  if (/莫德里奇|Modric/i.test(nm)) return 40 + (h % 2); // 40~41 岁
+  if (/莱万|Lewandowski|蒂亚戈·席尔瓦|拉莫斯|佩佩|哲科|苏亚雷斯/i.test(nm)) return 39 + (h % 2);
+  const isGk = String(wp.pos || wp.role || '').toUpperCase() === 'GK';
+  const peak = Math.max(Number(wp.pa || 0), Number(wp.ovr || 0), 70);
+  if (isGk) {
+    // 门将阶梯式退役：多数 37~42 岁，约 8% 常青门神战至 43~44 岁
+    if (h % 100 < 8) return 43 + (h % 2);
+    return 37 + (h % 6);
+  }
+  // 约 2% 罕见“足坛常青树”外场老妖（43~46 岁，类似三浦知良/伊布式特例）
+  if (h % 100 < 2) return 43 + (h % 4);
+  if (peak >= 90) {
+    // 顶流传奇外场：多数 37~40，约 25% 延至 41~42
+    return (h % 4 === 0) ? (41 + (h % 2)) : (37 + (h % 4));
+  }
+  if (peak >= 84) {
+    // 一流球星外场：错落分布 35~40
+    return 35 + (h % 6);
+  }
+  // 普通外场：错落分布 33~39，避免一股脑同年集体挂靴
+  return 33 + (h % 7);
 }
 
 // 世界球员跨年确定性成长 / 衰老 / 退役推演（2026 开局保持 100% 真实原值）
@@ -1664,7 +1687,8 @@ function simulateWorldPlayerAtYear(wp, baseYear = 2026, targetYear = 2026) {
     }
   }
   const finalAge = baseAge + elapsed;
-  const retired = finalAge > retireAge || (finalAge >= 35 && curOvr <= 57);
+  const isEvergreen = retireAge >= 42;
+  const retired = finalAge > retireAge || (!isEvergreen && finalAge >= 36 && curOvr <= 56);
   return {
     age: finalAge,
     ovr: curOvr,
@@ -1838,6 +1862,19 @@ export function generateGlobalRegenPool(targetYear, extraNatName = '', existingN
   return out;
 }
 
+// 统一获取当前存档的全球新生代随机人池（使用稳定全量真人库重名集合，确保搜索展示与购买查找 100% 一致！）
+export function getGlobalRegenPoolForState(state) {
+  const seasonYear = Number(state?.seasonYear) || 2026;
+  const existingNames = new Set(getWorldPlayerDb().map((p) => p.name));
+  const moves = state?.worldRosterMoves || {};
+  return generateGlobalRegenPool(seasonYear, state?.nat?.name || '', existingNames)
+    .map((rg) => {
+      const mv = moves[rg.name];
+      if (!mv) return rg;
+      return { ...rg, club: mv.club || rg.club, ovr: mv.ovr || rg.ovr, pa: Math.max(rg.pa || 0, mv.pa || 0) };
+    });
+}
+
 // 统一实时转会市场 / 球员库检索（同步真实年龄/退役演化 + 2027+ 全球新生代随机人自然涌现！）
 export function searchLiveMarketPlayers(state, { query = '', pos = '', filter = 'wonderkid', excludeNames = null } = {}, limit = 16) {
   const seasonYear = Number(state?.seasonYear) || 2026;
@@ -1846,15 +1883,8 @@ export function searchLiveMarketPlayers(state, { query = '', pos = '', filter = 
   const liveReal = baseDb
     .map((wp) => getLiveWorldPlayer(state, wp))
     .filter((wp) => wp && !wp.retired);
-  const existingNames = new Set(liveReal.map((p) => p.name));
   // 注意：generateGlobalRegenPool 已按 spawnYear -> seasonYear 完成真实成长模拟，切勿再过 getLiveWorldPlayer 重复 +age！
-  const moves = state?.worldRosterMoves || {};
-  const regens = generateGlobalRegenPool(seasonYear, state?.nat?.name || '', existingNames)
-    .map((rg) => {
-      const mv = moves[rg.name];
-      if (!mv) return rg;
-      return { ...rg, club: mv.club || rg.club, ovr: mv.ovr || rg.ovr, pa: Math.max(rg.pa || 0, mv.pa || 0) };
-    });
+  const regens = getGlobalRegenPoolForState(state);
 
   let pool = [...liveReal, ...regens];
   if (filter === 'real') {
@@ -5408,11 +5438,15 @@ export function refreshSquadRole(state) {
   detachPlayerFromOtherOwnedClubs(state);
   pruneUnqualifiedCupFixtures(state);
 
-  // 老存档清理：若旧版 bug 导致非本人首发/替补已达 40+(外场)/41+(门将)仍未退役，立即办理挂靴并从替补/青训补位！
+  // 老存档清理：尊重真实常青树退役年龄（如 C罗 41~42 / 三浦知良 58 / 常青门神 43~44），仅清理确实超过自身退役上限的滞留老将！
   const isOverAgeZombie = (pl) => {
     if (!pl || pl.isMe || pl.name === state.player.name) return false;
     const isGkZ = String(pl.role || pl.pos || '').toUpperCase() === 'GK';
-    return Number(pl.age || 0) >= (isGkZ ? 42 : 41);
+    const retireLimit = Math.max(
+      isGkZ ? 42 : 41,
+      getWorldRetireAge({ name: pl.origName || pl.name, pos: pl.role || pl.pos, nat: pl.nat, ovr: pl.ovr, pa: pl.pa }) + 1
+    );
+    return Number(pl.age || 0) >= retireLimit;
   };
   const retiredLegacy = [];
   state.club.bench = (state.club.bench || []).filter((b) => {
@@ -5965,7 +5999,7 @@ export function resolveCareerEvent(state, choiceIndex) {
   if (ef.coachBonus) {
     state.coachProfile.coachingRep += ef.coachBonus;
   }
-  if (ef.injuryRisk) {
+  if (ef.injuryRisk && !state.godMode) {
     const traitMult = p.injuryMult || 1;
     const shield = (1 - (state.trainers.physio || 0) * 0.14 - (p.stats.injuryRes - 45) * 0.008) * traitMult;
     if (Math.random() < ef.injuryRisk * clamp(shield, 0.15, 1.85)) {
@@ -6646,7 +6680,7 @@ export function commitMatchResult(state, fixture, result) {
     state.relations.sponsors = clamp(state.relations.sponsors + (isMvp ? 5 : pGoals > 0 ? 3 : -1), 10, 100);
     state.player.stamina = clamp(state.player.stamina - randInt(12, 22), 25, 100);
 
-    if (injuryDays > 0) {
+    if (injuryDays > 0 && !state.godMode) {
       state.player.injuryDays = Math.max(state.player.injuryDays, injuryDays);
       if (injuryDays >= 10 && !state.pendingInjuryChoice) {
         state.pendingInjuryChoice = {
@@ -9118,7 +9152,8 @@ export function recommendClubSigning(state, playerName) {
   if (state.club.recCd && state.date < state.club.recCd && !state.godMode) {
     return { ok: false, reason: `高层正在运作上一笔举荐，${state.club.recCd} 后可再次举荐` };
   }
-  const wp = getWorldPlayerDb().find((x) => x.name === playerName);
+  const rawStatic = getWorldPlayerDb().find((x) => x.name === playerName);
+  const wp = rawStatic || getGlobalRegenPoolForState(state).find((x) => x.name === playerName);
   if (!wp) return { ok: false, reason: '球员库中未找到该球员' };
   const have = [...(state.club.squad || []), ...(state.club.bench || [])].some((t) => (t.origName || t.name) === wp.name);
   if (have) return { ok: false, reason: `【${wp.name}】已在队中` };
@@ -9341,13 +9376,17 @@ function normalizeOwnedClub(state, oc, idx = 0) {
       oc.roster = oc.roster.filter((rp) => rp && !rp.isMe && rp.name !== state.player.name);
     }
   }
-  // 清洗私人俱乐部里因旧版漏退役导致的超龄球员（外场 ≥41 岁 / 门将 ≥42 岁直接办理挂靴并补青训！）
+  // 清洗私人俱乐部里因旧版漏退役导致的超龄球员（尊重梅西/C罗/三浦知良等真实常青树上限！）
   if (Array.isArray(oc.roster) && oc.roster.length) {
     const ocRetired = [];
     oc.roster = oc.roster.filter((rp) => {
       if (!rp || rp.isMe || (state?.player?.name && rp.name === state.player.name)) return Boolean(rp);
       const isGkRp = String(rp.pos || rp.role || '').toUpperCase() === 'GK';
-      if (Number(rp.age || 0) >= (isGkRp ? 42 : 41)) {
+      const retireLimit = Math.max(
+        isGkRp ? 42 : 41,
+        getWorldRetireAge({ name: rp.origName || rp.name, pos: rp.pos || rp.role, nat: rp.nat, ovr: rp.ovr, pa: rp.pa }) + 1
+      );
+      if (Number(rp.age || 0) >= retireLimit) {
         ocRetired.push(`${rp.name}(${rp.age}岁)`);
         return false;
       }
@@ -10276,7 +10315,7 @@ export function buyOwnedClubPlayer(state, playerName) {
   if (oc.roster.some((r) => r.name === playerName)) return { ok: false, reason: `【${playerName}】已在你的俱乐部阵中` };
   const rawStatic = getWorldPlayerDb().find((x) => x.name === playerName);
   const rawRegen = !rawStatic
-    ? generateGlobalRegenPool(state?.seasonYear || 2026, state?.nat?.name || '', new Set()).find((x) => x.name === playerName)
+    ? getGlobalRegenPoolForState(state).find((x) => x.name === playerName)
     : null;
   if (!rawStatic && !rawRegen) return { ok: false, reason: '球员库中未找到该球员' };
   const wp = rawStatic ? getLiveWorldPlayer(state, rawStatic) : rawRegen;

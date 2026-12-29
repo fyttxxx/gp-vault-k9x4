@@ -1002,6 +1002,86 @@ function buildDerbyBrawlEvent(state, session, minute) {
   };
 }
 
+// 确定性赛前智能轮换评估（弱旅轮换 + 强强对话前轮休；避免重渲染跳变）
+function hashStrDet(s) {
+  let h = 2166136261;
+  const str = String(s || '');
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function evaluatePreMatchRotation(state, fixture, playingPosOverride = null) {
+  if (!state || !fixture || state.godMode) return null;
+  if (fixture.isNationalMatch || fixture.isCallUp || fixture.isCupFinal || fixture.isOwnerDerby) return null;
+  if ((state.player?.injuryDays || 0) > 0 || state.club?.roleStatus !== 'starter' || !fixture.date) return null;
+  const fType = String(fixture.type || '');
+  if (/德比|双红会|京鲁大战|京沪大战/.test(fType)) return null;
+  if (state.rivals?.nemesis && state.rivals.nemesis.clubName === fixture.oppName) return null;
+
+  const curPos = (playingPosOverride && POSITIONS[playingPosOverride])
+    ? playingPosOverride
+    : (fixture?.assignedPos && POSITIONS[fixture.assignedPos]
+      ? fixture.assignedPos
+      : (state.club?.assignedPos && POSITIONS[state.club.assignedPos] ? state.club.assignedPos : state.player.position));
+  const isGk = curPos === 'GK';
+  const h = hashStrDet(`${state.seasonYear}_${fixture.date}_${fixture.oppName}_${fType}`);
+  const roll = h % 100;
+
+  // 条件 A：1~5 天后即将迎来强强对话 / 决赛 / 德比 / 欧冠淘汰赛
+  const curMs = Date.parse(`${fixture.date}T00:00:00Z`);
+  if (!Number.isNaN(curMs)) {
+    const upcomingBig = (state.fixtures || []).find((nf) => {
+      if (!nf || nf.played || nf === fixture || !nf.date || nf.date <= fixture.date) return false;
+      const nfMs = Date.parse(`${nf.date}T00:00:00Z`);
+      if (Number.isNaN(nfMs)) return false;
+      const diffDays = Math.round((nfMs - curMs) / 86400000);
+      if (diffDays < 1 || diffDays > 5) return false;
+      return Boolean(
+        nf.isCupFinal
+        || nf.isKey
+        || nf.isOwnerDerby
+        || (Number(nf.oppStrength) || 0) >= 82
+        || /欧冠.*(16强|8强|半决赛|决赛)|德比|双红会/.test(String(nf.type || ''))
+      );
+    });
+    if (upcomingBig) {
+      const diffDays = Math.round((Date.parse(`${upcomingBig.date}T00:00:00Z`) - curMs) / 86400000);
+      const odds = isGk ? (upcomingBig.isCupFinal ? 25 : 14) : 48;
+      if (roll < odds) {
+        const nextOpp = upcomingBig.oppShort || upcomingBig.oppName;
+        return {
+          reason: 'before_big_match',
+          nextOpp,
+          nextType: upcomingBig.type,
+          daysUntil: diffDays,
+          label: `🔄 强强对话前轮休（${diffDays}天后战${nextOpp}）`,
+          detail: `为备战 ${diffDays} 天后的焦点硬仗【${upcomingBig.oppName}】，主帅决定本场让你先坐替补席轮休蓄力！`,
+        };
+      }
+    }
+  }
+
+  // 条件 B：面对实力远弱于我方的弱旅进行阵容轮换
+  const myStr = Number(fixture.tempClubStrength || state.club?.strength || 75);
+  const oppStr = Number(fixture.oppStrength || 70);
+  const gap = myStr - oppStr;
+  if (gap >= (isGk ? 20 : 14)) {
+    const odds = isGk ? 20 : (gap >= 22 ? 56 : 42);
+    if (roll < odds) {
+      return {
+        reason: 'weak_opp',
+        gap,
+        label: `🔄 弱旅轮换轮休（实力领先 +${gap}）`,
+        detail: `对手【${fixture.oppName}】实力明显偏弱，主帅安排大轮换锻炼年轻替补，本场让你先在替补席待命！`,
+      };
+    }
+  }
+  return null;
+}
+
 // 创建一个互动比赛会话
 export function createMatchSession(state, fixture, tacticId = 'control', pressCtx = null, playingPosOverride = null) {
   const isStarter = state.club.roleStatus === 'starter' && state.player.injuryDays === 0;
@@ -1021,7 +1101,8 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
   const isCallUp = Boolean(fixture.isCallUp);
   const isStarterNow = (isCallUp ? (fixture.callUpRole === 'starter' || state.godMode) : isStarter) && state.player.injuryDays === 0;
   const isGkPos = playingPos === 'GK';
-  const startsOnBench = !state.godMode && !isStarterNow;
+  const rotation = evaluatePreMatchRotation(state, fixture, playingPos);
+  const startsOnBench = !state.godMode && (!isStarterNow || Boolean(rotation));
   // 门将极少常规换人：若开局坐替补席，按真实足坛设为「一门伤退 / 一门直红罚下」突发救急！
   const gkEmergencyReason = (isGkPos && startsOnBench) ? (Math.random() < 0.65 ? 'injury' : 'red_card') : null;
   // 德比战与宿命对决显著增加比赛事件密度（首发 7 次 / 替补 5 次 / 无敌模式德比 6 次）！
@@ -1079,6 +1160,11 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
     combosUsed: 0,
     startsOnBench,
     subbedOn: !startsOnBench,
+    subbedOff: false,
+    subbedOffReason: '',
+    usedSubOffOffer: false,
+    rotationReason: rotation?.reason || '',
+    rotationDetail: rotation?.detail || '',
     gkEmergencyReason,
     minute: 0,
     myGoals: 0,
@@ -1105,9 +1191,11 @@ export function createMatchSession(state, fixture, tacticId = 'control', pressCt
               : `🌟 跨级临时抽调！你代表【${myTeamName}】先坐替补席，静待主帅召唤登场！`
             : `🌟 跨级临时抽调！【${myTeamName}】直接委以首发重任，证明自己的机会来了！`
           : startsOnBench
-            ? isGkPos
-              ? `开球！本场你担任二门在替补席待命——除非首发门将伤退或直红，否则门将极少常规替补登场。`
-              : `开球！本场你先坐在替补席待命，紧盯场上局势随时准备替补登场！`
+            ? rotation
+              ? `${rotation.detail}`
+              : isGkPos
+                ? `开球！本场你担任二门在替补席待命——除非首发门将伤退或直红，否则门将极少常规替补登场。`
+                : `开球！本场你先坐在替补席待命，紧盯场上局势随时准备替补登场！`
           : `主裁判吹响开场哨！${myTeamName} vs ${fixture.oppName}（${fixture.type}）正式打响！`,
         type: 'info',
       },
@@ -1279,6 +1367,54 @@ export function stepMatchToNextEvent(state, session) {
       if (shiftEv) {
         session.usedTacticalShift = true;
         session.activeEvent = shiftEv;
+        return session;
+      }
+    }
+
+    // 🔄 比赛中被换下（大比分领先打卡轮休 / 体能透支 / 脚感冰凉状态不佳；门将与无敌模式不触发）
+    if (!state.godMode && !isGkSession && !session.usedSubOffOffer && !session.subbedOff && !session.inExtraTime && targetMin >= 62 && targetMin <= 84 && session.eventQueue.length >= 1 && (!session.startsOnBench || targetMin >= 78)) {
+      const leadNow = session.myGoals - session.oppGoals;
+      const isBigLead = leadNow >= 3;
+      const isLowStam = session.stamina <= 42;
+      const isPoorForm = session.rating <= 6.1 && targetMin >= 65;
+      const subChance = isBigLead ? 0.55 : isLowStam ? 0.5 : isPoorForm ? 0.38 : 0;
+      if (subChance > 0 && Math.random() < subChance) {
+        session.usedSubOffOffer = true;
+        const subReason = isBigLead ? 'big_lead' : isLowStam ? 'fatigue' : 'poor_form';
+        session.activeEvent = {
+          minute: targetMin,
+          tag: subReason === 'big_lead' ? '🔄 提前打卡 · 享受掌声' : subReason === 'fatigue' ? '🔄 体能警报 · 准备换人' : '🔄 战术换人 · 状态调整',
+          title: subReason === 'big_lead'
+            ? `场边举起换人牌！领先 ${session.myGoals}-${session.oppGoals}，主帅准备让你提前下班！`
+            : subReason === 'fatigue'
+              ? `你双手叉腰体能仅剩 ${session.stamina}，主帅示意换人保护身体！`
+              : `今天脚感冰凉（评分 ${session.rating.toFixed(1)}），主帅准备换人调整进攻节奏！`,
+          desc: '你可以服从安排提前被换下场休息（保留当前数据与评分，体能恢复），也可以咬牙向教练示意继续拼杀！',
+          choices: [
+            {
+              id: 'tactical_sub_off',
+              label: subReason === 'big_lead' ? '👏 击掌绕场致谢球迷，提前下场休息！' : '🔄 服从教练安排下场休息，信任队友！',
+              sub: '被换下场（保留本场数据/评分 · 体能 +10 · 避免受伤）',
+              stat: 'composure',
+              chance: 100,
+              kind: 'team',
+              highlightText: subReason === 'big_lead'
+                ? '大比分领先提前被换下，赢得全场起立鼓掌！'
+                : '服从战术安排被换下场休整',
+            },
+            {
+              id: 'stay_on_pitch',
+              label: '🙋 摆手示意：“教练，我还能踢！”',
+              sub: subReason === 'poor_form'
+                ? '尝试留在场上找回脚感（若教练坚持仍会被换下 · 体能 -6）'
+                : '争取打满全场刷数据（体能 -6）',
+              stat: 'stamina',
+              chance: subReason === 'poor_form' ? 52 : 78,
+              kind: 'team',
+              highlightText: '咬牙请缨拒绝提前轮休，拼劲拉满！',
+            },
+          ],
+        };
         return session;
       }
     }
@@ -1762,8 +1898,28 @@ export function resolveMatchChoice(state, session, choiceId) {
       banner = { kind: 'save', text: `坚持踢【${curName}】本位` };
     }
   } else {
-    // team / safe（若玩家主动选择「收手倒脚打卡下班」，清空后续突发事件直接稳稳收官！）
-    if (choice.id === 'no_mercy_stop') {
+    // team / safe（若玩家主动选择「收手倒脚打卡下班」或「被换下场」，清空后续突发事件直接收官！）
+    if (choice.id === 'tactical_sub_off') {
+      session.subbedOff = true;
+      session.subbedOffReason = 'tactical';
+      session.eventQueue = [];
+      session.stamina = clamp(session.stamina + 10, 20, 100);
+      session.log.unshift({ min: ev.minute, text: `🔄 ${ev.minute}' 第四官员举起换人牌，你与替补队友击掌离场休息（体能 +10）。`, type: 'info' });
+      banner = { kind: 'save', text: `🔄 ${ev.minute}' 被换下场休息！队友替你收官` };
+    } else if (choice.id === 'stay_on_pitch') {
+      if (success) {
+        session.stamina = clamp(session.stamina - 6, 20, 100);
+        applyRatingDelta(session, 0.15);
+        session.log.unshift({ min: ev.minute, text: `🙋 主帅见你眼神坚定便挥手放行：“好，继续留在场上！”（体能 -6）`, type: 'info' });
+        banner = { kind: 'save', text: '🔥 请缨成功！继续留在场上拼杀' };
+      } else {
+        session.subbedOff = true;
+        session.subbedOffReason = 'tactical';
+        session.eventQueue = [];
+        session.log.unshift({ min: ev.minute, text: `🔄 主帅摇摇头坚持换人！${ev.minute}' 你被换下场，只能在替补席目送队友踢完余下时间。`, type: 'info' });
+        banner = { kind: 'save', text: `🔄 主帅坚持换人！${ev.minute}' 被换下场` };
+      }
+    } else if (choice.id === 'no_mercy_stop') {
       session.eventQueue = [];
       applyRatingDelta(session, 0.2);
       session.log.unshift({ min: ev.minute, text: `🤝 听从主帅指示控球倒脚稳稳消耗时间，比赛再无波澜打卡下班！`, type: 'info' });
@@ -1776,18 +1932,34 @@ export function resolveMatchChoice(state, session, choiceId) {
     }
   }
 
-  // 小概率在激烈对抗/扑救中出现轻伤（结合玻璃人/神躯体质倍率）
+  // 小概率在激烈对抗/扑救中出现伤情（炸鱼无敌模式全免疫！较重伤情直接触发担架伤退下场！）
   const injuryTraitMult = state.player.injuryMult || 1;
-  if (!state.godMode && Math.random() < (session.tacticId === 'protect' ? 0.008 : 0.025) * injuryTraitMult * (1 - (state.trainers.physio || 0) * 0.14)) {
+  if (!state.godMode && !session.subbedOff && choice.id !== 'tactical_sub_off' && Math.random() < (session.tacticId === 'protect' ? 0.008 : 0.025) * injuryTraitMult * (1 - (state.trainers.physio || 0) * 0.14)) {
     session.injuryDays = randInt(5, 16);
-    const injText = getMatchPos(state, session) === 'GK'
-      ? `🩹 扑救落地手指/肩膀轻微挫伤，赛后需休养 ${session.injuryDays} 天。`
-      : `🩹 对抗中脚踝轻微扭伤，赛后需休养 ${session.injuryDays} 天。`;
-    session.log.unshift({ min: ev.minute, text: injText, type: 'opp-goal' });
+    const isGkInj = getMatchPos(state, session) === 'GK';
+    if (session.injuryDays >= 7) {
+      session.subbedOff = true;
+      session.subbedOffReason = 'injury';
+      session.eventQueue = [];
+      session.log.unshift({
+        min: ev.minute,
+        text: isGkInj
+          ? `🚑 扑救落地重重撞在门柱上无法坚持！替补二门紧急戴手套换下你伤退离场（预计休养 ${session.injuryDays} 天）。`
+          : `🚑 对抗中倒地痛苦捂腿无法坚持！医疗组抬出担架护送你伤退下场（预计休养 ${session.injuryDays} 天）。`,
+        type: 'opp-goal',
+      });
+      banner = { kind: 'miss', text: `🚑 伤退离场！预计休养 ${session.injuryDays} 天` };
+    } else {
+      const injText = isGkInj
+        ? `🩹 扑救落地手指/肩膀轻微挫伤，咬牙坚持踢完，赛后需休养 ${session.injuryDays} 天。`
+        : `🩹 对抗中脚踝轻微扭伤，缠上绷带坚持踢完，赛后需休养 ${session.injuryDays} 天。`;
+      session.log.unshift({ min: ev.minute, text: injText, type: 'opp-goal' });
+    }
   }
 
-  // 炸鱼模式免疫一切红黄牌，并保留至少一次爆笑冲突事件
+  // 炸鱼模式免疫一切红黄牌与伤病，并保留至少一次爆笑冲突事件
   if (state.godMode) {
+    session.injuryDays = 0;
     session.yellow = 0;
     session.red = 0;
   }
@@ -1798,7 +1970,7 @@ export function resolveMatchChoice(state, session, choiceId) {
   const comboChance = state.godMode ? 0.72 : session.isRivalMatch ? 0.55 : 0.45;
   const goalCapNow = session.noMercyMode ? 15 : 10;
   const canComboGoal = !state.godMode || session.myGoals < goalCapNow;
-  const canTriggerCombo = choice.isSkill && success && !choice.isCombo && session.red === 0
+  const canTriggerCombo = choice.isSkill && success && !choice.isCombo && session.red === 0 && !session.subbedOff
     && (session.combosUsed || 0) < comboLimit && Math.random() < comboChance;
 
   if (canTriggerCombo && isGkPos && choice.kind === 'save') {
@@ -2076,8 +2248,9 @@ export function finishMatch(session, state = null) {
     session.inExtraTime = false;
     session.extraTimeDone = true;
   }
+  const offPitch = session.red > 0 || Boolean(session.subbedOff);
   // 阶段 1：常规 90 分钟淘汰赛 / 两回合次回合总比分战平 → 开启真正可踢的 30 分钟加时赛（91'–120'）！
-  if (state && isKoTie && aggMy === aggOpp && !session.extraTimeDone && !session.shootoutDone && session.red === 0) {
+  if (state && isKoTie && aggMy === aggOpp && !session.extraTimeDone && !session.shootoutDone && !offPitch) {
     session.minute = 90;
     session.inExtraTime = true;
     session.activeEvent = null;
@@ -2099,25 +2272,28 @@ export function finishMatch(session, state = null) {
     });
     return session;
   }
-  // 若球员已被红牌罚下且淘汰赛/决赛当前仍战平 → 不能继续亲自踢加时或点球，由少打一人的队友在场外模拟加时+点球分胜负，并保证写入 finalResult！
-  if (state && session.red > 0 && isKoTie && aggMy === aggOpp && !session.shootoutDone) {
+  // 若球员已红牌罚下或已被换下/伤退且淘汰赛/决赛仍战平 → 由队友在场外完成加时+点球大战，绝不卡死或错判！
+  if (state && offPitch && isKoTie && aggMy === aggOpp && !session.shootoutDone) {
     session.shootoutDone = true;
-    const soWon = Math.random() < 0.42;
+    const isRedOff = session.red > 0;
+    const isInjOff = session.subbedOffReason === 'injury';
+    const soWon = Math.random() < (isRedOff ? 0.42 : 0.52);
     session.soWon = soWon;
     if (soWon) session.myGoals += 1;
     else session.oppGoals += 1;
+    const prefix = isRedOff ? '🟥 你已被红牌罚下离场！少打一人的队友' : isInjOff ? '🚑 你伤退离场后队友' : '🔄 你提前被换下场后队友';
     session.log.unshift({
       min: session.minute,
-      text: `🟥 你已被红牌罚下离场！少打一人的队友苦战至点球大战，最终${soWon ? '奇迹般顶住压力胜出' : '遗憾惜败'}（终场记分 ${session.myGoals}-${session.oppGoals}）！`,
+      text: `${prefix}苦战至点球大战，最终${soWon ? '顶住压力惊险胜出' : '遗憾惜败'}（终场记分 ${session.myGoals}-${session.oppGoals}）！`,
       type: soWon ? 'goal' : 'opp-goal',
     });
     session.lastBanner = {
       kind: soWon ? 'goal' : 'miss',
-      text: soWon ? '🟥 染红离场 · 队友奇迹点球胜出！' : '🟥 染红离场 · 队友惜败点球大战',
+      text: `${isRedOff ? '🟥 染红离场' : isInjOff ? '🚑 伤退离场' : '🔄 被换下场'} · 队友点球${soWon ? '胜出！' : '惜败'}`,
     };
   }
-  // 阶段 2：加时赛 120 分钟仍战平（仅在未被红牌罚下时由玩家亲自踢点球！）→ 开启 5 轮「九宫格点球大战」！
-  if (state && session.red === 0 && !session.shootoutDone && isKoTie && aggMy === aggOpp) {
+  // 阶段 2：加时赛 120 分钟仍战平（仅在仍在场上时由玩家亲自踢点球！）→ 开启 5 轮「九宫格点球大战」！
+  if (state && !offPitch && !session.shootoutDone && isKoTie && aggMy === aggOpp) {
     session.minute = 120;
     session.activeEvent = null;
     session.pendingCelebration = null;
@@ -2150,13 +2326,13 @@ export function finishMatch(session, state = null) {
   }
   const aggMyEnd = isLeg2Tie ? (Number(f.firstLegMy || 0) + session.myGoals) : session.myGoals;
   const aggOppEnd = isLeg2Tie ? (Number(f.firstLegOpp || 0) + session.oppGoals) : session.oppGoals;
-  session.minute = (session.extraTimeDone || session.inExtraTime || (session.shootoutDone && session.red === 0)) ? 120 : (session.red > 0 ? session.minute : 90);
+  session.minute = (session.extraTimeDone || session.inExtraTime || (session.shootoutDone && !offPitch)) ? 120 : (offPitch ? session.minute : 90);
   session.finished = true;
   session.activeEvent = null;
   session.pendingCelebration = null;
   // 对标 WhoScored 真实梅西尺度（梅西生涯约 13~14% 比赛拿 10.0：戴帽 / 2球1助 / 1球2助 / 4球 / 门将零封神扑夜！）
   const isGkEnd = getMatchPos(state, session) === 'GK';
-  const messiNight = session.red === 0 && session.myGoals >= session.oppGoals && (
+  const messiNight = session.red === 0 && session.subbedOffReason !== 'injury' && session.myGoals >= session.oppGoals && (
     session.pGoals >= 3
     || (session.pGoals >= 2 && session.pAssists >= 1)
     || (session.pGoals >= 1 && session.pAssists >= 2)
@@ -2191,6 +2367,8 @@ export function finishMatch(session, state = null) {
     yellow: session.yellow,
     red: session.red,
     injuryDays: session.injuryDays,
+    subbedOff: Boolean(session.subbedOff),
+    subbedOffReason: session.subbedOffReason || '',
     highlights: session.highlights,
     allOutRival: Boolean(session.allOutRival),
     noMercyMode: Boolean(session.noMercyMode),

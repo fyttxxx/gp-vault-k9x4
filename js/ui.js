@@ -42,7 +42,7 @@ import {
   ensureEndorsementContracts,
   searchLiveMarketPlayers,
 } from './engine.js';
-import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext } from './match.js';
+import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext, evaluatePreMatchRotation } from './match.js';
 import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
 import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js';
 import { WORLD_LEAGUES } from './leagues.js';
@@ -4036,6 +4036,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
   const senior = !isNat && canFormRivalry(state, fixture);
   const rivalHeat = senior ? (state.rivals?.clubs?.[fixture.oppName]?.heat || 0) : 0;
   const isRival = senior && (rivalHeat >= 50 || fixture.type.includes('德比'));
+  const rotationPlan = evaluatePreMatchRotation(state, fixture, selectedMatchPos);
   return `
     <div class="modal-card">
       <div class="modal-header orange">
@@ -4044,6 +4045,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
       </div>
       <div class="modal-body">
         ${(state.player.injuryDays || 0) > 0 ? `<div class="goal-banner" style="background:linear-gradient(90deg,#991b1b,#dc2626);font-size:12.5px">🏥 伤缺 ${state.player.injuryDays} 天 · 队医禁止登场！请让队友代踢跳过本场，或前往「度假回血 / 商业·瑞士康复」治疗。</div>` : ''}
+        ${rotationPlan ? `<div class="goal-banner" style="background:linear-gradient(90deg,#1d4ed8,#0f766e);font-size:12.5px">${esc(rotationPlan.label)} · ${esc(rotationPlan.detail)}</div>` : ''}
         ${getSuspendMatchesLeft(state, fixture) > 0 ? `<div class="goal-banner" style="background:linear-gradient(90deg,#7f1d1d,#b91c1c);font-size:12.5px">🟥 红牌停赛中（${getSuspendBucketLabel(getFixtureSuspendBucket(fixture))}剩余 ${getSuspendMatchesLeft(state, fixture)} 场）· 禁止登场！请由队友代踢观战以消耗停赛场数。</div>` : ''}
         ${isCallUp ? `<div class="goal-banner" style="background:linear-gradient(90deg,#4c27a3,#a05a10);font-size:12px">🌟 临时抽调出战！${esc(fixture.callUpReason || '代表上级梯队驰援')} · 本场不计入原梯队积分榜，额外津贴 +${formatMoney(fixture.tempBonus || 0)}</div>` : ''}
         ${fixture.isOwnerDerby ? `<div class="goal-banner" style="background:linear-gradient(90deg,#5b21b6,#d97706);font-size:12.5px">👑 欧冠老板德比！你即将在欧战赛场亲手对决自己创立的俱乐部【${esc(fixture.oppName)}】！</div>` : ''}
@@ -4080,6 +4082,11 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
                 : '临时抽调 · 替补奇兵（先坐替补席，约58\'替补登场！）';
             }
             if (state.godMode && state.club.roleStatus !== 'starter') return '⚡ 炸鱼特权强制首发（原为替补）';
+            if (rotationPlan) {
+              return isGkPos
+                ? `${rotationPlan.label}（替补二门轮休 · 遇突发情况才上）`
+                : `${rotationPlan.label}（本场替补待命 · 约60'视局势替补登场）`;
+            }
             if (state.club.roleStatus === 'starter') return '首发主力（预计5次关键突发事件）';
             if (state.club.roleStatus === 'sub') {
               return isGkPos
