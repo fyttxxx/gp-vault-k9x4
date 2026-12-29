@@ -1897,10 +1897,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.7.1';
+export const APP_VERSION = 'v1.7.2';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.7.2',
+    tag: '修复',
+    title: '彻底修复 2037 年福登仅 27 岁等真实球星年龄冻龄/错位 bug',
+    items: [
+      '修复背景世界转会（runWorldBackgroundTransfers）、窗口AI引援（runClubWindowTransfers）、队长举荐、收购俱乐部与转会建队等多处直接读取 2026 静态原始年龄并打上新赛季年份标签的 bug。',
+      '新增真实球星 2026 基准年龄锚定函数（getCanonicalRealAge）：全站市场、国家队、现效力球队及私人俱乐部中的真实球员年龄严格等于「2026年龄 + (当前年份-2026)」（如 2037 年福登必为 37 岁），并在读取老存档时自动修正历史错乱年龄。',
+    ],
+  },
   {
     ver: 'v1.7.1',
     tag: '优化',
