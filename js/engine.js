@@ -3226,6 +3226,29 @@ export function pruneUnqualifiedCupFixtures(state) {
   if (removed.length) {
     addLog(state, `🧹 【赛程资格校准】已移除不符合【${clubName}】上季夺冠/排名资格的未开赛杯赛：${[...new Set(removed)].join('、')}。`);
   }
+  // 同步错开老存档中紧贴国家队比赛日（±3天内）的未开赛俱乐部赛，杜绝“昨天踢日本、今天踢德比”
+  const natFixDates = state.fixtures.filter((f) => f && f.isNationalMatch && f.date).map((f) => f.date);
+  if (natFixDates.length) {
+    const used = new Set(state.fixtures.filter((f) => f && f.date).map((f) => f.date));
+    const dayGap = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
+    let moved = 0;
+    state.fixtures.forEach((f) => {
+      if (!f || f.played || f.isNationalMatch || !f.date) return;
+      const clash = natFixDates.find((nd) => Math.abs(dayGap(f.date, nd)) <= 3);
+      if (!clash) return;
+      used.delete(f.date);
+      let nextDt = addDays(clash, 4);
+      let g = 0;
+      while ((used.has(nextDt) || natFixDates.some((nd) => Math.abs(dayGap(nextDt, nd)) <= 3)) && g < 20) {
+        nextDt = addDays(nextDt, 3);
+        g += 1;
+      }
+      f.date = nextDt;
+      used.add(nextDt);
+      moved += 1;
+    });
+    if (moved > 0) state.fixtures.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
   return removed;
 }
 
@@ -3706,15 +3729,27 @@ function generateSeasonLeagueAndFixtures(club, year, playerAge = 18, nat = null,
     fixtures.push(...buildMegaCwcGroupFixtures(tourYear, club.name));
   }
 
-  // 全局赛程防撞车：国家队/决赛/洲际杯锁定日期，冲突的常规赛顺延 +3 天，杜绝同日双赛！
+  // 全局赛程防撞车：国家队比赛日锁定（FIFA 国际比赛周前后 ±3 天不排俱乐部比赛！），杜绝“昨天踢日本、今天踢曼市德比”！
+  const dateDiffDays = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
   const prio = (f) => (f.isNationalMatch || f.isCupFinal || f.cupGroup === 'mega_cwc_group') ? 0 : (f.cupGroup ? 1 : 2);
   fixtures.sort((a, b) => a.date.localeCompare(b.date) || prio(a) - prio(b));
+  const natDates = fixtures.filter((f) => f.isNationalMatch && f.date).map((f) => f.date);
   const usedDates = new Set();
   fixtures.forEach((f) => {
     let dt = f.date;
     let guard = 0;
-    while (usedDates.has(dt) && guard < 20) {
-      dt = addDays(dt, prio(f) === 0 ? 1 : 3);
+    while (guard < 30) {
+      let clashNat = null;
+      if (!f.isNationalMatch) {
+        clashNat = natDates.find((nd) => Math.abs(dateDiffDays(dt, nd)) <= 3);
+      }
+      if (clashNat) {
+        dt = addDays(clashNat, 4);
+      } else if (usedDates.has(dt)) {
+        dt = addDays(dt, prio(f) === 0 ? 1 : 3);
+      } else {
+        break;
+      }
       guard += 1;
     }
     f.date = dt;
@@ -7112,7 +7147,29 @@ export function commitMatchResult(state, fixture, result) {
     isWon,
     playerPos: state.player.position,
   });
-  if (fixture.isOwnerDerby || (state.empire?.ownedClubs || [state.empire?.ownedClub]).filter(Boolean).some((c) => c.name === fixture.oppName && c.name !== state.club.name)) {
+  const oppOwnedClubs = [...(state.empire?.ownedClubs || []), state.empire?.ownedClub].filter((c) => c && c.name === fixture.oppName && c.name !== state.club.name);
+  if (fixture.isOwnerDerby || oppOwnedClubs.length > 0) {
+    // 同步把真实「老板德比」比分写回对应私人俱乐部战报（例如曼城 6-0 巴萨 → 巴萨私队显示 欧冠·负 0-6 vs 曼彻斯特城！）
+    const seenOc = new Set();
+    oppOwnedClubs.forEach((oClub) => {
+      if (seenOc.has(oClub)) return;
+      seenOc.add(oClub);
+      if (!Array.isArray(oClub.recentMatches)) oClub.recentMatches = [];
+      const compShort = String(fixture.cupLabel || fixture.type || '欧冠').replace(/联赛阶段.*|16强|8强|半决赛|决赛|·老板德比/g, '').trim() || '欧冠';
+      const dup = oClub.recentMatches.some((m) => m && m.date === fixture.date && m.opp === state.club.name);
+      if (!dup) {
+        oClub.recentMatches.unshift({
+          comp: compShort,
+          score: `${oppGoals}-${myGoals}`,
+          tag: oppGoals > myGoals ? '胜' : oppGoals === myGoals ? '平' : '负',
+          opp: state.club.name,
+          date: fixture.date,
+          scorer: '',
+          isOwnerDerby: true,
+        });
+        oClub.recentMatches = oClub.recentMatches.slice(0, 6);
+      }
+    });
     headline = `【足坛奇景·老板德比】${state.player.name}代表${state.club.shortName}在${fixture.type}中 ${myGoals}-${oppGoals} 对决自己控股的【${fixture.oppName}】，赛后笑称：“赢了心疼公账，输了心疼奖杯！”`;
     state.player.fame += 22;
     state.player.followers += 180000;
@@ -9159,10 +9216,26 @@ function normalizeOwnedClub(state, oc, idx = 0) {
   if (!oc.country) {
     oc.country = inferClubCountry({ name: oc.originClubName || oc.name }, state.nat);
   }
-  if (!oc.leaguePool || !LEAGUE_META_MAP[oc.leaguePool]) {
+  const poolCountryNow = oc.leaguePool ? LEAGUE_META_MAP[oc.leaguePool]?.country : null;
+  if (!oc.leaguePool || !LEAGUE_META_MAP[oc.leaguePool] || (poolCountryNow && poolCountryNow !== oc.country)) {
     const cp = getCountryPyramid(oc.country);
-    const mapIdx = clamp(oc.leagueIdx || 0, 0, cp.chain.length - 1);
-    oc.leaguePool = cp.chain[mapIdx];
+    if (poolCountryNow && poolCountryNow !== oc.country) {
+      // 修复旧版 finalizeSeason 误把当前效力母队联赛(如巴萨西甲)写入其他控股队(如英格兰威林联)导致“英格兰球队踢西甲”的严重 bug！
+      const curTeamOvr = calcOwnedClubTeamOvr(oc);
+      let bestPool = cp.chain[0];
+      let bestDiff = Infinity;
+      cp.chain.forEach((pk) => {
+        const bStr = LEAGUE_META_MAP[pk]?.baseStr ?? 65;
+        const d = Math.abs(curTeamOvr - bStr);
+        if (d < bestDiff) { bestDiff = d; bestPool = pk; }
+      });
+      oc.leaguePool = bestPool;
+      oc.played = 0; oc.wins = 0; oc.draws = 0; oc.losses = 0; oc.pts = 0; oc.estRank = 10;
+      oc.recentMatches = [];
+    } else {
+      const mapIdx = clamp(oc.leagueIdx || 0, 0, cp.chain.length - 1);
+      oc.leaguePool = cp.chain[mapIdx];
+    }
   }
   oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
   if (!oc.localSeeded && oc.roster.length < 8) {
@@ -10027,6 +10100,28 @@ export function syncAllOwnedClubsProgress(state) {
   let total = 0;
   allOwned.forEach((oc) => {
     total += syncOwnedClubProgressToDate(state, oc);
+    // 回填老存档里已踢完的「老板德比」真实比分到对应私人俱乐部战报（例如 2035-11-26 曼城 6-0 巴萨 → 巴萨显示 欧冠·负 0-6 vs 曼彻斯特城）
+    if (!isPlayingForOwnedClub(state, oc) && Array.isArray(state?.fixtures)) {
+      if (!Array.isArray(oc.recentMatches)) oc.recentMatches = [];
+      state.fixtures.forEach((f) => {
+        if (!f || !f.played || !f.result || f.oppName !== oc.name) return;
+        const compShort = String(f.cupLabel || f.type || '欧冠').replace(/联赛阶段.*|16强|8强|半决赛|决赛|·老板德比/g, '').trim() || '欧冠';
+        const exists = oc.recentMatches.some((m) => m && ((m.date && m.date === f.date) || (m.isOwnerDerby && m.opp === state.club?.name && m.comp === compShort)));
+        if (exists) return;
+        const gf = Number(f.result.oppGoals) || 0;
+        const ga = Number(f.result.myGoals) || 0;
+        oc.recentMatches.unshift({
+          comp: compShort,
+          score: `${gf}-${ga}`,
+          tag: gf > ga ? '胜' : gf === ga ? '平' : '负',
+          opp: state.club?.name || '对手',
+          date: f.date,
+          scorer: '',
+          isOwnerDerby: true,
+        });
+      });
+      if (oc.recentMatches.length > 6) oc.recentMatches = oc.recentMatches.slice(0, 6);
+    }
   });
   return total;
 }
@@ -11005,8 +11100,9 @@ export function finalizeSeason(state) {
       promoRelMsg = `🚀 冲顶成功！本季高居第 ${myRank} 名，下季率【${state.club.name}】强势升入【${pyr.upName}】（升级奖金周薪 +25%）！`;
       addLog(state, promoRelMsg);
     } else {
-      if (isPlayingOwnClub && curLeagueInfo.pool && LEAGUE_PYRAMID[curLeagueInfo.pool]) {
-        state.empire.ownedClub.leaguePool = curLeagueInfo.pool;
+      if (isPlayingOwnClub && playingOwnClubObj && curLeagueInfo.pool && LEAGUE_PYRAMID[curLeagueInfo.pool]) {
+        // 严格只更新主角正在效力的那一家控股俱乐部（修复误把巴萨西甲写入当前选中英格兰威林联的严重串台 bug！）
+        playingOwnClubObj.leaguePool = curLeagueInfo.pool;
         state.club.leaguePoolOverride = curLeagueInfo.pool;
       }
       const notes = [];
