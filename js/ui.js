@@ -43,7 +43,7 @@ import {
   searchLiveMarketPlayers,
 } from './engine.js';
 import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext, evaluatePreMatchRotation } from './match.js';
-import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
+import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getPlayerNationalities, getAcquirableNationalities, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
 import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js';
 import { WORLD_LEAGUES } from './leagues.js';
 import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js';
@@ -314,15 +314,21 @@ export function renderSetupScreen(setup, slotsInfo = null, activeSlot = 1) {
       </div>
 
       <div class="form-field">
-        <label class="form-label" for="setup-second-nat">第二国籍（可选 · 双国籍球员，仅可代表一国出战！）</label>
-        <select id="setup-second-nat" class="select-input">
-          <option value="" ${!setup.secondNatCode ? 'selected' : ''}>无（单一国籍）</option>
-          ${NATIONALITIES.filter((n) => n.code !== setup.natCode).map((n) => `
-            <option value="${n.code}" ${setup.secondNatCode === n.code ? 'selected' : ''}>
-              ${n.name}（FIFA第${n.fifaRank}位 · 未代表成年队前可切换）
-            </option>
-          `).join('')}
-        </select>
+        <div class="form-label">
+          <span>额外国籍（可选 · 多国籍护照，最多再选 6 个）</span>
+          <span class="small muted">${(setup.extraNatCodes || []).length ? `已选 ${(setup.extraNatCodes || []).length + 1} 国籍` : '单一国籍'}</span>
+        </div>
+        <div class="pos-pick-grid" style="grid-template-columns:repeat(auto-fill,minmax(74px,1fr))">
+          ${NATIONALITIES.filter((n) => n.code !== setup.natCode).map((n) => {
+            const on = (setup.extraNatCodes || []).includes(n.code);
+            return `
+              <button type="button" class="pos-pick-btn ${on ? 'active' : ''}" style="${on ? 'background:var(--navy);border-color:var(--ink);color:#fff' : ''}" data-action="setup-extra-nat" data-code="${n.code}">
+                <div style="display:flex;align-items:center;justify-content:center;gap:3px">${renderFlagSvg(n.name, 14)}<span>${n.name}</span></div>
+                <div style="font-size:10px;opacity:.8">${on ? '✓已持' : `#${n.fifaRank}`}</div>
+              </button>
+            `;
+          }).join('')}
+        </div>
       </div>
 
       <div class="form-field mb-0">
@@ -541,7 +547,13 @@ export function renderAttrTab(state) {
             ${p.injuryDays > 0 ? `<span class="pill pill-red">伤缺 ${p.injuryDays}天</span>` : ''}
             ${getTotalSuspensions(state) > 0 ? `<span class="pill pill-red">🟥 停赛 ${getTotalSuspensions(state)}场</span>` : ''}
           </div>
-          <div class="hero-sub">${renderFlagSvg(nat.name, 20)} ${esc(nat.name)}${p.secondNatName ? ` / ${renderFlagSvg(p.secondNatName, 18)} ${esc(p.secondNatName)}双国籍` : ''} · ${p.age}岁 · ${renderClubCrestSvg(state.club.name, 18)} ${esc(state.club.name)}${p.familyName ? ` · ${esc(p.familyName)}` : ''}</div>
+          <div class="hero-sub">${(() => {
+            const held = getPlayerNationalities(state);
+            if (held.length <= 1) return `${renderFlagSvg(nat.name, 20)} ${esc(nat.name)}`;
+            const flags = held.slice(0, 4).map((x) => renderFlagSvg(x.name, 17)).join(' ');
+            const label = held.length === 2 ? `${nat.name}/${held[1].name}双国籍` : `${held.length}国籍(${held.slice(0, 3).map((x) => x.name).join('/')}${held.length > 3 ? '…' : ''})`;
+            return `${flags} ${esc(label)}`;
+          })()} · ${p.age}岁 · ${renderClubCrestSvg(state.club.name, 18)} ${esc(state.club.name)}${p.familyName ? ` · ${esc(p.familyName)}` : ''}</div>
           ${p.heightCm ? `<div class="small muted tabular" style="margin-top:2px">${p.heightCm}cm · ${p.weightKg}kg · ${esc(p.bodyTypeName || '')} · ${esc(p.preferredFootName || '右脚')}</div>` : ''}
         </div>
       </div>
@@ -1962,30 +1974,71 @@ export function renderNationalTab(state) {
 
       <div class="card">
         <div class="card-head">
-          <span class="badge-navy">🛂 双国籍 / 归化国家队抉择</span>
-          ${p.capTied ? `<span class="pill pill-red">🔒 已锁定唯一国家队</span>` : `<span class="pill pill-green">可切换</span>`}
+          <span class="badge-navy">🛂 多国籍护照 / 归化国家队抉择</span>
+          ${p.capTied ? `<span class="pill pill-red">🔒 已锁定唯一国家队</span>` : `<span class="pill pill-green">可切换代表队</span>`}
         </div>
-        <p class="small muted mb-6">
-          ${p.secondNatName ? `你拥有 <strong>${esc(n.name)} / ${esc(p.secondNatName)}</strong> 双国籍！` : `当前单一国籍：<strong>${esc(n.name)}</strong>。`}
-          ${p.capTied
-            ? `由于你已年满 18 岁并代表【${esc(n.name)}】出战成年国家队正式比赛，按 FIFA 规则<strong>终身锁定只能代表【${esc(n.name)}】出战！</strong>`
-            : `代表任一国家出战 <strong>成年国际比赛（≥18岁）前</strong>，可在双国籍或效力满 5 季的归化国家间任选其一，一旦出场立即锁死！`
-          }<br/>
-          联赛效力累计：${Object.entries(leagueMap).map(([k, v]) => `<strong>${esc(k)} ${v}季</strong>`).join(' · ') || '暂无记录'}
-        </p>
-        ${natOpts.length ? `
-          <div class="stat-list">
-            ${natOpts.map((opt) => `
-              <div class="skill-card unlocked">
-                <div class="skill-head">
-                  <div class="skill-title">${opt.isDual ? '🪪 双国籍直通' : '🌍 归化'} → ${renderFlagSvg(opt.name, 18)}【${esc(opt.name)}】</div>
-                  <span class="pill pill-diamond">FIFA第${opt.fifaRank}${opt.isDual ? '' : ` · 效力${opt.seasonsPlayed}季`}</span>
+        ${(() => {
+          const heldNats = getPlayerNationalities(state);
+          const acqNats = getAcquirableNationalities(state);
+          return `
+            <p class="small muted mb-6">
+              已持 <strong>${heldNats.length} 本国籍护照</strong>：${heldNats.map((x) => `<strong>${esc(x.name)}${x.isActive ? '(当前)' : ''}</strong>`).join(' / ')}。
+              ${p.capTied
+                ? `你已代表【${esc(n.name)}】出战成年国家队正式比赛，按 FIFA 规则<strong>终身锁定代表【${esc(n.name)}】</strong>，但效力满 5 季仍可继续申领多国护照！`
+                : `代表任一国家出战 <strong>成年国际比赛（≥18岁）前</strong>，可在已持多国籍或效力满 5 季的归化国家间任选其一，且切换时永久保留所有已持护照！`
+              }<br/>
+              联赛效力累计：${Object.entries(leagueMap).map(([k, v]) => `<strong>${esc(k)} ${v}季</strong>`).join(' · ') || '暂无记录'}
+            </p>
+            <div class="stat-list mb-6">
+              ${heldNats.map((hn) => `
+                <div class="flex-between" style="padding:6px 8px;border:1.5px solid ${hn.isActive ? 'var(--navy)' : 'rgba(23,26,28,.12)'};border-radius:8px;background:${hn.isActive ? '#fff8e1' : 'var(--bg-soft)'};gap:6px;flex-wrap:wrap">
+                  <div class="small" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                    ${renderFlagSvg(hn.name, 18)}
+                    <strong>${esc(hn.name)}</strong>
+                    <span class="pill ${hn.isActive ? 'pill-gold' : 'pill-soft'}" style="font-size:10px">${hn.isActive ? '当前效力' : '已持护照'}</span>
+                    <span class="pill pill-diamond tabular" style="font-size:10px">FIFA#${hn.fifaRank}</span>
+                  </div>
+                  <div class="btn-row" style="gap:4px">
+                    <button class="btn btn-sm" data-action="preview-nat-squad" data-code="${hn.code}" type="button">👀 看阵容</button>
+                    ${!hn.isActive && !p.capTied ? `<button class="btn btn-sm btn-orange" data-action="switch-nat" data-code="${hn.code}" type="button">改代表</button>` : ''}
+                  </div>
                 </div>
-                <button class="btn btn-sm btn-orange" data-action="switch-nat" data-code="${opt.code}" type="button">改代表【${esc(opt.name)}】出战！</button>
+              `).join('')}
+            </div>
+            ${acqNats.length ? `
+              <div class="stat-list mb-6">
+                ${acqNats.map((opt) => `
+                  <div class="skill-card unlocked">
+                    <div class="skill-head">
+                      <div class="skill-title">🛂 入籍申领新护照 → ${renderFlagSvg(opt.name, 18)}【${esc(opt.name)}】</div>
+                      <span class="pill pill-green">效力${opt.seasonsPlayed}季</span>
+                    </div>
+                    <div class="btn-row">
+                      <button class="btn btn-sm" data-action="preview-nat-squad" data-code="${opt.code}" type="button">👀 看阵容</button>
+                      <button class="btn btn-sm btn-orange" data-action="acquire-nat" data-code="${opt.code}" type="button">申领【${esc(opt.name)}】护照</button>
+                    </div>
+                  </div>
+                `).join('')}
               </div>
-            `).join('')}
-          </div>
-        ` : !p.capTied ? `<p class="small muted mb-0">暂无其他可选国家队。可在开局选双国籍，或在外国联赛踢满 5 季解锁归化！</p>` : ''}
+            ` : ''}
+            ${natOpts.filter((opt) => !opt.isDual).length ? `
+              <div class="stat-list">
+                ${natOpts.filter((opt) => !opt.isDual).map((opt) => `
+                  <div class="skill-card unlocked">
+                    <div class="skill-head">
+                      <div class="skill-title">🌍 归化 → ${renderFlagSvg(opt.name, 18)}【${esc(opt.name)}】</div>
+                      <span class="pill pill-diamond">FIFA第${opt.fifaRank} · 效力${opt.seasonsPlayed}季</span>
+                    </div>
+                    <div class="btn-row">
+                      <button class="btn btn-sm" data-action="preview-nat-squad" data-code="${opt.code}" type="button">👀 看阵容</button>
+                      <button class="btn btn-sm btn-orange" data-action="switch-nat" data-code="${opt.code}" type="button">改代表【${esc(opt.name)}】出战！</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : !p.capTied && heldNats.length <= 1 ? `<p class="small muted mb-0">暂无其他可选国家队。可在开局勾选多国籍，或在外国联赛踢满 5 季解锁归化与新护照！</p>` : ''}
+          `;
+        })()}
       </div>
 
       <div class="card">
@@ -4024,6 +4077,44 @@ export function renderProfileTab(state) {
     ${renderHonorSection('badge-orange', '🎖️ 个人荣誉', honorBuckets.personal, '暂无个人奖项——刷爆进球助攻、拿金靴/MVP/金童奖或金球奖就会陈列于此！', '#e67e22')}
     ${renderHonorSection('badge-navy', '🏟️ 俱乐部荣誉', honorBuckets.club, '暂无俱乐部奖杯——随队赢下联赛、国内杯赛、欧冠/亚冠或世俱杯就会陈列于此！', '#1d3557')}
     ${renderHonorSection('badge-navy', '🌍 国家队荣誉', honorBuckets.national, '暂无国家队荣誉——代表国青/国奥/成年队赢下世界杯、洲际杯、奥运或亚运奖牌就会陈列于此！', '#1f6430')}
+  `;
+}
+
+export function renderNatSquadPreviewModal(state, natCode) {
+  const natObj = NATIONALITIES.find((x) => x.code === natCode || x.name === natCode) || state.nat;
+  const sq = getNationalTeamSquad(state, natObj);
+  const lineMeta = [
+    ['GK', '🧤 门将'],
+    ['DEF', '🛡️ 后卫'],
+    ['MID', '⚙️ 中场'],
+    ['ATT', '⚔️ 前锋'],
+  ];
+  return `
+    <div class="modal-card">
+      <div class="modal-header navy">
+        <span class="modal-title">${renderFlagSvg(natObj.name, 20)} ${esc(natObj.name)} · 真实 23 人大名单</span>
+        <button class="icon-btn" data-action="close-modal" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="small muted">FIFA 第 <strong>${natObj.fifaRank}</strong> 位 · 23人均评 <strong>${sq.avgOvr.toFixed(1)}</strong> · 主力11人 <strong>${sq.starterAvgOvr.toFixed(1)}</strong> · 综合强度 <strong>${sq.derivedStrength}</strong> · 真实球员 <strong>${sq.realCount}/${sq.players.length}</strong>（已剔除退出国家队老将）</div>
+        ${lineMeta.map(([key, title]) => {
+          const list = sq.groups[key] || [];
+          return `
+            <div class="card compact">
+              <div class="card-head"><span class="badge-navy">${title}</span><span class="pill pill-soft tabular">${list.length}人</span></div>
+              <div class="stat-list">
+                ${list.map((tm) => `
+                  <div class="flex-between" style="padding:5px 7px;border-radius:6px;background:var(--bg-soft);font-size:12px">
+                    <span><strong>${esc(tm.name)}</strong> <span class="pill pill-soft tabular" style="font-size:10px">${esc(tm.pos)} · ${tm.ovr}</span> ${tm.real ? '<span class="pill pill-soft" style="font-size:9.5px">真实</span>' : tm.isRegen ? '<span class="pill pill-green" style="font-size:9.5px">新生代</span>' : ''}</span>
+                    <span class="small muted">${tm.age}岁 · ${esc(tm.club)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
   `;
 }
 

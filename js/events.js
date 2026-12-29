@@ -666,7 +666,7 @@ export const CAREER_EVENTS = [
     id: 'german_training_clock',
     minAge: 16, maxAge: 39, weight: 12, once: false,
     tag: '效率名场面',
-    condition: (s) => s.nat?.code === 'DE' || s.secondNatCode === 'DE' || /德甲|德乙/.test(s.club?.league || '') || /拜仁|多特|勒沃库森|莱比锡/.test(s.club?.name || '') || Boolean(s.noMercyUnlocked),
+    condition: (s) => s.nat?.code === 'DE' || s.player?.secondNatCode === 'DE' || s.secondNatCode === 'DE' || (Array.isArray(s.player?.extraNatCodes) && s.player.extraNatCodes.includes('DE')) || /德甲|德乙/.test(s.club?.league || '') || /拜仁|多特|勒沃库森|莱比锡/.test(s.club?.name || '') || Boolean(s.noMercyUnlocked),
     title: '德国助教拿着秒表规定：吃午饭不准超过 18 分 30 秒',
     desc: () => `你刚想多夹一块薯条，助教眼神像激光扫描仪一样盯了过来：“效率！精确！多嚼两口会拖慢 0.3% 的消化恢复节奏。”`,
     choices: [

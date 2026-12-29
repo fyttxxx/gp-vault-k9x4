@@ -31,7 +31,7 @@ import {
   getWagTargets, interactWag,
   switchAgent, forceTransferStrike, upgradeHomeAcademy, createLegacyHeirCareer,
   placeVirtualBet, refreshSquadRole, applyPreMatchPress, drinkNrg, nssSocialAction, buyOrEquipBoots,
-  createNationalMatchFixture, switchNationality, interactTeammate, advanceNatCampaign,
+  createNationalMatchFixture, switchNationality, acquireNationality, interactTeammate, advanceNatCampaign,
   acceptTempCallUp, declineTempCallUp, requestTempCallUp,
   announceFarewellTour, playKingsLeagueTournament, challengeSetPieceDuty,
   foundKingsLeagueEmpire, renameKingsLeague, inviteKingsLeaguePresident,
@@ -65,7 +65,7 @@ import {
   renderNationalTab, renderMyClubTab, renderProfileTab, renderPreMatchModal,
   renderLiveMatchModal, renderCareerEventModal, renderSeasonSummaryModal, renderSkillDraftModal,
   renderRetirementModal, renderOfferNegoModal, renderNatCallModal, renderCallUpModal,
-  renderInjuryChoiceModal, renderConfirmModal, renderProposeModal, renderMenuModal, getPrimaryBarLabel, getTabTitle,
+  renderInjuryChoiceModal, renderConfirmModal, renderProposeModal, renderMenuModal, renderNatSquadPreviewModal, getPrimaryBarLabel, getTabTitle,
 } from './ui.js';
 import {
   loadFmGame, saveFmGame, clearFmGame, createFmCareer, refreshFmMarket,
@@ -109,6 +109,7 @@ let selectedMatchPos = null;
 let negoOffer = null;
 let negoTerms = { wageMult: 1.0, years: 3, clauseMode: 'std' };
 let modalMode = null; // 'prematch' | 'match' | 'event' | 'season' | 'retire' | 'menu' | 'nego' | 'injuryChoice' | 'confirm'
+let previewNatCode = null;
 let pendingConfirm = null;
 let confirmReturnMode = null;
 let proposePartnerId = null;
@@ -206,6 +207,7 @@ const setupState = {
   name: randomPlayerName('CN'),
   natCode: 'CN',
   secondNatCode: '',
+  extraNatCodes: [],
   position: 'ST',
   secondaryPositions: [],
   physical: rollPhysical('ST'),
@@ -347,6 +349,8 @@ function renderModal() {
     if (!pt) modalMode = null;
   } else if (modalMode === 'changelog') {
     elModal.innerHTML = renderChangelogModal();
+  } else if (modalMode === 'natSquadPreview' && state && previewNatCode) {
+    elModal.innerHTML = renderNatSquadPreviewModal(state, previewNatCode);
   } else if (modalMode === 'menu') {
     const cloudInfo = {
       cfg: getCloudConfig(),
@@ -641,6 +645,26 @@ async function handleAction(action, target) {
     render();
     return;
   }
+  if (action === 'setup-extra-nat') {
+    const code = target.dataset.code;
+    if (!code || code === setupState.natCode) return;
+    if (!Array.isArray(setupState.extraNatCodes)) setupState.extraNatCodes = [];
+    const idx = setupState.extraNatCodes.indexOf(code);
+    if (idx >= 0) {
+      setupState.extraNatCodes.splice(idx, 1);
+      SFX.click();
+    } else if (setupState.extraNatCodes.length >= 6) {
+      SFX.miss();
+      toast('开局最多额外勾选 6 个国籍（后续也可在外国踢满 5 季继续入籍）！', 'bad');
+      return;
+    } else {
+      setupState.extraNatCodes.push(code);
+      SFX.click();
+    }
+    setupState.secondNatCode = setupState.extraNatCodes[0] || '';
+    render();
+    return;
+  }
   if (action === 'setup-sec-pos') {
     const code = target.dataset.pos;
     if (code === setupState.position) return;
@@ -743,6 +767,7 @@ async function handleAction(action, target) {
         name: setupState.name,
         natCode: setupState.natCode,
         secondNatCode: setupState.secondNatCode,
+        extraNatCodes: setupState.extraNatCodes || [],
         position: setupState.position,
         secondaryPositions: setupState.secondaryPositions || [],
         academy: setupState.academy,
@@ -1741,12 +1766,31 @@ async function handleAction(action, target) {
     const res = switchNationality(state, target.dataset.code);
     if (res.ok) {
       SFX.ssr();
-      toast(`🌍 轰动归化！${res.oldName} → ${res.newName}！`, 'gold');
+      toast(`🌍 轰动归化！${res.oldName} → ${res.newName}！（已保留全部国籍护照）`, 'gold');
       persist();
       render();
     } else {
       toast(res.reason || '归化失败', 'bad');
     }
+    return;
+  }
+  if (action === 'acquire-nat') {
+    const res = acquireNationality(state, target.dataset.code);
+    if (res.ok) {
+      SFX.ssr();
+      toast(`🛂 入籍成功！已取得【${res.natName}】护照（共 ${res.totalCount} 国籍）`, 'gold');
+      persist();
+      render();
+    } else {
+      toast(res.reason || '入籍失败', 'bad');
+    }
+    return;
+  }
+  if (action === 'preview-nat-squad') {
+    previewNatCode = target.dataset.code || state.nat?.code;
+    modalMode = 'natSquadPreview';
+    SFX.flip();
+    renderModal();
     return;
   }
   if (action === 'advance-7') {
@@ -3900,11 +3944,13 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'setup-nat') {
     setupState.natCode = e.target.value;
-    if (setupState.secondNatCode === setupState.natCode) setupState.secondNatCode = '';
+    setupState.extraNatCodes = (setupState.extraNatCodes || []).filter((c) => c !== setupState.natCode);
+    setupState.secondNatCode = setupState.extraNatCodes[0] || '';
     setupState.name = randomPlayerName(setupState.natCode);
     render();
   } else if (e.target.id === 'setup-second-nat') {
     setupState.secondNatCode = e.target.value;
+    setupState.extraNatCodes = e.target.value ? [e.target.value] : [];
     render();
   } else if (e.target.id === 'setup-pick-body') {
     const b = BODY_TYPES.find((x) => x.id === e.target.value);

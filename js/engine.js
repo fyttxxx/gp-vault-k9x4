@@ -155,9 +155,16 @@ export function addDays(dateStr, days) {
 }
 
 export function randomPlayerName(natCode = 'CN') {
-  if (natCode === 'CN' || natCode === 'JP') {
-    return pick(CN_SURNAMES) + pick(CN_GIVEN);
+  if (natCode === 'CN') return pick(CN_SURNAMES) + pick(CN_GIVEN);
+  if (natCode === 'JP' && REGEN_NAME_POOLS?.日本) {
+    return pick(REGEN_NAME_POOLS.日本.surnames) + pick(REGEN_NAME_POOLS.日本.given);
   }
+  if (natCode === 'KR' && REGEN_NAME_POOLS?.韩国) {
+    return pick(REGEN_NAME_POOLS.韩国.surnames) + pick(REGEN_NAME_POOLS.韩国.given);
+  }
+  const bankMap = { ES: 'ES', AR: 'ES', UY: 'ES', EN: 'EN', DE: 'DE', FR: 'FR', BE: 'FR', IT: 'IT', PT: 'PT', BR: 'PT' };
+  const bk = bankMap[natCode] && YOUTH_NAME_BANKS?.[bankMap[natCode]];
+  if (bk && bk.f?.length && bk.l?.length) return `${pick(bk.f)}·${pick(bk.l)}`;
   return pick(EURO_NAMES);
 }
 
@@ -1727,6 +1734,9 @@ const REGEN_CLUB_FALLBACK = {
   法国: { bank: 'FR', clubs: ['巴黎圣日耳曼', '摩纳哥', '里昂', '马赛', '里尔', '雷恩', '尼斯'], league: '法甲' },
   意大利: { bank: 'IT', clubs: ['国际米兰', 'AC米兰', '尤文图斯', '那不勒斯', '亚特兰大', '罗马', '拉齐奥'], league: '意甲' },
   葡萄牙: { bank: 'PT', clubs: ['本菲卡', '波尔图', '葡萄牙体育', '布拉加'], league: '葡超' },
+  荷兰: { bank: 'DE', clubs: ['阿贾克斯', '埃因霍温', '费耶诺德', '阿尔克马尔', '特温特'], league: '荷甲' },
+  比利时: { bank: 'FR', clubs: ['布鲁日', '安德莱赫特', '亨克', '圣吉罗斯', '安特卫普'], league: '比甲' },
+  乌拉圭: { bank: 'ES', clubs: ['佩纳罗尔', '民族队', '防卫者体育', '河床(乌拉圭)'], league: '乌甲' },
   巴西: { bank: 'PT', clubs: ['弗拉门戈', '帕尔梅拉斯', '圣保罗', '桑托斯', '科林蒂安', '格雷米奥'], league: '巴甲' },
   阿根廷: { bank: 'ES', clubs: ['河床', '博卡青年', '竞技俱乐部', '圣洛伦索', '拉普拉塔大学生'], league: '阿甲' },
 };
@@ -2147,10 +2157,36 @@ export function syncOwnedHomeClubRecords(state, oc) {
   return true;
 }
 
-// 获取当前国家队 23 人大名单（真实/数据库同国籍国脚 + 玩家本人）
-export function getNationalTeamSquad(state) {
+// 已在现实中官宣退出国家队（或长期淡出）的球员名单：保留其俱乐部活跃状态，但不再错召进国家队大名单
+const NT_RETIRED_BY_NAT = {
+  法国: new Set(['格列兹曼', '洛里斯', '吉鲁', '瓦拉内', '本泽马', '帕耶', '波巴']),
+  德国: new Set(['京多安', '胡梅尔斯', '诺伊尔', '托马斯·穆勒', '穆勒', '克罗斯']),
+  阿根廷: new Set(['迪马利亚', '伊卡尔迪']),
+  中国: new Set(['吴曦', '张琳芃', '郑智', '于大宝', '艾克森', '费南多', '阿兰']),
+  英格兰: new Set(['特里皮尔', '亨德森', '斯特林']),
+  巴西: new Set(['蒂亚戈·席尔瓦', '马塞洛', '阿尔维斯', '菲尔米诺']),
+  乌拉圭: new Set(['苏亚雷斯', '卡瓦尼', '穆斯莱拉']),
+  比利时: new Set(['阿扎尔', '维尔通亨', '维特塞尔', '梅尔滕斯', '阿尔德韦雷尔德']),
+  葡萄牙: new Set(['佩佩', '穆蒂尼奥']),
+  日本: new Set(['大迫勇也', '酒井高德', '家长昭博', '武藤嘉纪', '宇佐美贵史', '长友佑都', '吉田麻也', '长谷部诚']),
+  意大利: new Set(['博努奇', '基耶利尼', '因西涅', '维拉蒂', '因莫比莱', '阿切尔比']),
+  荷兰: new Set(['布林德', '维纳尔杜姆', '斯特罗曼']),
+  西班牙: new Set(['布斯克茨', '阿尔巴', '拉莫斯', '纳瓦斯', '皮克']),
+  韩国: new Set(['郑成龙', '金镇铉', '寄诚庸', '具滋哲', '孙准浩']),
+};
+
+// 获取当前（或指定预览国籍）国家队 23 人大名单（真实/数据库同国籍现役国脚 + 位置均衡 + 剔除已退出国家队老将）
+export function getNationalTeamSquad(state, natOverride = null) {
   ensureFriendMeta(state);
-  const natName = state?.nat?.name || '中国';
+  const overrideObj = natOverride
+    ? (typeof natOverride === 'string'
+      ? NATIONALITIES.find((x) => x.code === natOverride || x.name === natOverride) || { name: natOverride, code: '' }
+      : natOverride)
+    : null;
+  const isPreview = Boolean(overrideObj && overrideObj.name && overrideObj.name !== state?.nat?.name);
+  const natName = overrideObj?.name || state?.nat?.name || '中国';
+  const natCode = overrideObj?.code || state?.nat?.code || '';
+  const ntRetiredSet = NT_RETIRED_BY_NAT[natName] || null;
   const myName = state?.player?.name || '我';
   const myPos = state?.player?.position || 'ST';
   const myOvr = state?.player ? calcOvr(state.player) : 70;
@@ -2167,9 +2203,11 @@ export function getNationalTeamSquad(state) {
   const db = getWorldPlayerDb();
   const dedup = new Map();
   const curSeasonYear = Number(state?.seasonYear) || 2026;
-  const natCfgRef = NATIONALITIES.find((x) => x.code === state?.nat?.code || x.name === natName);
+  const natCfgRef = NATIONALITIES.find((x) => (natCode && x.code === natCode) || x.name === natName);
   const pushCand = (wp) => {
-    if (!wp || !wp.name || wp.name === myName) return;
+    if (!wp || !wp.name || (!isPreview && wp.name === myName)) return;
+    // 剔除现实中已退出该国家队的老将（俱乐部赛仍正常活跃！）
+    if (ntRetiredSet && ntRetiredSet.has(wp.name)) return;
     // 先套用实时俱乐部、成长/衰老与退役判定：已挂靴老将自动退出国家队！
     const live = resolveLiveWorldPlayer(state, wp);
     if (live?.retired) return;
@@ -2223,34 +2261,53 @@ export function getNationalTeamSquad(state) {
 
   const myLine = getSquadLineGroup(myPos);
   const quotas = { GK: 3, DEF: 7, MID: 7, ATT: 6 };
-  quotas[myLine] = Math.max(0, quotas[myLine] - 1);
+  if (!isPreview) quotas[myLine] = Math.max(0, quotas[myLine] - 1);
 
   const selected = [];
-  const usedNames = new Set([myName]);
+  const usedNames = new Set(isPreview ? [] : [myName]);
+  const pickOne = (wp, line) => {
+    if (!wp || usedNames.has(wp.name)) return false;
+    usedNames.add(wp.name);
+    selected.push({ wp, line, inDb: wp.inDb !== false });
+    return true;
+  };
+  // 位置子角色均衡：防线优先保证左右边后卫，锋线优先保证中锋+边锋，杜绝 7 中卫或 5 右边锋！
   ['GK', 'DEF', 'MID', 'ATT'].forEach((line) => {
-    for (const wp of pools[line]) {
-      if (selected.filter((x) => x.line === line).length >= quotas[line]) break;
-      if (usedNames.has(wp.name)) continue;
-      usedNames.add(wp.name);
-      selected.push({ wp, line, inDb: wp.inDb !== false });
+    const quota = quotas[line];
+    const linePool = pools[line];
+    if (line === 'DEF' && quota >= 3) {
+      const lb = linePool.find((p) => p.pos === 'LB');
+      const rb = linePool.find((p) => p.pos === 'RB');
+      if (lb) pickOne(lb, line);
+      if (rb && selected.filter((x) => x.line === line).length < quota) pickOne(rb, line);
+    } else if (line === 'ATT' && quota >= 2) {
+      const st = linePool.find((p) => p.pos === 'ST');
+      const lw = linePool.find((p) => p.pos === 'LW');
+      const rw = linePool.find((p) => p.pos === 'RW');
+      if (st) pickOne(st, line);
+      if (lw && selected.filter((x) => x.line === line).length < quota) pickOne(lw, line);
+      if (rw && selected.filter((x) => x.line === line).length < quota) pickOne(rw, line);
+    }
+    for (const wp of linePool) {
+      if (selected.filter((x) => x.line === line).length >= quota) break;
+      pickOne(wp, line);
     }
   });
-  // 若某个位置人数不足，按最高 OVR 补满至 22 名队友
+  // 若某个位置人数不足，按最高 OVR 补满至 22（预览模式 23）名真实球员
+  const targetTeammates = isPreview ? 23 : 22;
   for (const wp of allCands) {
-    if (selected.length >= 22) break;
-    if (usedNames.has(wp.name)) continue;
-    usedNames.add(wp.name);
-    selected.push({ wp, line: getSquadLineGroup(wp.pos), inDb: wp.inDb !== false });
+    if (selected.length >= targetTeammates) break;
+    pickOne(wp, getSquadLineGroup(wp.pos));
   }
-  // 极端小国数据库不足 22 人时，用本土风格候补球员平滑补齐
-  const baseOvr = Math.round(Number(state?.nat?.baseOvr ?? state?.nat?.strength ?? 66));
+  // 极端小国数据库不足时，用本土风格候补球员平滑补齐
+  const baseOvr = Math.round(Number(natCfgRef?.baseOvr ?? (isPreview ? 70 : (state?.nat?.baseOvr ?? state?.nat?.strength ?? 66))));
   const fillDef = [
     ['GK', 'GK'], ['DEF', 'CB'], ['DEF', 'LB'], ['DEF', 'RB'],
     ['MID', 'CDM'], ['MID', 'CM'], ['MID', 'CAM'], ['ATT', 'LW'], ['ATT', 'ST'], ['ATT', 'RW'],
   ];
   let fillIdx = 0;
   const foreignPool = Object.values(YOUTH_NAME_BANKS).filter(Boolean);
-  while (selected.length < 22 && fillIdx < 80) {
+  while (selected.length < targetTeammates && fillIdx < 80) {
     const isCn = natName === '中国';
     let fakeName;
     if (isCn) {
@@ -2312,13 +2369,15 @@ export function getNationalTeamSquad(state) {
     return clubC !== natName;
   };
 
-  const natCfg = NATIONALITIES.find((x) => x.code === state?.nat?.code || x.name === natName);
-  const rawNatBase = Number(natCfg?.baseOvr ?? state?.nat?.rawBaseOvr ?? 66);
+  const natCfg = NATIONALITIES.find((x) => (natCode && x.code === natCode) || x.name === natName);
+  const rawNatBase = Number(natCfg?.baseOvr ?? (isPreview ? 70 : (state?.nat?.rawBaseOvr ?? 66)));
   let investBonus = 0;
-  if (typeof state?.nat?.investOvrBonus === 'number' && Number.isFinite(state.nat.investOvrBonus)) {
-    investBonus = clamp(state.nat.investOvrBonus, 0, 22);
-  } else if ((state?.nat?.investmentTotal || 0) > 0 || (state?.empire?.homeAcademyLv || 0) > 0) {
-    investBonus = clamp(Number(((state?.nat?.baseOvr ?? rawNatBase) - rawNatBase).toFixed(2)), 0, 22);
+  if (!isPreview) {
+    if (typeof state?.nat?.investOvrBonus === 'number' && Number.isFinite(state.nat.investOvrBonus)) {
+      investBonus = clamp(state.nat.investOvrBonus, 0, 22);
+    } else if ((state?.nat?.investmentTotal || 0) > 0 || (state?.empire?.homeAcademyLv || 0) > 0) {
+      investBonus = clamp(Number(((state?.nat?.baseOvr ?? rawNatBase) - rawNatBase).toFixed(2)), 0, 22);
+    }
   }
   const intBoost = Math.round(investBonus);
 
@@ -2377,7 +2436,9 @@ export function getNationalTeamSquad(state) {
     meetCost: 0,
   };
 
-  const players = [meEntry, ...selected.map((s) => formatEntry(s.wp, s.line, s.inDb))];
+  const players = isPreview
+    ? selected.map((s) => formatEntry(s.wp, s.line, s.inDb))
+    : [meEntry, ...selected.map((s) => formatEntry(s.wp, s.line, s.inDb))];
   const groups = { GK: [], DEF: [], MID: [], ATT: [] };
   players.forEach((pl) => {
     groups[pl.line].push(pl);
@@ -3917,16 +3978,26 @@ export function applySeasonSkillDraft(state, skillId, targetLv) {
 }
 
 // 创建全新生涯存档
-export function createNewCareer({ name, natCode, secondNatCode = '', position, secondaryPositions = [], academy, family, physical, startingSkills }) {
+export function createNewCareer({ name, natCode, secondNatCode = '', extraNatCodes = [], position, secondaryPositions = [], academy, family, physical, startingSkills }) {
   const fam = family || FAMILY_BACKGROUNDS[2];
   const phy = physical || rollPhysical(position);
   const bodyObj = BODY_TYPES.find((b) => b.id === phy.bodyTypeId) || BODY_TYPES[1];
   const footObj = PREFERRED_FEET.find((f) => f.id === phy.preferredFootId) || PREFERRED_FEET[0];
   const injObj = INJURY_TRAITS.find((i) => i.id === phy.injuryTraitId) || INJURY_TRAITS[1];
   const nat = NATIONALITIES.find((n) => n.code === natCode) || NATIONALITIES[0];
-  const secondNat = secondNatCode && secondNatCode !== natCode
-    ? NATIONALITIES.find((n) => n.code === secondNatCode) || null
-    : null;
+  // 支持多国籍创角（向下兼容 secondNatCode，最多额外 6 本外国护照）
+  const rawExtras = [
+    ...(Array.isArray(extraNatCodes) ? extraNatCodes : []),
+    ...(secondNatCode ? [secondNatCode] : []),
+  ];
+  const validExtras = [];
+  rawExtras.forEach((c) => {
+    if (!c || c === nat.code || validExtras.length >= 6) return;
+    if (validExtras.some((x) => x.code === c)) return;
+    const found = NATIONALITIES.find((n) => n.code === c);
+    if (found) validExtras.push(found);
+  });
+  const secondNat = validExtras[0] || null;
   const rMeta = RARITY_META[academy.rarity];
   const posMeta = POSITIONS[position] || POSITIONS.ST;
 
@@ -4001,9 +4072,12 @@ export function createNewCareer({ name, natCode, secondNatCode = '', position, s
     name: name.trim() || randomPlayerName(natCode),
     jersey: position === 'GK' ? 1 : position === 'ST' ? 9 : position === 'CAM' ? 10 : randInt(7, 29),
     age: 15,
-    natCode,
+    natCode: nat.code,
+    originNatCode: nat.code,
     secondNatCode: secondNat ? secondNat.code : '',
     secondNatName: secondNat ? secondNat.name : '',
+    extraNatCodes: validExtras.map((x) => x.code),
+    extraNatNames: validExtras.map((x) => x.name),
     capTied: false, // 一旦代表成年国家队出场正式比赛，按 FIFA 规则锁定唯一国家队！
     position,
     academyId: academy.id,
@@ -13558,14 +13632,80 @@ export function createNationalMatchFixture(state) {
   };
 }
 
-// 获取当前可申请归化/切换的国家列表（双国籍未锁死可直接切换；非双国籍须按 FIFA 真实规则在该国联赛效力满 5 季且未锁死！）
+// 统一读取玩家当前持有的全部国籍护照（兼容旧档 secondNatCode / originNatCode 与新版多国籍 extraNatCodes）
+export function getPlayerNationalities(state) {
+  if (!state?.nat) return [];
+  const p = state.player || {};
+  const map = state.leagueSeasonsByCountry || {};
+  const activeCode = state.nat.code || p.natCode || '';
+  const originCode = p.originNatCode || activeCode;
+  const codeSet = new Set();
+  [activeCode, originCode, p.secondNatCode, ...(Array.isArray(p.extraNatCodes) ? p.extraNatCodes : [])].forEach((c) => {
+    if (c && NATIONALITIES.some((n) => n.code === c)) codeSet.add(c);
+  });
+  const list = [...codeSet].map((code) => {
+    const n = NATIONALITIES.find((x) => x.code === code);
+    return {
+      ...n,
+      isActive: code === activeCode,
+      isOrigin: code === originCode,
+      seasonsPlayed: map[n.name] || 0,
+    };
+  });
+  list.sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0) || (b.isOrigin ? 1 : 0) - (a.isOrigin ? 1 : 0));
+  return list;
+}
+
+function syncPlayerExtraNats(state, extraCodes) {
+  const p = state.player;
+  const activeCode = state.nat?.code || p.natCode || '';
+  const uniq = [];
+  extraCodes.forEach((c) => {
+    if (!c || c === activeCode || uniq.includes(c)) return;
+    if (NATIONALITIES.some((n) => n.code === c)) uniq.push(c);
+  });
+  p.extraNatCodes = uniq;
+  p.extraNatNames = uniq.map((c) => NATIONALITIES.find((n) => n.code === c)?.name || '').filter(Boolean);
+  p.secondNatCode = uniq[0] || '';
+  p.secondNatName = p.extraNatNames[0] || '';
+}
+
+// 取得新国籍护照（效力满 5 季即可申领，即使已锁定国家队也可持有欧盟/多国护照！）
+export function getAcquirableNationalities(state) {
+  const held = new Set(getPlayerNationalities(state).map((x) => x.code));
+  const map = state.leagueSeasonsByCountry || {};
+  return NATIONALITIES
+    .filter((n) => !held.has(n.code) && (map[n.name] || 0) >= 5)
+    .map((n) => ({ ...n, seasonsPlayed: map[n.name] || 0 }));
+}
+
+export function acquireNationality(state, natCode) {
+  const target = NATIONALITIES.find((n) => n.code === natCode);
+  if (!target) return { ok: false, reason: '国籍无效' };
+  const held = getPlayerNationalities(state);
+  if (held.some((x) => x.code === target.code)) {
+    return { ok: false, reason: `你已拥有【${target.name}】国籍` };
+  }
+  const yrs = state.leagueSeasonsByCountry?.[target.name] || 0;
+  if (yrs < 5) {
+    return { ok: false, reason: `须在【${target.name}】联赛效力满 5 季才可申请入籍（当前 ${yrs} 季）` };
+  }
+  syncPlayerExtraNats(state, [...(state.player.extraNatCodes || []), state.player.secondNatCode, target.code]);
+  addHighlight(state, '多国籍护照', `效力满 ${yrs} 季后正式取得【${target.name}】国籍，升级为 ${held.length + 1} 国籍球员！`);
+  addLog(state, `🛂 入籍成功！你现持有 ${held.length + 1} 本护照：${getPlayerNationalities(state).map((x) => x.name).join(' / ')}${state.player.capTied ? `（国家队代表权仍锁定【${state.nat.name}】）` : '（未锁死前可自由切换代表队）'}！`);
+  state.player.fame += 6;
+  return { ok: true, natName: target.name, totalCount: held.length + 1 };
+}
+
+// 获取当前可申请归化/切换的国家列表（已持多国籍未锁死可直接切换；非持有国籍须在该国联赛效力满 5 季且未锁死！）
 export function getNaturalizationOptions(state) {
   if (state.player.capTied || (state.player.age >= 18 && (state.nat?.caps || 0) >= 1)) return [];
   const map = state.leagueSeasonsByCountry || {};
+  const heldCodes = new Set(getPlayerNationalities(state).map((x) => x.code));
   const opts = [];
   NATIONALITIES.forEach((nat) => {
     if (nat.name === state.nat.name) return;
-    const isDual = state.player.secondNatCode === nat.code || (state.player.originNatCode && state.player.originNatCode === nat.code);
+    const isDual = heldCodes.has(nat.code);
     const yrs = map[nat.name] || 0;
     if (isDual || yrs >= 5) {
       opts.push({ ...nat, seasonsPlayed: yrs, isDual });
@@ -13582,13 +13722,9 @@ export function switchNationality(state, natCode) {
   const target = NATIONALITIES.find((n) => n.code === natCode);
   if (!target) return { ok: false, reason: '国家无效' };
   const oldName = state.nat.name;
-  const oldCode = state.player.natCode;
+  const oldCode = state.player.natCode || state.nat.code;
+  const prevExtras = [...(state.player.extraNatCodes || []), state.player.secondNatCode, state.player.originNatCode, oldCode].filter(Boolean);
   if (!state.player.originNatCode) state.player.originNatCode = oldCode;
-  // 双国籍互换时保留另一国籍方便未锁死前随时对比
-  if (state.player.secondNatCode === target.code) {
-    state.player.secondNatCode = oldCode;
-    state.player.secondNatName = oldName;
-  }
   state.player.natCode = target.code;
   state.nat = {
     ...target,
@@ -13598,9 +13734,11 @@ export function switchNationality(state, natCode) {
     investmentTotal: state.nat.investmentTotal || 0,
     investOvrBonus: 0,
   };
+  // 永久保留原有全部国籍护照，只切换当前代表出战的国家队！
+  syncPlayerExtraNats(state, prevExtras);
   syncNationalTeamMetrics(state);
-  addHighlight(state, '国籍抉择', `确定放弃【${oldName}】代表权，正式选择为【${target.name}】国家队效力！`);
-  addLog(state, `🌍 已切换唯一效力国家队：${oldName} → ${target.name}（FIFA第 ${target.fifaRank} 位）。`);
+  addHighlight(state, '国籍抉择', `确定以【${target.name}】作为当前效力国家队（原【${oldName}】等护照仍完整保留）！`);
+  addLog(state, `🌍 已切换效力国家队：${oldName} → ${target.name}（FIFA第 ${target.fifaRank} 位 · 保留全部 ${getPlayerNationalities(state).length} 本国籍护照）。`);
   state.player.fame += 14;
   state.player.followers += 28000;
   return { ok: true, oldName, newName: target.name };

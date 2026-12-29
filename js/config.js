@@ -419,14 +419,20 @@ export const ACADEMIES = [
 
 // 基准均评与综合战力均与世界球员库 23 人真实大名单（含 calibrateRealPlayerOvr）严格对齐
 export const NATIONALITIES = [
-  { code: 'CN', name: '中国', fifaRank: 78, confedRank: 15, interest: 40, regPlayers: 5.4, baseOvr: 66.1, strength: 67, label: '亚洲' },
+  { code: 'CN', name: '中国', fifaRank: 78, confedRank: 15, interest: 40, regPlayers: 5.4, baseOvr: 65.8, strength: 67, label: '亚洲' },
   { code: 'ES', name: '西班牙', fifaRank: 3, confedRank: 2, interest: 88, regPlayers: 112.0, baseOvr: 83.7, strength: 85, label: '欧洲' },
-  { code: 'FR', name: '法国', fifaRank: 2, confedRank: 1, interest: 84, regPlayers: 215.0, baseOvr: 84.2, strength: 85, label: '欧洲' },
-  { code: 'AR', name: '阿根廷', fifaRank: 1, confedRank: 1, interest: 95, regPlayers: 145.0, baseOvr: 82.5, strength: 84, label: '南美' },
+  { code: 'FR', name: '法国', fifaRank: 2, confedRank: 1, interest: 84, regPlayers: 215.0, baseOvr: 83.9, strength: 85, label: '欧洲' },
+  { code: 'AR', name: '阿根廷', fifaRank: 1, confedRank: 1, interest: 95, regPlayers: 145.0, baseOvr: 82.3, strength: 84, label: '南美' },
   { code: 'BR', name: '巴西', fifaRank: 5, confedRank: 2, interest: 93, regPlayers: 210.0, baseOvr: 83.8, strength: 85, label: '南美' },
   { code: 'EN', name: '英格兰', fifaRank: 4, confedRank: 3, interest: 90, regPlayers: 156.0, baseOvr: 84.2, strength: 86, label: '欧洲' },
-  { code: 'DE', name: '德国', fifaRank: 10, confedRank: 6, interest: 86, regPlayers: 228.0, baseOvr: 83.3, strength: 85, label: '欧洲' },
-  { code: 'JP', name: '日本', fifaRank: 15, confedRank: 1, interest: 76, regPlayers: 82.0, baseOvr: 76.0, strength: 77, label: '亚洲' },
+  { code: 'DE', name: '德国', fifaRank: 10, confedRank: 6, interest: 86, regPlayers: 228.0, baseOvr: 83.0, strength: 85, label: '欧洲' },
+  { code: 'JP', name: '日本', fifaRank: 15, confedRank: 1, interest: 76, regPlayers: 82.0, baseOvr: 77.1, strength: 79, label: '亚洲' },
+  { code: 'IT', name: '意大利', fifaRank: 9, confedRank: 5, interest: 89, regPlayers: 138.0, baseOvr: 82.4, strength: 83, label: '欧洲' },
+  { code: 'NL', name: '荷兰', fifaRank: 7, confedRank: 4, interest: 84, regPlayers: 122.0, baseOvr: 81.7, strength: 83, label: '欧洲' },
+  { code: 'PT', name: '葡萄牙', fifaRank: 6, confedRank: 4, interest: 87, regPlayers: 26.0, baseOvr: 83.1, strength: 84, label: '欧洲' },
+  { code: 'BE', name: '比利时', fifaRank: 8, confedRank: 5, interest: 80, regPlayers: 45.0, baseOvr: 79.7, strength: 81, label: '欧洲' },
+  { code: 'UY', name: '乌拉圭', fifaRank: 11, confedRank: 3, interest: 92, regPlayers: 18.0, baseOvr: 78.1, strength: 80, label: '南美' },
+  { code: 'KR', name: '韩国', fifaRank: 23, confedRank: 3, interest: 72, regPlayers: 16.0, baseOvr: 74.2, strength: 76, label: '亚洲' },
 ];
 
 // 位置与核心属性定义（★ 核心属性升级半价）
@@ -1891,10 +1897,21 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.6.0';
+export const APP_VERSION = 'v1.7.0';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.7.0',
+    tag: '新增',
+    title: '开放多国籍护照系统（14 国真实阵容）与现役国家队大名单全面校准',
+    items: [
+      '升级「双国籍」为真正的「多国籍」系统：开局可勾选 1~6 个额外国籍（如中/西/葡/意多国籍），可选国家从 8 国扩展至 14 国（新增意大利、荷兰、葡萄牙、比利时、乌拉圭、韩国，全员 22/22 真实国脚）。',
+      '切换国家队时永久保留所有已持国籍护照；在外国联赛效力满 5 季后，即使已代表成年国家队锁定出场权（cap-tied），仍可额外申请该国国籍护照（不可再更换代表队）。',
+      '国家队 23 人大名单真实化校准：剔除已退出国家队的现役俱乐部老将（如格列兹曼、京多安、胡梅尔斯、诺伊尔、迪马利亚、苏亚雷斯、卡瓦尼、穆斯莱拉、吴曦、张琳芃、大迫勇也等），补全韩国/日本/中国/荷兰/阿根廷/巴西现役核心国脚（赵贤祐、曹圭成、富安健洋、镰田大地、田中碧、费尔布鲁根等），并均衡边后卫与中锋位置配置。',
+      '国家队界面新增「👀 查看阵容」，随时预览任意已持护照或可归化国家的真实 23 人大名单；比赛内国家队搭档同步读取实时阵容。',
+    ],
+  },
   {
     ver: 'v1.6.0',
     tag: '优化',

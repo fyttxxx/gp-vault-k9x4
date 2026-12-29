@@ -1,7 +1,7 @@
 // 实时互动比赛引擎：文字直播、攻势槽、突发事件、主动比赛技能触发、高光记录
 
 import { MATCH_SKILLS, POSITIONS, BOOTS_SHOP } from './config.js';
-import { clamp, pick, randInt, calcOvr, canFormRivalry } from './engine.js';
+import { clamp, pick, randInt, calcOvr, canFormRivalry, getNationalTeamSquad } from './engine.js';
 
 export const TACTICS = [
   { id: 'attack', name: '全力抢攻', desc: '更多进攻突发事件，射门加成 +8%，但防守压力稍增', atkBonus: 8, defBonus: -5 },
@@ -600,7 +600,7 @@ const NAT_ATTACK_BUDDIES = {
   中国: ['武磊', '张玉宁', '韦世豪', '谢文能', '拜合拉木'],
   中国青年: ['王钰栋', '蒯纪闻', '拜合拉木', '胡荷韬', '刘诚宇'],
   西班牙: ['佩德里', '亚马尔', '奥尔莫', '尼科·威廉姆斯', '罗德里'],
-  法国: ['姆巴佩', '格列兹曼', '登贝莱', '巴尔科拉', '琼阿梅尼'],
+  法国: ['姆巴佩', '登贝莱', '奥利塞', '巴尔科拉', '楚阿梅尼'],
   英格兰: ['贝林厄姆', '萨卡', '凯恩', '福登', '帕尔默'],
   德国: ['穆西亚拉', '维尔茨', '哈弗茨', '萨内', '基米希'],
   巴西: ['维尼修斯', '罗德里戈', '拉菲尼亚', '吉马良斯', '恩德里克'],
@@ -617,11 +617,19 @@ function isGkMate(m) {
   return m.role === 'GK' || m.pos === 'GK' || m.label === '门将' || m.label === 'GK';
 }
 
-// 查找阵中非门将搭档：国家队赛严格取同国籍国脚，俱乐部赛严格取本队非门将死党（≥72）！
+// 查找阵中非门将搭档：国家队赛优先实时读取当前真实 23 人大名单（排除退役老将），俱乐部赛严格取本队非门将死党（≥72）！
 function getBestBuddy(state, session = null) {
   if (session?.fixture?.isNationalMatch) {
     const natName = state?.nat?.name || '';
     const isYouth = Boolean(session.fixture.isYouthNatMatch);
+    if (!isYouth) {
+      const liveSq = getNationalTeamSquad(state);
+      const livePool = (liveSq?.players || []).filter((pl) => pl && !pl.isMe && pl.line !== 'GK' && pl.pos !== 'GK');
+      if (livePool.length) {
+        const picked = livePool[Math.floor(Math.random() * Math.min(livePool.length, 10))];
+        return { name: picked.name, affinity: picked.affinity || 75, isNatMate: true };
+      }
+    }
     const key = isYouth && natName === '中国' ? '中国青年' : natName;
     const pool = (NAT_ATTACK_BUDDIES[key] || NAT_ATTACK_BUDDIES[natName] || []).filter((n) => n !== state?.player?.name);
     if (!pool.length) return null;
@@ -941,10 +949,11 @@ function buildSuddenEvent(state, session, minute) {
 // 隐藏彩蛋判定：「德国式战车不松油门 / 不懂收手惨案基因」
 export function isGermanNoMercyEligible(state) {
   const natCode = state.nat?.code || '';
-  const secondNat = state.secondNatCode || '';
+  const secondNat = state.player?.secondNatCode || state.secondNatCode || '';
+  const extraNats = Array.isArray(state.player?.extraNatCodes) ? state.player.extraNatCodes : [];
   const clubName = state.club?.name || '';
   const league = state.club?.league || '';
-  const isGermanCtx = natCode === 'DE' || secondNat === 'DE' || /德甲|德乙/.test(league) || /拜仁|多特|勒沃库森|莱比锡|法兰克福|斯图加特|门兴|狼堡|沃尔夫斯堡|不来梅|弗赖堡|霍芬海姆/.test(clubName);
+  const isGermanCtx = natCode === 'DE' || secondNat === 'DE' || extraNats.includes('DE') || /德甲|德乙/.test(league) || /拜仁|多特|勒沃库森|莱比锡|法兰克福|斯图加特|门兴|狼堡|沃尔夫斯堡|不来梅|弗赖堡|霍芬海姆/.test(clubName);
   return Boolean(isGermanCtx || state.noMercyUnlocked);
 }
 
