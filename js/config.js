@@ -1920,10 +1920,20 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.2';
+export const APP_VERSION = 'v1.8.3';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.3',
+    tag: '修复',
+    title: '统一成年国家队与俱乐部的赛前发布会对抗和宿敌体系',
+    items: [
+      '修复 renderPreMatchModal 中 !isNat 一刀切屏蔽国家队赛前发布会、还误提示「青年赛阶段（一线队）不开启恩怨狠话」的问题。',
+      'canFormRivalry 与 applyPreMatchPress 正式统一成年国家队赛事：新增阿根廷↔巴西、德国↔英格兰/荷兰、西班牙↔法国、中国↔日本/韩国等国家德比宿敌判定，成年国家队现在同样拥有赛前发布会挑衅与比赛内强敌对抗！',
+      '修正弱旅/悬殊对手的赛前提示文案，不再误标成「青年赛阶段」。',
+    ],
+  },
   {
     ver: 'v1.8.2',
     tag: '优化',

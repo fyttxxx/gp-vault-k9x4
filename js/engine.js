@@ -13579,14 +13579,39 @@ export function isHistoricDerbyName(clubName = '', oppName = '', fixtureType = '
   return Boolean(getRealDerbyLabel(clubName, oppName, '一线队'));
 }
 
+const NAT_HISTORIC_DERBIES = [
+  ['阿根廷', '巴西'], ['德国', '英格兰'], ['德国', '荷兰'], ['英格兰', '法国'],
+  ['西班牙', '法国'], ['西班牙', '葡萄牙'], ['意大利', '德国'], ['意大利', '法国'],
+  ['中国', '日本'], ['中国', '韩国'], ['日本', '韩国'], ['阿根廷', '乌拉圭'],
+  ['巴西', '乌拉圭'], ['比利时', '荷兰'], ['美国', '墨西哥'],
+];
+
+function isNatHistoricDerby(natName = '', oppName = '') {
+  const a = String(natName || '');
+  const b = String(oppName || '');
+  if (!a || !b) return false;
+  return NAT_HISTORIC_DERBIES.some(([x, y]) => (a.includes(x) && b.includes(y)) || (a.includes(y) && b.includes(x)));
+}
+
 export function canFormRivalry(state, fixtureOrOpp, explicitOppStr = null) {
-  if (!state || !isSeniorSquad(state)) return false;
+  if (!state) return false;
   const fixture = typeof fixtureOrOpp === 'string' ? { oppName: fixtureOrOpp } : (fixtureOrOpp || {});
   const oppName = String(fixture.oppName || '');
   if (!oppName) return false;
-  if (isYouthOrReserveName(state.club?.name) || isYouthOrReserveName(oppName) || fixture.isYouthNatMatch || fixture.isYouthShowcase) {
+  if (fixture.isYouthNatMatch || fixture.isYouthShowcase || isYouthOrReserveName(oppName)) {
     return false;
   }
+  // 成年国家队赛事与成年俱乐部完全统一：开放赛前发布会、强敌对峙与国家德比恩怨！
+  if (fixture.isNationalMatch) {
+    if (isNatHistoricDerby(state.nat?.name || '', oppName)) return true;
+    const myNatStr = Number(state.nat?.strength || 75);
+    const oppStr = Number(explicitOppStr ?? fixture.oppStrength ?? 72);
+    if (oppStr < 68 && myNatStr - oppStr >= 10) return false;
+    if (myNatStr - oppStr >= 14) return false;
+    return true;
+  }
+  if (!isSeniorSquad(state)) return false;
+  if (isYouthOrReserveName(state.club?.name)) return false;
   if (isHistoricDerbyName(state.club?.name || '', oppName, fixture.type || '')) return true;
   const myStr = Number(state.club?.strength || 75);
   const oppStr = Number(explicitOppStr ?? fixture.oppStrength ?? getRealClubStrength(oppName, 72));
@@ -13688,8 +13713,9 @@ export function clearNemesisIfFriendly(state, targetName = null, reasonTag = '�
 
 export function applyPreMatchPress(state, fixture, quoteId) {
   if (!state.rivals) state.rivals = { clubs: {}, nemesis: null };
-  // 青年梯队（U15 / U17 / U19）、对手青年/B队以及非历史德比的弱旅均不开启恩怨与死敌！
-  if (!isSeniorSquad(state)) {
+  const isAdultNat = Boolean(fixture?.isNationalMatch && !fixture?.isYouthNatMatch);
+  // 青年梯队（U15 / U17 / U19）、青年国字号、对手青年/B队以及非历史德比的弱旅均不开启恩怨与死敌！
+  if (!isAdultNat && !isSeniorSquad(state)) {
     state.personality.discipline = clamp(state.personality.discipline + 1, 10, 100);
     return { heat: 0, isRival: false, createdNemesis: null, msg: '青年赛以成长为主，暂不开启恩怨与死敌系统。', trashTalked: false };
   }
@@ -13711,8 +13737,9 @@ export function applyPreMatchPress(state, fixture, quoteId) {
       allOutRival: false,
     };
   }
+  const initHistHeat = (fixture.type.includes('德比') || (isAdultNat && isNatHistoricDerby(state.nat?.name || '', opp))) ? 45 : 0;
   if (!state.rivals.clubs[opp]) {
-    state.rivals.clubs[opp] = { heat: fixture.type.includes('德比') ? 45 : 0, wins: 0, draws: 0, losses: 0, trashCount: 0 };
+    state.rivals.clubs[opp] = { heat: initHistHeat, wins: 0, draws: 0, losses: 0, trashCount: 0 };
   }
   const clubRival = state.rivals.clubs[opp];
   let createdNemesis = null;

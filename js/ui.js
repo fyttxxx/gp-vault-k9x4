@@ -4130,7 +4130,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
   const isCallUp = Boolean(fixture.isCallUp);
   const myTeamName = isNat ? `${state.nat.name}国家队` : (fixture.tempClubName || state.club.name);
   const myTeamStr = isNat ? state.nat.strength : (fixture.tempClubStrength || state.club.strength);
-  const senior = !isNat && canFormRivalry(state, fixture);
+  const senior = canFormRivalry(state, fixture);
   const rivalHeat = senior ? (state.rivals?.clubs?.[fixture.oppName]?.heat || 0) : 0;
   const isRival = senior && (rivalHeat >= 50 || fixture.type.includes('德比'));
   const rotationPlan = evaluatePreMatchRotation(state, fixture, selectedMatchPos);
@@ -4196,7 +4196,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
           })()}</strong> · 当前体能 <strong class="tabular">${state.player.stamina}</strong>
         </div>
         ${senior ? `
-        <div class="badge-navy" style="font-size:11.5px;align-self:flex-start">🎤 赛前发布会发言（可触发仇敌）</div>
+        <div class="badge-navy" style="font-size:11.5px;align-self:flex-start">🎤 赛前发布会发言（可触发${isNat ? '国家宿敌对抗' : '仇敌'}）</div>
         <div class="choice-list">
           ${PRESS_QUOTES.map((q) => `
             <button type="button" class="choice-btn" style="${selectedPress === q.id ? 'border-color:var(--red);background:var(--red-soft)' : ''}" data-action="pick-press" data-press="${q.id}">
@@ -4204,7 +4204,7 @@ export function renderPreMatchModal(state, fixture, selectedTactic, selectedPres
               <div class="choice-sub">${q.sub}</div>
             </button>
           `).join('')}
-        </div>` : `<div class="small muted" style="background:var(--bg-soft);padding:6px 10px;border-radius:6px;border:1.5px dashed rgba(23,26,28,.2)">青年赛阶段（${esc(state.club.squadLevel)}）不开启恩怨狠话，升入成年队（二队/一线队）后解锁！</div>`}
+        </div>` : `<div class="small muted" style="background:var(--bg-soft);padding:6px 10px;border-radius:6px;border:1.5px dashed rgba(23,26,28,.2)">${(fixture.isYouthNatMatch || (!isNat && !isSeniorSquad(state))) ? `青年赛阶段（${esc(fixture.isYouthNatMatch ? '国青/国奥梯队' : state.club.squadLevel)}）不开启恩怨狠话，升入成年队后解锁！` : '本场对手实力悬殊且非历史宿敌，暂不开启赛前恩怨对抗。'}</div>`}
         ${(state.player.secondaryPositions || []).length ? (() => {
           const posOpts = [state.player.position, ...state.player.secondaryPositions].filter((c, i, a) => POSITIONS[c] && a.indexOf(c) === i);
           const curPlayPos = selectedMatchPos || state.club.assignedPos || state.player.position;
