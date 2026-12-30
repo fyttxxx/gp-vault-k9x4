@@ -2437,11 +2437,12 @@ export function renderMyClubTab(state) {
           const canBuyBack = myShare < 100 && (oc.partners || []).length > 0;
           const bbAllPct = 100 - myShare;
           const bbAllCost = calcOwnedClubBuybackCost(oc, bbAllPct);
+          const rosterCap = isPlayingForOwnedClub(state, oc) ? Math.max(25, (oc.roster || []).length, 30) : 25;
           if (sub === 'market') {
             return `
               <div class="mt-4">
                 <div class="flex-between mb-6">
-                  <strong style="font-size:12.5px">📋 俱乐部阵容（${(oc.roster || []).length}/25）</strong>
+                  <strong style="font-size:12.5px">📋 俱乐部阵容（${(oc.roster || []).length}/${rosterCap}）</strong>
                   <button class="btn btn-sm ${oc.autoTransfers !== false ? 'btn-orange' : 'btn-ghost'}" data-action="oc-toggle-auto" type="button">
                     ${oc.autoTransfers !== false ? '🤖 AI自主买卖：开' : '⏸️ AI自主买卖：关'}
                   </button>
@@ -2509,7 +2510,7 @@ export function renderMyClubTab(state) {
                               <span class="small muted"> · ${esc(wp.pos)} · ${wp.age}岁 · <strong>${wp.ovr}</strong>/${wp.pa || wp.ovr}</span>
                               <div class="small muted">${esc(wp.club)} · ${esc(wp.nat)}${wp.isRegen && wp.spawnYear ? ` · ${wp.spawnYear}届新星` : ''}</div>
                             </div>
-                            <button class="btn btn-sm btn-orange" data-action="oc-buy-player" data-name="${esc(wp.name)}" type="button" ${owned || ((oc.clubBudget || 0) + p.cash) < price || (oc.roster || []).length >= 25 ? 'disabled' : ''}>${owned ? '已在阵' : `买 ${formatMoney(price)}`}</button>
+                            <button class="btn btn-sm btn-orange" data-action="oc-buy-player" data-name="${esc(wp.name)}" type="button" ${owned || ((oc.clubBudget || 0) + p.cash) < price || (oc.roster || []).length >= rosterCap ? 'disabled' : ''}>${owned ? '已在阵' : `买 ${formatMoney(price)}`}</button>
                           </div>
                         </div>
                       `;
@@ -2659,7 +2660,7 @@ export function renderMyClubTab(state) {
             `;
           }
           return `
-            <div class="kv-row"><span class="kv-label" style="white-space:nowrap">俱乐部 / 国家</span><span class="kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">${isPlayingForOwnedClub(state, oc) ? `<span class="pill pill-diamond" style="font-size:10px">👑 球员兼老板</span>` : `<span class="pill pill-soft" style="font-size:10px">🏢 仅控股（现效力：${esc(state.club.shortName || state.club.name)}）</span>`}${renderClubCrestSvg(oc.name, 26)} ${esc(oc.name)} ${oc.originClubName && oc.originClubName !== oc.name ? `<span class="small muted">(原${esc(oc.originClubName)})</span>` : ''} · ${renderFlagSvg(ocCp.flag, 18)} <strong class="gold">OVR ${teamOvr}</strong>（${(oc.roster || []).length}/25人）</span></div>
+            <div class="kv-row"><span class="kv-label" style="white-space:nowrap">俱乐部 / 国家</span><span class="kv-val" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">${isPlayingForOwnedClub(state, oc) ? `<span class="pill pill-diamond" style="font-size:10px">👑 球员兼老板</span>` : `<span class="pill pill-soft" style="font-size:10px">🏢 仅控股（现效力：${esc(state.club.shortName || state.club.name)}）</span>`}${renderClubCrestSvg(oc.name, 26)} ${esc(oc.name)} ${oc.originClubName && oc.originClubName !== oc.name ? `<span class="small muted">(原${esc(oc.originClubName)})</span>` : ''} · ${renderFlagSvg(ocCp.flag, 18)} <strong class="gold">OVR ${teamOvr}</strong>（${(oc.roster || []).length}/${isPlayingForOwnedClub(state, oc) ? Math.max(25, (oc.roster || []).length, 30) : 25}人）</span></div>
             <details class="mt-6 mb-6">
               <summary class="small" style="cursor:pointer;font-weight:800;color:var(--navy)">🎨 自定义队徽颜色 / 纹样 / 更名</summary>
               <div class="crest-picker-grid mt-6">

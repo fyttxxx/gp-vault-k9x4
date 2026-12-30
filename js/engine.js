@@ -2236,40 +2236,96 @@ export function getLiveWorldPlayer(state, wp) {
   };
 }
 
-// 同步玩家所效力母队与对应私队阵容（彻底消除「队友页 84/89、私队页 78/86」两张皮！）
+// 同步玩家所效力母队与对应私队阵容：以当前效力俱乐部（squad + bench）为唯一真理源全量镜像！
+// 彻底消除「名单人数不同、买人/卖人/青训提拔不同步、队友页与私队页年龄/OVR/PA 不一致」两张皮！
 export function syncOwnedHomeClubRoster(state, oc) {
-  if (!state?.club || !oc || !isPlayingForOwnedClub(state, oc) || !Array.isArray(oc.roster)) return new Set();
-  const synced = new Set();
-  const mateMap = new Map();
-  [...(state.club.squad || []), ...(state.club.bench || [])].forEach((tm) => {
-    if (!tm || tm.isMe) return;
-    const key = tm.origName || tm.name;
-    if (key) mateMap.set(key, tm);
-    if (tm.name) mateMap.set(tm.name, tm);
-  });
-  const myOvr = state.player ? calcOvr(state.player) : 70;
+  if (!state?.club || !oc || !isPlayingForOwnedClub(state, oc)) return new Set();
+  if (!Array.isArray(oc.roster)) oc.roster = [];
+  const prevMeta = new Map();
   oc.roster.forEach((rp) => {
-    if (!rp) return;
-    if (rp.isMe || rp.name === state.player?.name) {
-      rp.isMe = true;
-      rp.age = state.player.age;
-      rp.ovr = myOvr;
-      rp.pa = Math.max(rp.pa || myOvr, myOvr);
-      rp.pos = state.player.position;
-      rp.locked = true;
-      synced.add(rp.name);
+    if (rp && rp.name && !prevMeta.has(rp.name)) prevMeta.set(rp.name, rp);
+  });
+  const myName = state.player?.name || '';
+  const myOvr = state.player ? calcOvr(state.player) : 70;
+  const curYear = Number(state.seasonYear) || 2026;
+  const seen = new Set();
+  const rebuilt = [];
+  const pushFromClub = (tm) => {
+    if (!tm) return;
+    if (tm.isMe || tm.name === myName) {
+      if (seen.has(myName)) return;
+      seen.add(myName);
+      const old = prevMeta.get(myName);
+      rebuilt.push({
+        ...(old || {}),
+        name: myName,
+        pos: state.player.position || tm.role || 'ST',
+        age: state.player.age || tm.age || 18,
+        ovr: myOvr,
+        pa: Math.max(old?.pa || 0, myOvr, state.player.pa || myOvr),
+        nat: state.nat?.name || old?.nat || '',
+        originClub: state.club.name,
+        real: false,
+        isMe: true,
+        locked: true,
+        buyPrice: old?.buyPrice || 0,
+        signedDate: old?.signedDate || '本人现役',
+      });
       return;
     }
-    const mate = mateMap.get(rp.name);
-    if (mate) {
-      rp.ovr = mate.ovr || rp.ovr;
-      rp.pa = Math.max(rp.ovr, mate.pa || rp.pa || rp.ovr);
-      rp.age = mate.age || rp.age;
-      rp.pos = mate.role || mate.pos || rp.pos;
-      synced.add(rp.name);
-    }
-  });
-  return synced;
+    const key = tm.origName || tm.name;
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    const old = prevMeta.get(key) || prevMeta.get(tm.name);
+    const liveAge = getCanonicalRealAge(key, tm.age || old?.age || 25, curYear);
+    const liveOvr = Number(tm.ovr) || Number(old?.ovr) || 70;
+    const livePa = Math.max(liveOvr, Number(tm.pa) || Number(old?.pa) || liveOvr);
+    const livePos = tm.role || tm.pos || old?.pos || 'CM';
+    const isReal = Boolean(old?.real || _realBaseAgeMap?.has(key));
+    rebuilt.push({
+      ...(old || {}),
+      name: key,
+      pos: livePos,
+      age: liveAge,
+      ovr: liveOvr,
+      pa: livePa,
+      nat: old?.nat || tm.nat || inferClubCountry(state.club, state.nat),
+      originClub: old?.originClub || state.club.name,
+      real: isReal,
+      isMe: false,
+      isRegen: Boolean(old?.isRegen || tm.isRegen),
+      isLocal: Boolean(old?.isLocal || tm.isYouthPromo),
+      isAiSigned: Boolean(old?.isAiSigned || (tm.isNewSigning && !old)),
+      locked: Boolean(old?.locked),
+      buyPrice: old?.buyPrice || 0,
+      signedDate: old?.signedDate || (tm.isYouthPromo ? '梯队提拔' : tm.isNewSigning ? '新援加盟' : '原队班底'),
+    });
+  };
+  (state.club.squad || []).forEach(pushFromClub);
+  (state.club.bench || []).forEach(pushFromClub);
+  // 若主角暂居替补/轮换不在首发 11 人中，同样补入自身词条（标明本人现役）
+  if (myName && !seen.has(myName)) {
+    const oldMe = prevMeta.get(myName);
+    rebuilt.unshift({
+      ...(oldMe || {}),
+      name: myName,
+      pos: state.player.position || 'ST',
+      age: state.player.age || 18,
+      ovr: myOvr,
+      pa: Math.max(oldMe?.pa || 0, myOvr, state.player.pa || myOvr),
+      nat: state.nat?.name || oldMe?.nat || '',
+      originClub: state.club.name,
+      real: false,
+      isMe: true,
+      locked: true,
+      buyPrice: oldMe?.buyPrice || 0,
+      signedDate: oldMe?.signedDate || '本人现役',
+    });
+  }
+  if (rebuilt.length > 0) {
+    oc.roster = rebuilt;
+  }
+  return seen;
 }
 
 // 同步玩家所效力母队的真实联赛积分榜与近期比赛战绩到对应私人俱乐部（彻底杜绝「两套假战绩」）
@@ -5741,7 +5797,11 @@ export function refreshSquadRole(state) {
   });
   // 旧存档兼容修复：以 isPlayingForOwnedClub 为唯一真理源（绝不再被残留的 club.isOwnedByMe 误导为仍在巴萨！）
   const allOwnedRefs = [...(state.empire?.ownedClubs || []), state.empire?.ownedClub].filter(Boolean);
-  const playingOwnHome = allOwnedRefs.some((oc) => isPlayingForOwnedClub(state, oc));
+  const playingOwnHome = allOwnedRefs.find((oc) => isPlayingForOwnedClub(state, oc));
+  if (playingOwnHome) {
+    syncOwnedHomeClubRoster(state, playingOwnHome);
+    syncOwnedHomeClubRecords(state, playingOwnHome);
+  }
   if (playingOwnHome) {
     state.club.isOwnedByMe = true;
     state.club.releaseClause = 0;
@@ -9737,8 +9797,15 @@ function normalizeOwnedClub(state, oc, idx = 0) {
 
 export function isPlayingForOwnedClub(state, oc) {
   if (!state?.club || !oc) return false;
-  const curName = state.club.baseName || state.club.name || '';
-  return oc.name === state.club.name || oc.name === curName || (Boolean(oc.originClubName) && (oc.originClubName === state.club.name || oc.originClubName === curName));
+  const stripSuffix = (s) => String(s || '').replace(/(U15|U17|U19|U21|U23|二队\/B队|二队|B队)$/g, '').trim();
+  const curName = stripSuffix(state.club.baseName || state.club.name);
+  const rawClub = stripSuffix(state.club.name);
+  const ocName = stripSuffix(oc.name);
+  const ocOrig = stripSuffix(oc.originClubName);
+  return Boolean(
+    (ocName && (ocName === curName || ocName === rawClub))
+    || (ocOrig && (ocOrig === curName || ocOrig === rawClub))
+  );
 }
 
 export function calcCurrentClubAcquireInfo(state) {
@@ -9871,10 +9938,22 @@ export function transferPlayerBetweenOwnedClubs(state, fromIdx, toIdx, playerNam
   if (pIdx < 0) return { ok: false, reason: '未在来源俱乐部找到该球员' };
   const rp = from.roster[pIdx];
   if (rp.name === state.player.name) return { ok: false, reason: '你本人转会请走球员合同流程，不能用内部调拨' };
-  if ((to.roster || []).length >= 25) return { ok: false, reason: `目标俱乐部【${to.name}】已满 25 人` };
+  const toCap = isPlayingForOwnedClub(state, to) ? 30 : 25;
+  if ((to.roster || []).length >= toCap) return { ok: false, reason: `目标俱乐部【${to.name}】已满 ${toCap} 人` };
   from.roster.splice(pIdx, 1);
+  // 若调出的是主角现效力俱乐部，同步从一线队/替补移走；若调入的是现效力俱乐部，同步加进替补席！
+  const playingFrom = isPlayingForOwnedClub(state, from);
+  const playingTo = isPlayingForOwnedClub(state, to);
+  if (playingFrom) {
+    removePlayerFromActiveClub(state, rp.name);
+  }
   const moved = { ...rp, buyPrice: 0, isInternalMove: true, originClub: from.name, signedDate: state.date };
   to.roster.push(moved);
+  if (playingTo) {
+    addPlayerToActiveClubBench(state, moved, false, false);
+  }
+  if (playingFrom) syncOwnedHomeClubRoster(state, from);
+  if (playingTo) syncOwnedHomeClubRoster(state, to);
   const logIn = { date: state.date, dir: 'in', tag: '集团调拨', name: moved.name, ovr: moved.ovr, otherClub: from.name, fee: 0 };
   const logOut = { date: state.date, dir: 'out', tag: '集团调出', name: moved.name, ovr: moved.ovr, otherClub: to.name, fee: 0 };
   to.transferLog = [logIn, ...(to.transferLog || [])].slice(0, 14);
@@ -9983,9 +10062,71 @@ export function toggleOwnedClubAutoTransfers(state) {
   return { ok: true, enabled: oc.autoTransfers };
 }
 
+// 辅助：在主角效力自家俱乐部时，把私队买卖双向实时同步到 state.club（一线队首发/替补），杜绝两张皮！
+function addPlayerToActiveClubBench(state, wp, isNewSigning = true, isRegen = false) {
+  if (!state?.club) return;
+  if (!Array.isArray(state.club.bench)) state.club.bench = [];
+  const exists = [...(state.club.squad || []), ...state.club.bench].some((x) => x && !x.isMe && (x.origName || x.name) === wp.name);
+  if (exists) return;
+  const roleCode = wp.pos && POSITIONS[wp.pos] ? wp.pos : 'CM';
+  state.club.bench.unshift({
+    id: `oc_in_${Date.now()}_${wp.name}`,
+    name: wp.name,
+    origName: wp.name,
+    role: roleCode,
+    label: POSITIONS[roleCode]?.label || roleCode,
+    age: getCanonicalRealAge(wp.name, wp.age || 23, state.seasonYear || 2026),
+    ovr: wp.ovr || 72,
+    origOvr: wp.ovr || 72,
+    pa: Math.max(wp.ovr || 72, wp.pa || wp.ovr || 72),
+    nat: wp.nat || '',
+    affinity: Math.max(state.friendships?.[wp.name] || 65, 65),
+    injuryDays: 0,
+    isNewSigning,
+    isRegen: Boolean(isRegen || wp.isRegen),
+    joinedSeason: state.seasonYear,
+    evolved: true,
+    isMe: false,
+  });
+}
+
+function removePlayerFromActiveClub(state, playerName) {
+  if (!state?.club || !playerName || playerName === state.player?.name) return;
+  state.club.bench = (state.club.bench || []).filter((p) => p && (p.isMe || (p.origName || p.name) !== playerName));
+  if ((state.club.squad || []).some((s) => s && !s.isMe && (s.origName || s.name) === playerName)) {
+    state.club.squad = (state.club.squad || []).map((s) => {
+      if (!s || s.isMe || (s.origName || s.name) !== playerName) return s;
+      const cands = (state.club.bench || []).filter((b) => b && !b.isMe);
+      const same = cands.filter((b) => b.role === s.role).sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
+      const sub = same[0] || cands.sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+      if (sub) {
+        state.club.bench = state.club.bench.filter((b) => b !== sub);
+        return {
+          ...s,
+          name: sub.name,
+          origName: sub.origName || sub.name,
+          age: sub.age || 23,
+          ovr: sub.ovr || 70,
+          origOvr: sub.ovr || 70,
+          pa: sub.pa || sub.ovr || 75,
+          affinity: sub.affinity ?? 60,
+          injuryDays: 0,
+          evolved: true,
+          isMe: false,
+        };
+      }
+      const fn = genLocalSquadFillerName(state.club.name, inferClubCountry(state.club, state.nat), new Set());
+      const fo = clamp((state.club.strength || 70) + randInt(-6, 1), 50, 82);
+      return { ...s, name: fn, origName: fn, age: randInt(17, 21), ovr: fo, origOvr: fo, pa: Math.min(90, fo + randInt(7, 15)), affinity: 58, injuryDays: 0, evolved: true, isMe: false };
+    });
+  }
+}
+
 // 俱乐部体育总监 AI 自主买人 & 卖人（严禁动主角锁定为「非卖品」的球员，且只花公账！）
 export function runOwnedClubAiTransfers(state, oc, windowTag = '转会动态') {
   if (!oc || !oc.autoTransfers) return [];
+  // 主角正在效力该自家俱乐部时，转会统一由 runClubWindowTransfers 驱动并单源镜像，绝不再并行乱买乱卖制造两套名单！
+  if (isPlayingForOwnedClub(state, oc)) return [];
   const logs = [];
 
   // 1) AI 自主出售（仅从未锁定的球员中挑选冗余老将或高溢价球员）
@@ -10026,7 +10167,9 @@ export function runOwnedClubAiTransfers(state, oc, windowTag = '转会动态') {
     const [minT, maxT] = [[59, 68], [65, 74], [71, 80], [77, 86]][oc.leagueIdx || 0];
     const have = new Set(oc.roster.map((r) => r.name));
     const maxSpend = Math.round(oc.clubBudget * 0.52);
-    const cands = getWorldPlayerDb().filter((wp) => wp.ovr >= minT && wp.ovr <= maxT && !have.has(wp.name) && wp.name !== state.player.name && calcWorldPlayerMarketPrice(wp) <= maxSpend);
+    const cands = getWorldPlayerDb()
+      .map((wp) => getLiveWorldPlayer(state, wp))
+      .filter((wp) => wp && !wp.retired && wp.ovr >= minT && wp.ovr <= maxT && !have.has(wp.name) && wp.name !== state.player.name && calcWorldPlayerMarketPrice(wp) <= maxSpend);
     if (cands.length) {
       const target = pick(cands.slice(0, Math.min(25, cands.length)));
       const fee = calcWorldPlayerMarketPrice(target);
@@ -10641,7 +10784,9 @@ export function buyOwnedClubPlayer(state, playerName) {
   const emp = ensureEmpireState(state);
   const oc = emp.ownedClub;
   if (!oc) return { ok: false, reason: '请先收购私人足球俱乐部' };
-  if (oc.roster.length >= 25) return { ok: false, reason: '俱乐部一线队已满 25 人，请先出售部分球员' };
+  const playingNow = isPlayingForOwnedClub(state, oc);
+  const rosterCap = playingNow ? 30 : 25;
+  if (oc.roster.length >= rosterCap) return { ok: false, reason: `俱乐部一线队已满 ${rosterCap} 人，请先出售部分球员` };
   const resolvedName = /^(阿伟罗|克里斯蒂亚诺|CR7)$/i.test(String(playerName || '').trim()) ? 'C罗'
     : /^(梅老板|Messi)$/i.test(String(playerName || '').trim()) ? '梅西'
       : playerName;
@@ -10672,20 +10817,13 @@ export function buyOwnedClubPlayer(state, playerName) {
     buyPrice: price,
     signedDate: state.date,
   });
-  // 消除「老板德比双分身」漏洞：同步记入世界转会账本并从当前母队阵容/替补中移走！
+  // 消除「老板德比双分身」漏洞；若主角正在效力该自家俱乐部，立即同步加入当前一线队替补席并全量镜像！
   recordWorldMove(state, { name: wp.name, fromClub: wp.club, toClub: oc.name, pos: wp.pos, ovr: wp.ovr, pa: wp.pa, age: wp.age, tag: '老板收购', fee: price });
-  if (state.club && state.club.name !== oc.name) {
-    const outBench = (state.club.bench || []).find((p) => !p.isMe && (p.origName || p.name) === wp.name);
-    if (outBench) state.club.bench = state.club.bench.filter((p) => p !== outBench);
-    (state.club.squad || []).forEach((s) => {
-      if (!s.isMe && (s.origName || s.name) === wp.name) {
-        const sub = (state.club.bench || []).find((b) => !b.isMe);
-        if (sub) {
-          state.club.bench = state.club.bench.filter((b) => b !== sub);
-          s.name = sub.name; s.origName = sub.name; s.ovr = sub.ovr; s.origOvr = sub.ovr; s.pa = sub.pa || sub.ovr; s.age = sub.age || 24;
-        }
-      }
-    });
+  if (playingNow) {
+    addPlayerToActiveClubBench(state, wp, true, Boolean(wp.isRegen));
+    syncOwnedHomeClubRoster(state, oc);
+  } else if (state.club) {
+    removePlayerFromActiveClub(state, wp.name);
   }
   oc.leagueIdx = getPoolCommercialIdx(oc.leaguePool, Math.max(calcOwnedClubTeamOvr(oc), (oc.squadLv || 1) >= 9 ? 81 : 0));
   const promo = '';
@@ -10707,6 +10845,10 @@ export function sellOwnedClubPlayer(state, playerName) {
   const sellPrice = calcWorldPlayerMarketPrice(pl);
   const profit = sellPrice - (pl.buyPrice || sellPrice);
   oc.roster.splice(idx, 1);
+  if (isPlayingForOwnedClub(state, oc)) {
+    removePlayerFromActiveClub(state, pl.name);
+    syncOwnedHomeClubRoster(state, oc);
+  }
   // 售出球员款项直接注入俱乐部公账，并同步记录真实转会去向到世界账本！
   const buyerPool = (() => {
     const meta = LEAGUE_META_MAP[oc.leaguePool];
@@ -11625,6 +11767,15 @@ export function finalizeSeason(state) {
     runClubWindowTransfers(state, '夏窗');
   }
   refreshSquadRole(state);
+  // 赛季末所有演化、提拔与窗口转会全部完成后，再次把现效力自家俱乐部阵容/能力/年龄全量镜像回私队！
+  if (allOwnedClubs.length) {
+    allOwnedClubs.forEach((ownedClub) => {
+      if (isPlayingForOwnedClub(state, ownedClub)) {
+        syncOwnedHomeClubRoster(state, ownedClub);
+        syncOwnedHomeClubRecords(state, ownedClub);
+      }
+    });
+  }
 
   const summary = {
     ...record,

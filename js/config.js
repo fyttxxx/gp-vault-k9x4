@@ -1920,10 +1920,20 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.3';
+export const APP_VERSION = 'v1.8.4';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.4',
+    tag: '修复',
+    title: '彻底根治私队与现效力俱乐部名单、人数、年龄、OVR 不同步问题',
+    items: [
+      '重构 syncOwnedHomeClubRoster 为「现效力俱乐部 → 私队」全量单源镜像：以前只刷新两表交集里已有球员的数值，漏掉的新援/青训/替补与已卖/已退役人员都会长期错位；现在 100% 同步全部首发与替补名单、人数、年龄、OVR、PA 与位置。',
+      '私队买人、卖人、集团内部调拨均实时双向同步至现效力俱乐部首发/替补；主角正在效力自家俱乐部时停用私队独立的 AI 乱买乱卖（统一走俱乐部转会窗口并即时镜像），彻底告别两张皮。',
+      '非效力自家俱乐部的 AI 引援同步接入 getLiveWorldPlayer 过滤已退役球星与 2026 旧年龄，并补强俱乐部名称后缀兼容判断（isPlayingForOwnedClub）。',
+    ],
+  },
   {
     ver: 'v1.8.3',
     tag: '修复',
