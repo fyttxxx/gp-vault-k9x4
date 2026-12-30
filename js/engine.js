@@ -661,12 +661,18 @@ function genLocalSquadFillerName(clubName, country, used) {
       const fb = pick(fallbackBanks);
       name = `${pick(fb.f)}·${pick(fb.l)}`;
     }
-    if (name && !used.has(name)) return name;
+    if (name && !used.has(name) && !isRealPlayerName(name)) return name;
   }
   const fb = pick(fallbackBanks);
+  for (let t = 0; t < 16; t += 1) {
+    const cand = isCn
+      ? `${pick(CN_SURNAMES)}${pick(CN_GIVEN)}${pick(['明', '宇', '晨', '杰'])}`
+      : `${pick(fb.f)}·${pick(fb.l)}·${pick(['迪', '卡', '洛', '托'])}`;
+    if (!used.has(cand) && !isRealPlayerName(cand)) return cand;
+  }
   return isCn
-    ? `${pick(CN_SURNAMES)}${pick(CN_GIVEN)}${pick(['明', '宇', '晨', '杰'])}`
-    : `${pick(fb.f)}·${pick(fb.l)}·${pick(['迪', '卡', '洛', '托'])}`;
+    ? `${pick(CN_SURNAMES)}${pick(CN_GIVEN)}明`
+    : `${pick(fb.f)}·${pick(fb.l)}·迪`;
 }
 
 // 弱队/缺编俱乐部自动签入符合所在国风格的随机轮换球员，保底补足 22 人大名单（青年梯队 20 人）
@@ -1855,6 +1861,12 @@ const REGEN_NAME_POOLS = {
     clubs: ['蔚山HD', '全北现代', 'FC首尔', '浦项铁人', '仁川联', '江原FC'],
     league: 'K1联赛',
   },
+  沙特: {
+    surnames: ['萨德·', '法瓦兹·', '图尔基·', '费萨尔·', '纳瓦夫·', '苏尔坦·', '阿卜杜拉·', '马吉德·', '拉伊德·', '艾曼·', '巴德尔·', '齐亚德·', '塔米姆·', '哈马德·'],
+    given: ['哈比卜', '达乌德', '马利克', '哈尔比', '奥泰比', '扎赫拉尼', '加姆迪', '阿西里', '苏莱曼', '曼苏尔', '纳赛尔', '哈桑', '拉赫曼', '卡赫塔尼'],
+    clubs: ['利雅得新月', '利雅得胜利', '吉达联合', '吉达国民', '利雅得青年', '达曼协作'],
+    league: '沙特联',
+  },
 };
 const REGEN_CLUB_FALLBACK = {
   西班牙: { bank: 'ES', clubs: ['巴塞罗那', '皇家马德里', '马德里竞技', '皇家社会', '毕尔巴鄂', '塞维利亚', '瓦伦西亚', '比利亚雷亚尔'], league: '西甲' },
@@ -1868,6 +1880,24 @@ const REGEN_CLUB_FALLBACK = {
   乌拉圭: { bank: 'ES', clubs: ['佩纳罗尔', '民族队', '防卫者体育', '河床(乌拉圭)'], league: '乌甲' },
   巴西: { bank: 'PT', clubs: ['弗拉门戈', '帕尔梅拉斯', '圣保罗', '桑托斯', '科林蒂安', '格雷米奥'], league: '巴甲' },
   阿根廷: { bank: 'ES', clubs: ['河床', '博卡青年', '竞技俱乐部', '圣洛伦索', '拉普拉塔大学生'], league: '阿甲' },
+  沙特: { bank: 'EN', clubs: ['利雅得新月', '利雅得胜利', '吉达联合', '吉达国民', '利雅得青年'], league: '沙特联' },
+  克罗地亚: { bank: 'DE', clubs: ['萨格勒布迪纳摩', '哈伊杜克', '里耶卡', '奥西耶克'], league: '克甲' },
+  瑞士: { bank: 'DE', clubs: ['伯尔尼年轻人', '巴塞尔', '苏黎世', '卢加诺'], league: '瑞士超' },
+  丹麦: { bank: 'DE', clubs: ['哥本哈根', '中日德兰', '布隆德比', '北西兰'], league: '丹超' },
+  奥地利: { bank: 'DE', clubs: ['萨尔茨堡红牛', '格拉茨风暴', '维也纳快速', '林茨'], league: '奥甲' },
+  乌克兰: { bank: 'DE', clubs: ['顿涅茨克矿工', '基辅迪纳摩', '第聂伯罗', '索尔亚'], league: '乌超' },
+  土耳其: { bank: 'IT', clubs: ['加拉塔萨雷', '费内巴切', '贝西克塔斯', '特拉布宗体育'], league: '土超' },
+  瑞典: { bank: 'DE', clubs: ['马尔默', '佐加顿斯', '索尔纳', '赫根'], league: '瑞超' },
+  波兰: { bank: 'DE', clubs: ['华沙莱吉亚', '波兹南莱赫', '琴斯托霍瓦', '雅盖隆尼亚'], league: '波超' },
+  塞尔维亚: { bank: 'IT', clubs: ['贝尔格莱德红星', '贝尔格莱德游击', '楚卡瑞奇基'], league: '塞超' },
+  挪威: { bank: 'EN', clubs: ['博德闪耀', '莫尔德', '罗森博格', '布兰'], league: '挪超' },
+  哥伦比亚: { bank: 'ES', clubs: ['国民竞技', '百万富翁', '巴兰基亚青年', '卡利美洲'], league: '哥甲' },
+  智利: { bank: 'ES', clubs: ['科洛科洛', '智利大学', '天主教大学', '帕莱斯蒂诺'], league: '智甲' },
+  美国: { bank: 'EN', clubs: ['迈阿密国际', '洛杉矶FC', '洛杉矶银河', '纽约城', '西雅图海湾人'], league: '美职联' },
+  摩洛哥: { bank: 'FR', clubs: ['卡萨布兰卡维达德', '拉贾卡萨布兰卡', '拉巴特皇家武装', '贝尔坎文艺'], league: '摩超' },
+  塞内加尔: { bank: 'FR', clubs: ['迪亚拉夫', '皮基内', '热内拉西翁', '特恩格斯'], league: '塞甲' },
+  尼日利亚: { bank: 'EN', clubs: ['恩耶姆巴', '里弗斯联', '卡诺支柱', '雷莫之星'], league: '尼超' },
+  科特迪瓦: { bank: 'FR', clubs: ['ASEC米莫萨', '非洲体育', '阿比让竞赛'], league: '科甲' },
 };
 
 function generateNatRegenPool(natName, targetYear, natCfgBaseOvr = 66, existingNames = new Set()) {
@@ -2069,17 +2099,25 @@ export function searchLiveMarketPlayers(state, { query = '', pos = '', filter = 
 
 // 真实球员 2026 基准年龄映射（确保任何年份/老存档/转会账本中真实球星年龄严格等于 2026年龄 + (当前年份-2026)！）
 let _realBaseAgeMap = null;
-function getCanonicalRealAge(name, fallbackAge = 25, seasonYear = 2026) {
-  if (!name) return fallbackAge;
+function ensureRealBaseAgeMap() {
   if (!_realBaseAgeMap) {
     _realBaseAgeMap = new Map();
     getWorldPlayerDb().forEach((p) => {
-      if (p && p.real && p.name && typeof p.age === 'number' && !_realBaseAgeMap.has(p.name)) {
-        _realBaseAgeMap.set(p.name, p.age);
+      if (p && p.real && p.name && typeof p.age === 'number') {
+        if (!_realBaseAgeMap.has(p.name)) _realBaseAgeMap.set(p.name, p.age);
+        if (p.nat && !_realBaseAgeMap.has(`${p.name}__${p.nat}`)) _realBaseAgeMap.set(`${p.name}__${p.nat}`, p.age);
       }
     });
   }
-  const base = _realBaseAgeMap.get(name);
+  return _realBaseAgeMap;
+}
+function isRealPlayerName(name) {
+  return Boolean(name && ensureRealBaseAgeMap().has(name));
+}
+function getCanonicalRealAge(name, fallbackAge = 25, seasonYear = 2026, nat = '') {
+  if (!name) return fallbackAge;
+  const map = ensureRealBaseAgeMap();
+  const base = (nat && map.has(`${name}__${nat}`)) ? map.get(`${name}__${nat}`) : map.get(name);
   if (typeof base !== 'number') return fallbackAge;
   return base + Math.max(0, Math.round((Number(seasonYear) || 2026) - 2026));
 }
@@ -2091,7 +2129,7 @@ export function resolveLiveWorldPlayer(state, wp) {
   const myName = state?.player?.name || '';
   const curYear = Number(state?.seasonYear) || 2026;
   const isRealPlayer = Boolean(wp.real);
-  const canonAge = (fallback) => (isRealPlayer ? getCanonicalRealAge(name, fallback, curYear) : fallback);
+  const canonAge = (fallback) => (isRealPlayer ? getCanonicalRealAge(name, fallback, curYear, wp.nat || '') : fallback);
   // 1) 当前玩家效力的俱乐部（首发/替补）
   const curClubName = state?.club?.name || '';
   const inCur = [...(state?.club?.squad || []), ...(state?.club?.bench || [])]
@@ -2470,7 +2508,7 @@ export function getNationalTeamSquad(state, natOverride = null) {
     });
   });
   // 2) 同步并入本国本土青训 regen（保障 2030/2034/2040 阵容常青，接班退役老将！）
-  const existingNamesForRegen = new Set([myName, ...dedup.keys()]);
+  const existingNamesForRegen = new Set([myName, ...dedup.keys(), ...db.filter((x) => x && x.real && x.name).map((x) => x.name)]);
   const regens = generateNatRegenPool(natName, curSeasonYear, Number(natCfgRef?.baseOvr ?? state?.nat?.baseOvr ?? 66), existingNamesForRegen);
   regens.forEach((rg) => {
     if (!dedup.has(rg.name)) {
@@ -4657,10 +4695,11 @@ export function advanceEuroCampaign(state, fixture, myGoals, oppGoals) {
   c.estRank = estimateEuroRank(c.pts, c.gd, c.played);
 
   if (c.played >= 8 && c.phase === 'league') {
-    const realInfo = getRealLeagueInfo(state.club, state.nat);
-    const oppSrc = REAL_LEAGUE_POOLS[realInfo.pool] || OPPONENT_POOLS.pro;
+    const realInfo = getRealLeagueInfo(state.club, state.nat, state.worldLeaguePools);
+    const oppSrc = getEffectiveLeaguePool(realInfo.pool, state.worldLeaguePools) || OPPONENT_POOLS.pro;
     const domSet = new Set(oppSrc.map((o) => o.name));
-    const euroPool = getContinentalPoolForClub(state.club, state.nat, domSet, state.empire?.ownedClub);
+    const playingOc = (state.empire?.ownedClubs || [state.empire?.ownedClub]).filter(Boolean).find((oc) => isPlayingForOwnedClub(state, oc)) || null;
+    const euroPool = getContinentalPoolForClub(state.club, state.nat, domSet, playingOc);
 
     if (c.pts >= 15 || (c.pts === 14 && c.gd >= 5) || state.godMode) {
       const nextOpp = pickProgressiveEuroOpp(euroPool, 'r16', c.beatenOpps);
@@ -5082,9 +5121,9 @@ export function promoteAcademyProspects(state, forcedCount = 0) {
         const bk = YOUTH_NAME_BANKS[bankKey] || YOUTH_NAME_BANKS.ES;
         name = `${pick(bk.f)}·${pick(bk.l)}`;
       }
-      if (!existing.has(name)) break;
+      if (!existing.has(name) && !isRealPlayerName(name)) break;
     }
-    if (!name || existing.has(name)) continue;
+    if (!name || existing.has(name) || isRealPlayerName(name)) continue;
     existing.add(name);
 
     const pos = pick(posPool);
@@ -6879,7 +6918,8 @@ function promotePlayerToSquadTier(state, targetLevel, triggerText) {
   state.club.roleStatus = rebuilt.roleStatus;
 
   // 立即刷新联赛积分榜与新梯队/一线队对手赛程，杜绝一线队踢青年队
-  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, state.empire?.ownedClub, null, state.worldLeaguePools);
+  const playingOcNow = (state.empire?.ownedClubs || [state.empire?.ownedClub]).filter(Boolean).find((oc) => isPlayingForOwnedClub(state, oc)) || null;
+  const { standings, fixtures } = generateSeasonLeagueAndFixtures(state.club, state.seasonYear, state.player.age, state.nat, playingOcNow, null, state.worldLeaguePools);
   state.standings = standings;
   const startFrom = addDays(state.date, 3);
   const upcoming = fixtures.filter((f) => f.date >= startFrom);
@@ -6920,6 +6960,7 @@ export function getTotalSuspensions(state) {
 
 // 将一场比赛结果写入积分榜与球员数据
 export function commitMatchResult(state, fixture, result) {
+  if (!result || typeof result !== 'object') return null;
   const { myGoals, oppGoals, pGoals, pAssists, rating, highlights, isMvp, yellow, red, injuryDays } = result;
   const isWon = myGoals > oppGoals;
   const isDraw = myGoals === oppGoals;
@@ -7119,10 +7160,11 @@ export function commitMatchResult(state, fixture, result) {
       : (aggMy > aggOpp || (aggMy === aggOpp && Math.random() < 0.55)); // 总比分平局优先采用实况点球结果，模拟模式按点球决胜
     const y = state.seasonYear;
     const ny = y + 1;
-    const realInfo = getRealLeagueInfo(state.club, state.nat);
-    const oppSrc = REAL_LEAGUE_POOLS[realInfo.pool] || OPPONENT_POOLS.pro;
+    const realInfo = getRealLeagueInfo(state.club, state.nat, state.worldLeaguePools);
+    const oppSrc = getEffectiveLeaguePool(realInfo.pool, state.worldLeaguePools) || OPPONENT_POOLS.pro;
     const domSet = new Set(oppSrc.map((o) => o.name));
-    const euroPool = getContinentalPoolForClub(state.club, state.nat, domSet, state.empire?.ownedClub);
+    const playingOcKo = (state.empire?.ownedClubs || [state.empire?.ownedClub]).filter(Boolean).find((oc) => isPlayingForOwnedClub(state, oc)) || null;
+    const euroPool = getContinentalPoolForClub(state.club, state.nat, domSet, playingOcKo);
 
     if (isLeg1Euro) {
       // 首回合已写入次回合比分，此处保持继续执行赛后结算返回值！
@@ -8721,8 +8763,8 @@ function getOwnedClubDomesticPool(oc, state = null) {
   return getEffectiveLeaguePool(cp.chain[idx], wlp) || BTEAM_OPPONENTS;
 }
 
-export function getOwnedClubRoundsCount(oc) {
-  const pool = getOwnedClubDomesticPool(oc);
+export function getOwnedClubRoundsCount(oc, state = null) {
+  const pool = getOwnedClubDomesticPool(oc, state);
   return Math.max(20, (Math.min(20, pool.length) - 1) * 2);
 }
 
@@ -8909,7 +8951,8 @@ export function trainChild(state, childId, mode = 'academy') {
 
 function evolveChildrenTalentSeason(state) {
   const richSpoilRisk = (state.player?.cash || 0) >= 50000000 || (state.scandalLevel || 0) >= 45;
-  const acadLv = state.empire?.ownedClub?.academyLv || 0;
+  const allOwnedCh = (state.empire?.ownedClubs || (state.empire?.ownedClub ? [state.empire.ownedClub] : [])).filter(Boolean);
+  const acadLv = allOwnedCh.reduce((mx, c) => Math.max(mx, c.academyLv || 0), 0);
   (state.children || []).forEach((ch) => {
     ch.age = (ch.age ?? 0) + 1;
     if (!ch.recognized) return;
@@ -8944,7 +8987,7 @@ function evolveChildrenTalentSeason(state) {
       }
     }
 
-    const inClub = Boolean(state.empire?.ownedClub?.roster?.some((x) => x.name === ch.name));
+    const inClub = allOwnedCh.some((c) => c.roster?.some((x) => x.name === ch.name));
     if (ch.age >= 18 && ch.age <= 20 && ch.talent <= 58 && !inClub && !ch.careerAlt && Math.random() < 0.38) {
       ch.careerAlt = pick(['摄影师/潮牌主理人', '高奢时尚模特', '职业电竞解说', '顶流短视频博主']);
       const altMsg = `${ch.age}岁 心灰意冷转行当【${ch.careerAlt}】（仍可拉回青训救赎！）`;
@@ -10016,9 +10059,9 @@ function generateOwnedClubLocalRoster(oc, count = 13) {
       const cand = cp.nameBank === 'CN'
         ? `${pick(CN_SURNAMES)}${pick(CN_GIVEN)}`
         : `${pick(bank.f)}·${pick(bank.l)}`;
-      if (!existing.has(cand)) { nm = cand; break; }
+      if (!existing.has(cand) && !isRealPlayerName(cand)) { nm = cand; break; }
     }
-    if (!nm) nm = `${pick(CN_SURNAMES)}${pick(CN_GIVEN)}`;
+    if (!nm) nm = `${pick(CN_SURNAMES)}${pick(CN_GIVEN)}明`;
     existing.add(nm);
     const age = i < 4 ? randInt(17, 20) : randInt(21, 27);
     const ovr = randInt(minOvr, maxOvr);
@@ -10230,7 +10273,10 @@ export function getSuggestedWorldFriends(state, limit = 6) {
   const clubCountry = state.club?.country || inferClubCountry(state.club || {}, state.nat);
   const seed = Math.max(1, state.friendPoolSeed || 1);
   const db = getWorldPlayerDb();
-  const cands = db.filter((wp) => wp && wp.name && !have.has(wp.name));
+  const cands = db
+    .filter((wp) => wp && wp.name && !have.has(wp.name))
+    .map((wp) => getLiveWorldPlayer(state, wp))
+    .filter((wp) => wp && !wp.retired);
   const isSameNat = (wp) => Boolean(wp.nat && (wp.nat === natName || wp.nat.includes(natName) || natName.includes(wp.nat)));
   const isLeaguePeer = (wp) => {
     const lc = `${wp.league || ''} ${wp.club || ''}`;
@@ -10294,9 +10340,7 @@ export function getSuggestedWorldFriends(state, limit = 6) {
   if (picked.length < limit) takeFrom(sameNatPool, limit, true);
 
   return picked.slice(0, limit).map((wp) => {
-    const live = resolveLiveWorldPlayer(state, wp);
-    if (live?.retired) return null;
-    const ovr = live?.ovr || wp.ovr || 72;
+    const ovr = wp.ovr || 72;
     const meetCost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
     const sameNat = isSameNat(wp);
     const leaguePeer = !sameNat && isLeaguePeer(wp);
@@ -10304,13 +10348,13 @@ export function getSuggestedWorldFriends(state, limit = 6) {
       name: wp.name,
       pos: wp.pos || 'CM',
       ovr,
-      age: live?.age || wp.age || 25,
-      club: live?.club || wp.club || '海外联赛',
+      age: wp.age || 25,
+      club: wp.club || '海外联赛',
       nat: wp.nat || '国际',
       meetCost,
       relationHint: sameNat ? '国家队同袍' : leaguePeer ? '同联赛劲敌' : wp.real ? '全球同行球星' : '跨洲球友',
     };
-  }).filter(Boolean);
+  });
 }
 
 export function meetWorldFriend(state, playerName) {
@@ -10318,7 +10362,8 @@ export function meetWorldFriend(state, playerName) {
   if (!playerName || playerName === state.player.name) return { ok: false, reason: '无效好友对象' };
   if ((state.friendships[playerName] || 0) >= 65) return { ok: false, reason: `【${playerName}】已经是你的好友啦！` };
   const natTeammate = (getNationalTeamSquad(state)?.players || []).find((x) => x && !x.isMe && x.name === playerName);
-  const wp = getWorldPlayerDb().find((x) => x.name === playerName) || (natTeammate ? {
+  const rawDbWp = getWorldPlayerDb().find((x) => x.name === playerName);
+  const wp = rawDbWp ? getLiveWorldPlayer(state, rawDbWp) : (natTeammate ? {
     name: natTeammate.name,
     pos: natTeammate.pos,
     ovr: natTeammate.ovr,
@@ -10328,6 +10373,7 @@ export function meetWorldFriend(state, playerName) {
     isRegen: Boolean(natTeammate.isRegen),
   } : null);
   if (!wp) return { ok: false, reason: '球员库与当前国家队名单中均未找到该球员' };
+  if (wp.retired) return { ok: false, reason: `【${wp.name}】(${wp.age}岁)已挂靴退役，暂不可通过现役球星圈扩充！` };
   const ovr = wp.ovr || 72;
   const cost = Math.round((ovr >= 88 ? 120000 : ovr >= 82 ? 60000 : ovr >= 76 ? 30000 : 12000) / 1000) * 1000;
   if (state.player.cash < cost) return { ok: false, reason: `社交招待需 ${formatMoney(cost)}（现金不足）` };
@@ -10411,10 +10457,11 @@ export function getBrotherPartners(state) {
       const local = rosterInfo[name];
       const mv = state.worldRosterMoves?.[name];
       const prof = state.friendProfiles?.[name];
-      const dbP = local || prof ? null : worldDb.find((x) => x.name === name);
-      const ovr = local?.ovr ?? mv?.ovr ?? prof?.ovr ?? dbP?.ovr ?? 76;
-      const age = local?.age ?? mv?.age ?? prof?.age ?? dbP?.age ?? 26;
-      const currentClub = local?.currentClub ?? mv?.club ?? prof?.club ?? dbP?.club ?? '海外联赛';
+      const dbP = worldDb.find((x) => x.name === name);
+      const liveDb = dbP ? getLiveWorldPlayer(state, dbP) : null;
+      const ovr = local?.ovr ?? mv?.ovr ?? liveDb?.ovr ?? prof?.ovr ?? dbP?.ovr ?? 76;
+      const age = local?.age ?? getCanonicalRealAge(name, mv?.age ?? liveDb?.age ?? prof?.age ?? dbP?.age ?? 26, state.seasonYear);
+      const currentClub = local?.currentClub ?? mv?.club ?? liveDb?.club ?? prof?.club ?? dbP?.club ?? '海外联赛';
       const isFormer = !local && !prof;
       const isWorldFriend = !local && Boolean(prof);
       const existingCo = oc ? oc.partners.find((p) => p.isBrother && p.name === name) : null;
@@ -10633,7 +10680,7 @@ function tickOwnedClubMatchday(state, oc, matchDate = null) {
     syncOwnedHomeClubRecords(state, oc);
     return;
   }
-  const maxRounds = getOwnedClubRoundsCount(oc);
+  const maxRounds = getOwnedClubRoundsCount(oc, state);
   if (oc.played >= maxRounds) return;
   const teamOvr = calcOwnedClubTeamOvr(oc);
   const meta = LEAGUE_META_MAP[oc.leaguePool] || null;
@@ -10641,7 +10688,7 @@ function tickOwnedClubMatchday(state, oc, matchDate = null) {
   const inCont = isOwnedClubInContinental(oc);
   const contName = getOwnedClubContinentalName(oc);
   const isContMatch = inCont && oc.played > 0 && oc.played % 4 === 0 && oc.played <= 32;
-  const domesticPool = getOwnedClubDomesticPool(oc);
+  const domesticPool = getOwnedClubDomesticPool(oc, state);
   const contSrc = cp.region === '亚洲'
     ? ASIA_CONTINENTAL_POOL
     : cp.region === '南美'
@@ -10663,7 +10710,7 @@ function tickOwnedClubMatchday(state, oc, matchDate = null) {
   else if (gf === ga) { oc.draws += 1; oc.pts += 1; }
   else { oc.losses += 1; }
   // 直接与积分榜排名算法同步，保证卡片显示名次与展开积分榜完全一致！
-  buildOwnedClubLeagueTable(oc);
+  buildOwnedClubLeagueTable(oc, state);
   const scorer = (gf > 0 && oc.roster.length) ? pickOwnedClubScorer(oc.roster) : '';
   const compLabel = isContMatch ? contName : (meta?.short || '联赛');
   const resTag = gf > ga ? '胜' : gf === ga ? '平' : '负';
@@ -10692,7 +10739,7 @@ export function syncOwnedClubProgressToDate(state, oc) {
   const sched = getLeagueScheduleMeta(oc.country || '西班牙');
   const ctx = getActiveSeasonContext(state.date || '2026-08-01', sched.isCalendarYear);
   if (!ctx.inSeason) return 0;
-  const maxRounds = getOwnedClubRoundsCount(oc);
+  const maxRounds = getOwnedClubRoundsCount(oc, state);
   const expected = clamp(Math.round(ctx.progress * maxRounds), 0, maxRounds);
   const curPlayed = Number(oc.played) || 0;
   if (curPlayed >= expected) return 0;
@@ -11382,7 +11429,7 @@ export function finalizeSeason(state) {
       const ocLeagueLabel = getOwnedClubLeagueLabel(ownedClub);
       const contName = getOwnedClubContinentalName(ownedClub);
       const leagueTarget = ocMeta?.baseStr || [63, 71, 78, 84][ownedClub.leagueIdx || 0];
-      const totalTeams = Math.min(20, getOwnedClubDomesticPool(ownedClub).length);
+      const totalTeams = Math.min(20, getOwnedClubDomesticPool(ownedClub, state).length);
       const wins = (playingHomeNow || ownedClub.played >= 10)
         ? ownedClub.wins
         : clamp(Math.round(15 + (teamOvr - leagueTarget) * 1.3 + (Math.random() - 0.5) * 6), 6, 32);

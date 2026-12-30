@@ -136,7 +136,7 @@ export function getWorldPlayerDb() {
   const fillerClubs = allClubs.filter((c) => !ALL_REAL_SQUADS[c.name]);
   const genClubPool = fillerClubs.length >= 20 ? fillerClubs : allClubs;
   const TARGET = 10000;
-  const usedNames = new Set(usedReal);
+  const usedNames = new Set(db.map((p) => p.name));
   const midTokens = ['·德·', '·拉·', '·桑·', '·达·', '·范·', '·圣·'];
   let attempts = 0;
   while (db.length < TARGET) {

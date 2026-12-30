@@ -1971,7 +1971,7 @@ async function handleAction(action, target) {
   if (action === 'step-live-match' && liveMatch) {
     SFX.click();
     stepMatchToNextEvent(state, liveMatch);
-    if (liveMatch.finished) {
+    if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
       liveMatch.fanComments = buildFanComments(state, liveMatch);
       liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
       SFX.whistle();
@@ -1987,7 +1987,7 @@ async function handleAction(action, target) {
     if (msg) toast(msg, 'gold');
     if (!liveMatch.finished) {
       stepMatchToNextEvent(state, liveMatch);
-      if (liveMatch.finished) {
+      if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
         liveMatch.fanComments = buildFanComments(state, liveMatch);
         liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
         SFX.whistle();
@@ -2005,7 +2005,7 @@ async function handleAction(action, target) {
       if (out.finished) {
         if (out.won) { SFX.champion(); triggerFxBanner(`点球 ${out.soScore} 绝杀!!`, 'gold', true, true); }
         else { SFX.miss(); triggerFxBanner(`点球惜败 ${out.soScore}`, 'red', false, true); }
-        if (liveMatch.finished && !liveMatch.finalSummary) {
+        if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
           liveMatch.fanComments = buildFanComments(state, liveMatch);
           liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
         }
@@ -2026,7 +2026,7 @@ async function handleAction(action, target) {
       } else {
         SFX.click();
       }
-      if (liveMatch.finished && !liveMatch.finalSummary) {
+      if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
         liveMatch.fanComments = buildFanComments(state, liveMatch);
         liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
         SFX.whistle();
@@ -2100,7 +2100,7 @@ async function handleAction(action, target) {
         SFX.whistle();
         triggerFxBanner('生死点球大战!', 'red', false, true);
       }
-      if (liveMatch.finished) {
+      if (liveMatch.finished && liveMatch.finalResult && !liveMatch.finalSummary) {
         liveMatch.fanComments = buildFanComments(state, liveMatch);
         liveMatch.finalSummary = commitMatchResult(state, liveMatch.fixture, liveMatch.finalResult);
         SFX.whistle();

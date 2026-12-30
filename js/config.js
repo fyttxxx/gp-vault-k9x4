@@ -1920,10 +1920,22 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.4';
+export const APP_VERSION = 'v1.8.5';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.5',
+    tag: '修复',
+    title: '10 赛季全链路压测大扫除：根治随机人撞名真球星、兄弟冻龄与多队串台',
+    items: [
+      '修复 playerDb.js 重大漏洞：原 usedNames 误用「姓名_俱乐部」作为键导致孙兴慜、黄喜灿、李刚仁、哈维·西蒙斯、布鲁诺·费尔南德斯、恩佐·费尔南德斯、托马斯·穆勒等真实球星被大量生成同名低分假人。',
+      '补齐全部 32 国新生代俱乐部/联赛与沙特本土阿拉伯姓名库，按「姓名+国籍」精准校验跨国同名真球星年龄（如法国/沙特卡马拉、埃及/沙特穆罕默德），并在青训提拔、弱队补人、私队本土班底与国家队新生代池中严禁撞名真实球员（根治马克·卡萨多、哈维·洛佩斯、迪奥戈·科斯塔等撞名）。',
+      '修复兄弟合伙人（getBrotherPartners）2036 年年龄冻龄、扩圈社交（getSuggestedWorldFriends / meetWorldFriend）漏过滤退役老将并写入 2026 旧年龄的问题。',
+      '修复欧战淘汰赛/梯队晋升/星二代培养在多队控股下误读当前选中私队（ownedClub）而非主角实际效力俱乐部的串台 bug，并为所有私队赛程/积分榜/轮次补齐动态联赛池 state 传参。',
+      '加固比赛结算防重入与空结果保护：全部 5 处主循环入口均补齐 liveMatch.finalResult && !liveMatch.finalSummary 校验，commitMatchResult 新增空对象拦截。',
+    ],
+  },
   {
     ver: 'v1.8.4',
     tag: '修复',
