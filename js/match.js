@@ -1,7 +1,7 @@
 // 实时互动比赛引擎：文字直播、攻势槽、突发事件、主动比赛技能触发、高光记录
 
-import { MATCH_SKILLS, POSITIONS, BOOTS_SHOP } from './config.js';
-import { clamp, pick, randInt, calcOvr, canFormRivalry, getNationalTeamSquad } from './engine.js';
+import { MATCH_SKILLS, POSITIONS, BOOTS_SHOP } from './config.js?b=93d997a463';
+import { clamp, pick, randInt, calcOvr, canFormRivalry, getNationalTeamSquad } from './engine.js?b=93d997a463';
 
 export const TACTICS = [
   { id: 'attack', name: '全力抢攻', desc: '更多进攻突发事件，射门加成 +8%，但防守压力稍增', atkBonus: 8, defBonus: -5 },

@@ -9,10 +9,10 @@ import {
   getFmChemistry, buildFmGoals, getFmLeagueTopScorers,
   FM_PREMATCH_FOCUS, getFmPlayerFormArrow, buildFmEuroSwissTable,
   FM_MAN_MARK_OPTIONS, getFmBlindboxCost, getFmOlympicCandidates,
-} from './manager.js';
-import { formatMoney } from './engine.js';
-import { POSITIONS } from './config.js';
-import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js';
+} from './manager.js?b=93d997a463';
+import { formatMoney } from './engine.js?b=93d997a463';
+import { POSITIONS } from './config.js?b=93d997a463';
+import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js?b=93d997a463';
 
 function esc(str) {
   return String(str ?? '')

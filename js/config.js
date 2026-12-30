@@ -1920,10 +1920,20 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.7';
+export const APP_VERSION = 'v1.8.8';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.8',
+    tag: '优化',
+    title: '彻底解决 iOS Safari / 手机端「清缓存假刷新」问题',
+    items: [
+      '线上打包为全部 23 个 ES 模块和样式表注入独立 build 版本戳（?b=<build>），彻底击穿 GitHub Pages 10 分钟 HTTP 缓存与 Safari 模块内存图缓存，不再需要手动关网页/划掉后台。',
+      'Service Worker 升级为「导航 HTML 网络优先（3.5s 超时回退离线缓存）+ 带版本戳静态资源按完整 URL 缓存优先」，去除跨版本混载隐患的 ignoreSearch，并支持主线程 MessageChannel 通知旧 SW 线程主动清库自毁。',
+      '顶栏/菜单「强制刷新」按钮新增线上 version.json 实时比对提示、切回前台自动检测新版本提示；同时本地局域网/127.0.0.1 预览自动跳过 SW 注册，消除本地二次刷新。',
+    ],
+  },
   {
     ver: 'v1.8.7',
     tag: '修复',

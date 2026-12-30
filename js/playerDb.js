@@ -1,14 +1,14 @@
 // 世界 10,000 人规模球员数据库（真实顶星 + 分国别写实随机球员，毫秒级生成、支持检索与世界排名）
 
-import { REAL_PLAYER_RATINGS, CLUB_TIERS, resolveRealPlayerPos, calibrateRealPlayerOvr } from './config.js';
-import { WORLD_CLUBS_FLAT } from './leagues.js';
-import { REAL_SQUADS_FULL, EXTRA_REAL_PLAYERS_FULL } from './realPlayersData.js';
-import { REAL_SQUADS_EXTRA } from './realPlayersDataMore.js';
-import { REAL_SQUADS_BATCH3 } from './realPlayersDataBatch3.js';
-import { REAL_SQUADS_BATCH4 } from './realPlayersDataBatch4.js';
-import { REAL_SQUADS_COMPLETE_A } from './realPlayersDataCompleteA.js';
-import { REAL_SQUADS_COMPLETE_B } from './realPlayersDataCompleteB.js';
-import { REAL_SQUADS_WORLD_C } from './realPlayersDataWorldC.js';
+import { REAL_PLAYER_RATINGS, CLUB_TIERS, resolveRealPlayerPos, calibrateRealPlayerOvr } from './config.js?b=93d997a463';
+import { WORLD_CLUBS_FLAT } from './leagues.js?b=93d997a463';
+import { REAL_SQUADS_FULL, EXTRA_REAL_PLAYERS_FULL } from './realPlayersData.js?b=93d997a463';
+import { REAL_SQUADS_EXTRA } from './realPlayersDataMore.js?b=93d997a463';
+import { REAL_SQUADS_BATCH3 } from './realPlayersDataBatch3.js?b=93d997a463';
+import { REAL_SQUADS_BATCH4 } from './realPlayersDataBatch4.js?b=93d997a463';
+import { REAL_SQUADS_COMPLETE_A } from './realPlayersDataCompleteA.js?b=93d997a463';
+import { REAL_SQUADS_COMPLETE_B } from './realPlayersDataCompleteB.js?b=93d997a463';
+import { REAL_SQUADS_WORLD_C } from './realPlayersDataWorldC.js?b=93d997a463';
 
 // 各国写实姓名池（超大容量组合，确保 10,000 名全球球员自然无数字后缀！）
 const POOLS = [

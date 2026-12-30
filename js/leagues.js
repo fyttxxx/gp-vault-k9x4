@@ -43,7 +43,7 @@ export const WORLD_LEAGUES = [
 ];
 
 // 自动将多级金字塔低级别联赛（英甲~英南北、西协甲/乙、德丙/地区、意丙/丁、法丙/丁、中甲/中乙/中冠、J2/J3、K2、巴乙/丙、阿乙、荷乙、葡甲、沙甲、土甲、比乙、苏冠）并入 WORLD_LEAGUES，供 FM 主帅模式全量共用！
-import { EXTRA_REAL_LEAGUE_POOLS, LEAGUE_META_MAP } from './leaguePyramids.js';
+import { EXTRA_REAL_LEAGUE_POOLS, LEAGUE_META_MAP } from './leaguePyramids.js?b=93d997a463';
 const _existingIds = new Set(WORLD_LEAGUES.map((l) => l.id));
 Object.entries(LEAGUE_META_MAP).forEach(([id, meta]) => {
   if (_existingIds.has(id)) return;

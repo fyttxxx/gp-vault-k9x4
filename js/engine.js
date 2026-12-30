@@ -9,30 +9,30 @@ import {
   STAT_CATEGORIES, STAT_META, TRAIT_POOL, MATCH_SKILLS, SKILL_TIER_BY_LV, TRAINERS,
   CLUB_TIERS, ENDORSEMENTS, COMMERCIAL_GIGS, ASSETS, INVESTMENTS, EMPIRE_UPGRADES, PRO_SERVICES, FORMATIONS, resolveRealPlayerPos, calibrateRealPlayerOvr, GOAT_LEGENDS,
   CN_SURNAMES, CN_GIVEN, EURO_NAMES, OPPONENT_POOLS, LICENSE_LEVELS,
-} from './config.js';
-import { REAL_SQUADS_FULL } from './realPlayersData.js';
-import { REAL_SQUADS_EXTRA } from './realPlayersDataMore.js';
-import { REAL_SQUADS_BATCH3 } from './realPlayersDataBatch3.js';
-import { REAL_SQUADS_BATCH4 } from './realPlayersDataBatch4.js';
-import { REAL_SQUADS_COMPLETE_A } from './realPlayersDataCompleteA.js';
-import { REAL_SQUADS_COMPLETE_B } from './realPlayersDataCompleteB.js';
-import { REAL_SQUADS_WORLD_C } from './realPlayersDataWorldC.js';
-import { getWorldPlayerDb } from './playerDb.js';
-import { setCustomClubVisual } from './realAssets.js';
+} from './config.js?b=93d997a463';
+import { REAL_SQUADS_FULL } from './realPlayersData.js?b=93d997a463';
+import { REAL_SQUADS_EXTRA } from './realPlayersDataMore.js?b=93d997a463';
+import { REAL_SQUADS_BATCH3 } from './realPlayersDataBatch3.js?b=93d997a463';
+import { REAL_SQUADS_BATCH4 } from './realPlayersDataBatch4.js?b=93d997a463';
+import { REAL_SQUADS_COMPLETE_A } from './realPlayersDataCompleteA.js?b=93d997a463';
+import { REAL_SQUADS_COMPLETE_B } from './realPlayersDataCompleteB.js?b=93d997a463';
+import { REAL_SQUADS_WORLD_C } from './realPlayersDataWorldC.js?b=93d997a463';
+import { getWorldPlayerDb } from './playerDb.js?b=93d997a463';
+import { setCustomClubVisual } from './realAssets.js?b=93d997a463';
 import {
   COUNTRY_PYRAMIDS, EXTRA_REAL_LEAGUE_POOLS, YOUTH_POOLS_BY_COUNTRY,
   ASIA_CONTINENTAL_POOL, SA_CONTINENTAL_POOL, LEAGUE_META_MAP, LOWER_CLUB_STRENGTH_MAP,
   REAL_YOUTH_LEAGUE_LABELS, REAL_YOUTH_CUP_NAMES, REAL_RESERVE_LEAGUE_CONFIG,
   getOfficialReserveClubName, getYouthPoolForLevel,
   getCountryPyramid, getPoolCommercialIdx, calcAcquireClubCost,
-} from './leaguePyramids.js';
+} from './leaguePyramids.js?b=93d997a463';
 
 export { COUNTRY_PYRAMID_LIST_EXPORT };
 const COUNTRY_PYRAMID_LIST_EXPORT = COUNTRY_PYRAMIDS;
 export { COUNTRY_PYRAMIDS, LEAGUE_META_MAP, calcAcquireClubCost, getCountryPyramid, getPoolCommercialIdx };
 
 const ALL_REAL_SQUADS = { ...REAL_SQUADS_FULL, ...REAL_SQUADS_EXTRA, ...REAL_SQUADS_BATCH3, ...REAL_SQUADS_BATCH4, ...REAL_SQUADS_COMPLETE_A, ...REAL_SQUADS_COMPLETE_B, ...REAL_SQUADS_WORLD_C };
-import { CAREER_EVENTS, buildMediaHeadline } from './events.js';
+import { CAREER_EVENTS, buildMediaHeadline } from './events.js?b=93d997a463';
 
 export function randInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;

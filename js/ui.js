@@ -8,7 +8,7 @@ import {
   WEDDING_TIERS, AGENTS_POOL,
   PARTNER_CAREERS, FAMILY_PETS, FAMILY_EXPENSE_ITEMS, CHILD_FUND_ITEMS,
   APP_VERSION, CHANGELOG,
-} from './config.js';
+} from './config.js?b=93d997a463';
 import {
   calcOvr, calcOvrAtPosition, calcGkOvrBreakdown, getGkStyleConfig, calcDailyTrainXp, calcMarketValue, calcRealisticReleaseClause, getStatUpgradeInfo,
   getFixtureSuspendBucket, getSuspendBucketLabel, getSuspendMatchesLeft, getTotalSuspensions,
@@ -41,12 +41,12 @@ import {
   getInvestmentSnapshot,
   ensureEndorsementContracts,
   searchLiveMarketPlayers,
-} from './engine.js';
-import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext, evaluatePreMatchRotation } from './match.js';
-import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getPlayerNationalities, getAcquirableNationalities, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js';
-import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js';
-import { WORLD_LEAGUES } from './leagues.js';
-import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js';
+} from './engine.js?b=93d997a463';
+import { TACTICS, getTacticalShiftOptions, getTacticalShiftContext, evaluatePreMatchRotation } from './match.js?b=93d997a463';
+import { PRESS_QUOTES, isSeniorSquad, canFormRivalry, getRenewalStatus, calcOfferNegotiationChance, getNaturalizationOptions, getPlayerNationalities, getAcquirableNationalities, getTransferWindowStatus, canSignBosmanFree, getClubTransferStrategy, getLeagueScheduleMeta, getActiveSeasonContext, splitHonorsByCategory } from './engine.js?b=93d997a463';
+import { searchWorldPlayers, getPlayerWorldRank } from './playerDb.js?b=93d997a463';
+import { WORLD_LEAGUES } from './leagues.js?b=93d997a463';
+import { renderClubCrestSvg, renderFlagSvg, getClubStadiumInfo } from './realAssets.js?b=93d997a463';
 
 function esc(str) {
   return String(str ?? '')

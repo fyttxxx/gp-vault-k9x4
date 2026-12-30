@@ -1,6 +1,6 @@
 // 应用主入口：状态驱动渲染、事件委托、音效联动、自动存档
 
-import { ACADEMIES, FAMILY_BACKGROUNDS, BODY_TYPES, PREFERRED_FEET, RARITY_META, ALL_STAT_KEYS } from './config.js';
+import { ACADEMIES, FAMILY_BACKGROUNDS, BODY_TYPES, PREFERRED_FEET, RARITY_META, ALL_STAT_KEYS } from './config.js?b=93d997a463';
 import {
   rollAcademy, rollFamily, rollPhysical, rollStartingSkills, applySeasonSkillDraft,
   randomPlayerName, createNewCareer, calcOvr, setGkStyle,
@@ -40,33 +40,33 @@ import {
   enterNatCamp, skipClubMatchesForNatCamp,
   trainChild,
   formatDate, formatMoney, randInt, clamp, addDays,
-} from './engine.js';
+} from './engine.js?b=93d997a463';
 import {
   createMatchSession, stepMatchToNextEvent, resolveMatchChoice, finishMatch,
   resolveCelebration, buildFanComments, resolveGoalGridShot, resolveShootoutRound,
   resolveVarReview, resolveVarReaction, requestMidMatchShift,
-} from './match.js';
-import { SFX, isSoundEnabled, setSoundEnabled } from './audio.js';
-import { downloadTotyCardPng } from './cardExporter.js';
+} from './match.js?b=93d997a463';
+import { SFX, isSoundEnabled, setSoundEnabled } from './audio.js?b=93d997a463';
+import { downloadTotyCardPng } from './cardExporter.js?b=93d997a463';
 import {
   saveGame, loadGame, clearGame, saveCoachArchive, loadCoachArchives, saveCoachArchivesBulk,
   getActiveSlot, setActiveSlot, listSaveSlots, exportCareerJson, importCareerJson, getLastSaveError,
   findFirstEmptySlot, slotHasData, backupSlotBeforeOverwrite, getAutoBackup, restoreAutoBackup,
   savePreMatchSnapshot, getPreMatchSnapshot, restorePreMatchSnapshot,
-} from './storage.js';
+} from './storage.js?b=93d997a463';
 import {
   getCloudConfig, saveCloudConfig, clearCloudConfig, getCloudSession,
   getAutoCloudSync, setAutoCloudSync,
   cloudSignUp, cloudSignIn, cloudSignOut, cloudResetPassword,
   cloudListSlots, cloudUploadSlot, cloudDownloadSlot,
-} from './cloud.js';
+} from './cloud.js?b=93d997a463';
 import {
   renderCoverScreen, renderSetupScreen, renderChangelogModal, renderAttrTab, renderClubTab, renderCalendarTab,
   renderNationalTab, renderMyClubTab, renderProfileTab, renderPreMatchModal,
   renderLiveMatchModal, renderCareerEventModal, renderSeasonSummaryModal, renderSkillDraftModal,
   renderRetirementModal, renderOfferNegoModal, renderNatCallModal, renderCallUpModal,
   renderInjuryChoiceModal, renderConfirmModal, renderProposeModal, renderMenuModal, renderNatSquadPreviewModal, getPrimaryBarLabel, getTabTitle,
-} from './ui.js';
+} from './ui.js?b=93d997a463';
 import {
   loadFmGame, saveFmGame, clearFmGame, createFmCareer, refreshFmMarket,
   toggleFmStarter, buyFmPlayer, sellFmPlayer, promoteFmYouthPlayer, fmTeamTalk,
@@ -81,8 +81,8 @@ import {
   hireBrotherAsFmStaff,
   setFmManMark, scoutFmBlindbox, signFmBlindboxPlayer, resolveFmHijack,
   toggleFmOlympicOverage,
-} from './manager.js';
-import { renderFmClubPicker, renderFmModal } from './managerUi.js';
+} from './manager.js?b=93d997a463';
+import { renderFmClubPicker, renderFmModal } from './managerUi.js?b=93d997a463';
 
 const elHeader = document.getElementById('app-header');
 const elHeaderTitle = document.getElementById('header-title');
@@ -940,9 +940,39 @@ async function handleAction(action, target) {
   if (action === 'force-app-update') {
     SFX.click();
     if (state) persist();
-    toast('🔄 正在清理旧缓存并拉取最新版（不会删存档）…', 'gold');
+    let remoteVer = '';
+    const localVer = typeof window.__GP_BUILD__ === 'string' ? window.__GP_BUILD__ : '';
+    try {
+      const vr = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (vr.ok) {
+        const vj = await vr.json();
+        if (vj && vj.version) remoteVer = String(vj.version);
+      }
+    } catch {}
+    if (remoteVer && localVer && remoteVer === localVer) {
+      toast(`✅ 线上当前已是最新版本（${remoteVer}），正在强制重载页面…`, 'gold');
+    } else if (remoteVer) {
+      toast(`🔄 发现线上新版 ${remoteVer}，正在彻底清缓存并直拉新版（不删存档）…`, 'gold');
+    } else {
+      toast('🔄 正在彻底清缓存并拉取最新版（不会删存档）…', 'gold');
+    }
     const jobs = [];
     try {
+      // 通知仍驻留内存的 Safari 旧 Service Worker 线程自毁清库，避免仅靠 unregister 假刷新！
+      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        const nukeAck = new Promise((resolve) => {
+          const done = setTimeout(resolve, 1000);
+          try {
+            const mc = new MessageChannel();
+            mc.port1.onmessage = () => { clearTimeout(done); resolve(); };
+            navigator.serviceWorker.controller.postMessage({ type: 'NUKE_CACHE_AND_UNREGISTER' }, [mc.port2]);
+          } catch {
+            clearTimeout(done);
+            resolve();
+          }
+        });
+        jobs.push(nukeAck);
+      }
       if ('serviceWorker' in navigator) {
         jobs.push(navigator.serviceWorker.getRegistrations().then((rs) => Promise.all(rs.map((r) => r.unregister()))).catch(() => {}));
       }
@@ -951,7 +981,9 @@ async function handleAction(action, target) {
       }
     } catch {}
     await Promise.all(jobs);
-    location.replace(`${location.pathname}?v=${Date.now()}`);
+    const nextQuery = `?${remoteVer ? `b=${encodeURIComponent(remoteVer)}&` : ''}t=${Date.now()}`;
+    try { await fetch(`${location.pathname}${nextQuery}`, { cache: 'reload' }); } catch {}
+    location.replace(`${location.pathname}${nextQuery}`);
     return;
   }
   if (action === 'close-modal') {
@@ -4127,34 +4159,67 @@ setInterval(() => {
   }
 }, AUTO_UPLOAD_INTERVAL_MS);
 
+const isLocalPreview = /^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(location.hostname || '');
+let lastVersionCheckAt = 0;
+async function checkRemoteVersion() {
+  if (isLocalPreview || !/^https?:$/i.test(location.protocol)) return;
+  const now = Date.now();
+  if (now - lastVersionCheckAt < 60000) return;
+  lastVersionCheckAt = now;
+  const localVer = typeof window.__GP_BUILD__ === 'string' ? window.__GP_BUILD__ : '';
+  if (!localVer) return;
+  try {
+    const res = await fetch(`version.json?t=${now}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.version && data.version !== localVer) {
+      toast(`🎉 线上已更新到新版本（${data.version}），点右上角 🔄 即可秒更！`, 'gold');
+    }
+  } catch {}
+}
+
 let swRegRef = null;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && cloudState.autoDirty) {
     flushAutoCloudUpload({ saveLocalFirst: true, reason: 'visibility' });
-  } else if (!document.hidden && swRegRef) {
-    swRegRef.update().catch(() => {});
+  } else if (!document.hidden) {
+    if (swRegRef) swRegRef.update().catch(() => {});
+    checkRemoteVersion();
   }
 });
 
 // 首次渲染优先（避免 SW 注册与首屏抢带宽）
 render();
 
-// 注册离线 PWA Service Worker（仅 http/https 环境；发现新版本激活后自动刷新一次，彻底杜绝手机/桌面卡在旧缓存！）
+// 注册离线 PWA Service Worker（本地预览跳过 SW 避免缓存混载/二次刷新；线上发现新版本平滑提示并在非比赛中自动重载！）
 if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
-  const hadController = Boolean(navigator.serviceWorker.controller);
-  let swRefreshing = false;
-  if (hadController) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (swRefreshing) return;
-      swRefreshing = true;
-      toast('🔄 检测到新版本已就绪，正在刷新…', 'gold');
-      setTimeout(() => location.reload(), 650);
-    });
+  if (isLocalPreview) {
+    navigator.serviceWorker.getRegistrations()
+      .then((rs) => Promise.all(rs.map((r) => r.unregister())))
+      .catch(() => {});
+  } else {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let swRefreshing = false;
+    if (hadController) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swRefreshing) return;
+        swRefreshing = true;
+        if (liveMatch) {
+          toast('🔄 新版本已下载完成，赛后点顶栏 🔄 即可切换', 'gold');
+          return;
+        }
+        toast('🔄 检测到新版本已就绪，正在刷新…', 'gold');
+        setTimeout(() => location.replace(`${location.pathname}?t=${Date.now()}`), 650);
+      });
+    }
+    const regSw = () => {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+        swRegRef = reg;
+        reg.update().catch(() => {});
+      }).catch(() => {});
+      checkRemoteVersion();
+    };
+    if (document.readyState === 'complete') regSw();
+    else window.addEventListener('load', regSw, { once: true });
   }
-  const regSw = () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
-    swRegRef = reg;
-    reg.update().catch(() => {});
-  }).catch(() => {});
-  if (document.readyState === 'complete') regSw();
-  else window.addEventListener('load', regSw, { once: true });
 }

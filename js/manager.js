@@ -2,17 +2,17 @@
 // 独立存档、165+ 俱乐部 / 1,880+ 真实球员、多线赛事（联赛+新欧冠瑞士轮+国内杯赛+超级杯+超级大世俱杯小组→淘汰赛）、
 // 深度战术板、实时换人指挥、球探筛选、转会议价、AI主动报价、外租练级、设施扩建、教练组、财政账本、下课与全球帅位竞聘
 
-import { REAL_SQUADS_FULL } from './realPlayersData.js';
-import { REAL_SQUADS_EXTRA } from './realPlayersDataMore.js';
-import { REAL_SQUADS_BATCH3 } from './realPlayersDataBatch3.js';
-import { REAL_SQUADS_BATCH4 } from './realPlayersDataBatch4.js';
-import { REAL_SQUADS_COMPLETE_A } from './realPlayersDataCompleteA.js';
-import { REAL_SQUADS_COMPLETE_B } from './realPlayersDataCompleteB.js';
-import { REAL_SQUADS_WORLD_C } from './realPlayersDataWorldC.js';
-import { POSITIONS, calibrateRealPlayerOvr } from './config.js';
-import { WORLD_LEAGUES } from './leagues.js';
-import { LEAGUE_META_MAP, getCountryPyramid } from './leaguePyramids.js';
-import { randInt, pick, clamp, formatMoney, getRealClubStrength } from './engine.js';
+import { REAL_SQUADS_FULL } from './realPlayersData.js?b=93d997a463';
+import { REAL_SQUADS_EXTRA } from './realPlayersDataMore.js?b=93d997a463';
+import { REAL_SQUADS_BATCH3 } from './realPlayersDataBatch3.js?b=93d997a463';
+import { REAL_SQUADS_BATCH4 } from './realPlayersDataBatch4.js?b=93d997a463';
+import { REAL_SQUADS_COMPLETE_A } from './realPlayersDataCompleteA.js?b=93d997a463';
+import { REAL_SQUADS_COMPLETE_B } from './realPlayersDataCompleteB.js?b=93d997a463';
+import { REAL_SQUADS_WORLD_C } from './realPlayersDataWorldC.js?b=93d997a463';
+import { POSITIONS, calibrateRealPlayerOvr } from './config.js?b=93d997a463';
+import { WORLD_LEAGUES } from './leagues.js?b=93d997a463';
+import { LEAGUE_META_MAP, getCountryPyramid } from './leaguePyramids.js?b=93d997a463';
+import { randInt, pick, clamp, formatMoney, getRealClubStrength } from './engine.js?b=93d997a463';
 
 export const FM_ALL_SQUADS = {
   ...REAL_SQUADS_FULL,

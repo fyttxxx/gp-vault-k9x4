@@ -1,5 +1,5 @@
 // 零依赖 HTML5 Canvas 2D TOTY 炫酷黑金/蓝金球星卡 PNG 导出器
-import { calcOvr, formatMoney, calcMarketValue } from './engine.js';
+import { calcOvr, formatMoney, calcMarketValue } from './engine.js?b=93d997a463';
 
 function avgStat(st, keys) {
   const vals = keys.map((k) => Number(st?.[k] ?? 60)).filter((v) => Number.isFinite(v));

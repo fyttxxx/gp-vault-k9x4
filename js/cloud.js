@@ -1,7 +1,7 @@
 // 零依赖 Supabase 云存档客户端（GoTrue Auth + PostgREST + RLS 多人独立账号隔离）
 // 安全原则：仅允许填写项目公开 URL 与 anon public key（严禁使用 service_role 密钥）
 
-import { compactSaveState } from './storage.js';
+import { compactSaveState } from './storage.js?b=93d997a463';
 
 const CFG_KEY = 'green_pitch_supabase_cfg_v1';
 const SESSION_KEY = 'green_pitch_supabase_session_v1';

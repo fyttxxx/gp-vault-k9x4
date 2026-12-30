@@ -11,33 +11,33 @@
   <meta name="apple-mobile-web-app-title" content="绿茵轨迹" />
   <link rel="apple-touch-icon" href="assets/hero-stadium.jpg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?b=93d997a463" />
   <link rel="preload" as="image" href="assets/hero-stadium.jpg" />
-  <script>window.__GP_BUILD__="da57c43fb6";</script>
+  <script>window.__GP_BUILD__="93d997a463";</script>
   <meta name="robots" content="noindex,nofollow" />
-  <link rel="modulepreload" href="js/audio.js" />
-  <link rel="modulepreload" href="js/cardExporter.js" />
-  <link rel="modulepreload" href="js/cloud.js" />
-  <link rel="modulepreload" href="js/config.js" />
-  <link rel="modulepreload" href="js/engine.js" />
-  <link rel="modulepreload" href="js/events.js" />
-  <link rel="modulepreload" href="js/leaguePyramids.js" />
-  <link rel="modulepreload" href="js/leagues.js" />
-  <link rel="modulepreload" href="js/main.js" />
-  <link rel="modulepreload" href="js/manager.js" />
-  <link rel="modulepreload" href="js/managerUi.js" />
-  <link rel="modulepreload" href="js/match.js" />
-  <link rel="modulepreload" href="js/playerDb.js" />
-  <link rel="modulepreload" href="js/realAssets.js" />
-  <link rel="modulepreload" href="js/realPlayersData.js" />
-  <link rel="modulepreload" href="js/realPlayersDataBatch3.js" />
-  <link rel="modulepreload" href="js/realPlayersDataBatch4.js" />
-  <link rel="modulepreload" href="js/realPlayersDataCompleteA.js" />
-  <link rel="modulepreload" href="js/realPlayersDataCompleteB.js" />
-  <link rel="modulepreload" href="js/realPlayersDataMore.js" />
-  <link rel="modulepreload" href="js/realPlayersDataWorldC.js" />
-  <link rel="modulepreload" href="js/storage.js" />
-  <link rel="modulepreload" href="js/ui.js" />
+  <link rel="modulepreload" href="js/audio.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/cardExporter.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/cloud.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/config.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/engine.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/events.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/leaguePyramids.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/leagues.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/main.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/manager.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/managerUi.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/match.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/playerDb.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realAssets.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realPlayersData.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realPlayersDataBatch3.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realPlayersDataBatch4.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realPlayersDataCompleteA.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realPlayersDataCompleteB.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realPlayersDataMore.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/realPlayersDataWorldC.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/storage.js?b=93d997a463" />
+  <link rel="modulepreload" href="js/ui.js?b=93d997a463" />
 </head>
 <body>
   <div id="desk-shell" class="desk-shell">
@@ -170,7 +170,7 @@
       if (!window.__GP_BOOT_ERR__) window.__GP_BOOT_ERR__ = String((ev.reason && ev.reason.message) || ev.reason || '异步初始化异常');
     });
   </script>
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?b=93d997a463"></script>
   <script>
     // 防白屏自愈：放宽至 10 秒防弱网/代理误报，并直接展示捕获到的真实异常原因
     setTimeout(function () {
@@ -186,6 +186,16 @@
         var btn = document.getElementById('gp-force-reload');
         if (btn) btn.onclick = function () {
           var jobs = [];
+          if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            jobs.push(new Promise(function (resolve) {
+              var done = setTimeout(resolve, 1000);
+              try {
+                var mc = new MessageChannel();
+                mc.port1.onmessage = function () { clearTimeout(done); resolve(); };
+                navigator.serviceWorker.controller.postMessage({ type: 'NUKE_CACHE_AND_UNREGISTER' }, [mc.port2]);
+              } catch (e) { clearTimeout(done); resolve(); }
+            }));
+          }
           if ('serviceWorker' in navigator) {
             jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }).catch(function () {}));
           }
@@ -193,7 +203,10 @@
             jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).catch(function () {}));
           }
           Promise.all(jobs).finally(function () {
-            location.replace(location.pathname + '?v=' + Date.now());
+            var q = '?t=' + Date.now();
+            fetch(location.pathname + q, { cache: 'reload' }).catch(function () {}).finally(function () {
+              location.replace(location.pathname + q);
+            });
           });
         };
       }
