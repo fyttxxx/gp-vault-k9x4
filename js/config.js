@@ -1920,10 +1920,20 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.1';
+export const APP_VERSION = 'v1.8.2';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.2',
+    tag: '优化',
+    title: '全面美化复古漫画卡面 UI，并彻底修复跳过比赛比分提示截断',
+    items: [
+      '重构跳过/快进模拟比赛通知为「完整比分卡 Toast」（toastScoreCard）：大号等宽比分 + 完整对手全称 + 胜平负 + 进球/助攻/评分/经验，彻底告别旧版 .slice(0,18) 与圆角胶囊裁切，适配 iPhone 灵动岛安全区，停留 4.2 秒且支持点击秒关。',
+      '普通 Toast 改为自适应换行圆角卡片，最多同时保留 3 条避免堆叠挡屏。',
+      '优化整体视觉质感：磨砂半透明顶栏与底栏、立体质感按钮/徽章/卡片高光、更清晰紧凑的日历比分角标（跳过赛事改为虚线清晰标识）。',
+    ],
+  },
   {
     ver: 'v1.8.1',
     tag: '修复',

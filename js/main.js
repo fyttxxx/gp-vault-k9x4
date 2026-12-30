@@ -260,16 +260,75 @@ function triggerFxBanner(text, variant = '', confetti = false, shake = true) {
   }
 }
 
-function toast(msg, kind = '') {
+function toast(msg, kind = '', durationMs = 2900) {
+  while (elToastRoot.children.length >= 3) {
+    elToastRoot.firstElementChild.remove();
+  }
   const div = document.createElement('div');
   div.className = `toast ${kind}`;
   div.textContent = msg;
-  elToastRoot.appendChild(div);
-  setTimeout(() => {
+  const dismiss = () => {
+    if (div.dataset.closing) return;
+    div.dataset.closing = '1';
     div.style.opacity = '0';
-    div.style.transition = 'opacity 0.25s ease';
-    setTimeout(() => div.remove(), 260);
-  }, 2400);
+    div.style.transform = 'translateY(-6px)';
+    div.style.transition = 'opacity 0.22s ease, transform 0.22s ease';
+    setTimeout(() => div.remove(), 230);
+  };
+  div.addEventListener('click', dismiss);
+  elToastRoot.appendChild(div);
+  setTimeout(dismiss, durationMs);
+}
+
+// 跳过/快进模拟比赛专属完整比分卡 Toast（绝不截断队名/比分/个人数据！）
+function toastScoreCard(fixture, result, { tag = '⏭ 跳过模拟', xpGained = 0, extra = '' } = {}) {
+  while (elToastRoot.children.length >= 3) {
+    elToastRoot.firstElementChild.remove();
+  }
+  const myG = Number(result?.myGoals ?? 0);
+  const oppG = Number(result?.oppGoals ?? 0);
+  const isWin = myG > oppG;
+  const isDraw = myG === oppG;
+  const kind = isWin ? 'good' : isDraw ? '' : 'bad';
+  const resText = isWin ? '胜' : isDraw ? '平' : '负';
+  const oppLabel = fixture?.oppName || fixture?.oppShort || '对手';
+  const matchType = fixture?.type ? ` · ${fixture.type}` : '';
+  const stats = [];
+  if (result?.didNotPlay) {
+    stats.push(result.didNotPlayReason === 'suspended' ? '🟥 停赛缺阵（队友代踢）' : '🏥 伤缺代踢');
+  } else {
+    stats.push(`⚽ ${result?.pGoals ?? 0}球`);
+    stats.push(`🎯 ${result?.pAssists ?? 0}助`);
+    if (result?.rating !== undefined) stats.push(`⭐ 评分 ${Number(result.rating).toFixed(1)}`);
+  }
+  if (xpGained > 0) stats.push(`📈 经验 +${xpGained}`);
+  if (extra) stats.push(extra);
+
+  const div = document.createElement('div');
+  div.className = `toast toast-score ${kind}`;
+  const escT = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  div.innerHTML = `
+    <div class="toast-score-top">
+      <span class="toast-score-tag">${escT(tag)}${escT(matchType)}</span>
+      <span class="toast-score-res">${resText} · 点此关闭</span>
+    </div>
+    <div class="toast-score-main">
+      <span class="toast-score-vs">${fixture?.isHome === false ? '客' : '主'} vs ${escT(oppLabel)}</span>
+      <span class="toast-score-digits">${myG} - ${oppG}</span>
+    </div>
+    <div class="toast-score-meta">${stats.map((x) => `<span>${escT(x)}</span>`).join('')}</div>
+  `;
+  const dismiss = () => {
+    if (div.dataset.closing) return;
+    div.dataset.closing = '1';
+    div.style.opacity = '0';
+    div.style.transform = 'translateY(-6px)';
+    div.style.transition = 'opacity 0.22s ease, transform 0.22s ease';
+    setTimeout(() => div.remove(), 230);
+  };
+  div.addEventListener('click', dismiss);
+  elToastRoot.appendChild(div);
+  setTimeout(dismiss, 4200);
 }
 
 function persist() {
@@ -531,9 +590,9 @@ function openNextMatchFlow() {
 
   // 如果该场已被标记跳过且不是焦点战，直接模拟
   if (nextFix.skipped && !nextFix.isKey) {
-    const { result, summary } = quickSimulateMatch(state, nextFix);
+    const { result } = quickSimulateMatch(state, nextFix);
     SFX.whistle();
-    toast(`跳过模拟 ${result.myGoals}-${result.oppGoals} vs ${nextFix.oppShort}（${result.pGoals}球${result.pAssists}助）`, result.myGoals >= result.oppGoals ? 'good' : '');
+    toastScoreCard(nextFix, result, { tag: '⏭ 跳过模拟' });
     persist();
     render();
     return;
@@ -1832,7 +1891,7 @@ async function handleAction(action, target) {
       if (hitFixture.skipped && !hitFixture.isKey) {
         const { result } = quickSimulateMatch(state, hitFixture);
         SFX.whistle();
-        toast(`跳过模拟 ${result.myGoals}-${result.oppGoals} vs ${hitFixture.oppShort}（经验 +${adv.xpGained}）`, result.myGoals >= result.oppGoals ? 'good' : '');
+        toastScoreCard(hitFixture, result, { tag: '⏭ 跳过模拟', xpGained: adv.xpGained });
         persist();
         render();
       } else if ((state.player?.injuryDays || 0) > 0) {
@@ -1896,14 +1955,17 @@ async function handleAction(action, target) {
     return;
   }
   if (action === 'quick-sim-match' && preMatchFixture) {
-    const { result, summary } = quickSimulateMatch(state, preMatchFixture);
+    const playedFix = preMatchFixture;
+    const { result } = quickSimulateMatch(state, playedFix);
     SFX.whistle();
     modalMode = null;
     preMatchFixture = null;
     persist();
     render();
-    const watchPrefix = result.didNotPlayReason === 'suspended' ? '🟥 停赛观战（队友代踢）：' : '🏥 伤缺观战（队友代踢）：';
-    toast(result.didNotPlay ? `${watchPrefix}${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}` : `${result.myGoals}-${result.oppGoals} vs ${summary.headline.slice(0, 18)}`, result.myGoals >= result.oppGoals ? 'good' : '');
+    const watchTag = result.didNotPlay
+      ? (result.didNotPlayReason === 'suspended' ? '🟥 停赛观战' : '🏥 伤缺观战')
+      : '⚡ 快速模拟';
+    toastScoreCard(playedFix, result, { tag: watchTag });
     return;
   }
   if (action === 'step-live-match' && liveMatch) {
