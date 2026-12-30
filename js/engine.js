@@ -4940,13 +4940,16 @@ export function evolveClubSquad(state) {
     return true;
   };
 
-  // 先结算替补席（退役者移出），再结算首发 11 人（退役者从替补席提拔最佳人选接班，绝不让 .map 忽视 false 变成 45 岁永动机！）
+  // 先结算替补席（退役者移出），再结算首发 11 人（严禁提拔已被主角顶替且仍挂在 meSlot.origName 上的球员，杜绝 ST亚马尔+RW亚马尔 双分身！）
   state.club.bench = (state.club.bench || []).filter((p) => stepPlayer(p));
-  const usedNamesNow = new Set((state.club.squad || []).filter((x) => x && !x.isMe).map((x) => x.origName || x.name));
+  const usedNamesNow = new Set([
+    state.player?.name,
+    ...(state.club.squad || []).flatMap((x) => x ? [x.name, x.origName] : []),
+  ].filter(Boolean));
   state.club.squad = (state.club.squad || []).map((p) => {
     if (stepPlayer(p)) return p;
-    // 首发老将挂靴：优先从替补席提拔同位置（或最高分）接班，否则签入年轻随机新星
-    const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !usedNamesNow.has(b.origName || b.name));
+    // 首发老将挂靴：优先从替补席提拔未被占用的同位置（或最高分）接班，排除 isDisplacedStarter/origName 避免双分身
+    const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !b.isDisplacedStarter && !usedNamesNow.has(b.origName || b.name));
     const sameRole = cands.filter((b) => b.role === p.role).sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
     const bestSub = sameRole[0] || cands.sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
     if (bestSub) {
@@ -5330,15 +5333,31 @@ export function runClubWindowTransfers(state, windowLabel = '夏窗') {
       const buyer = pick(richBuyers);
       const baseFee = Math.max(12000000, Math.round((calcAiClubFee(starOvr, star.age || 25, star.pa || starOvr, state.club.name) * 1.25) / 1000000) * 1000000);
       usedOut.add(starName);
-      const promo = [...state.club.bench].sort((a, b) => b.ovr - a.ovr)[0];
+      const usedForPromo = new Set([
+        state.player?.name,
+        ...squadList.flatMap((x) => x ? [x.name, x.origName] : []),
+      ].filter(Boolean));
+      const promo = [...state.club.bench]
+        .filter((p) => p && !p.isMe && !p.isDisplacedStarter && !usedForPromo.has(p.origName || p.name))
+        .sort((a, b) => b.ovr - a.ovr)[0];
       if (promo) {
         state.club.bench = state.club.bench.filter((p) => p !== promo);
-        star.name = promo.name;
-        star.origName = promo.name;
+        star.name = promo.origName || promo.name;
+        star.origName = promo.origName || promo.name;
         star.ovr = promo.ovr;
         star.origOvr = promo.ovr;
         star.pa = promo.pa || promo.ovr;
         star.age = promo.age || 23;
+        star.evolved = true;
+      } else {
+        const fn = genLocalSquadFillerName(state.club.name, inferClubCountry(state.club, state.nat), usedForPromo);
+        const fo = clamp((state.club.strength || 70) + randInt(-6, 1), 50, 82);
+        star.name = fn;
+        star.origName = fn;
+        star.ovr = fo;
+        star.origOvr = fo;
+        star.pa = Math.min(90, fo + randInt(7, 15));
+        star.age = randInt(17, 22);
         star.evolved = true;
       }
       const rec = { date: state.date, window: windowLabel, dir: 'out', tag: '天价套现', name: starName, pos: star.label || star.role || '核心', ovr: starOvr, otherClub: buyer, fee: baseFee };
@@ -5791,6 +5810,49 @@ export function refreshSquadRole(state) {
   if (state.club.loanedOut.some((lp) => (lp.returnSeason || 0) <= state.seasonYear)) {
     resolveReturningLoans(state);
   }
+  // 首发 11 人内部重复姓名自愈（根治 ST亚马尔 + RW亚马尔 双分身！优先保留真实自然位置席位）
+  const meSlotHeal = (state.club.squad || []).find((p) => p && p.isMe);
+  const byStarterKey = new Map();
+  (state.club.squad || []).forEach((p, idx) => {
+    if (!p || p.isMe) return;
+    const key = p.origName || p.name;
+    if (!key) return;
+    if (!byStarterKey.has(key)) byStarterKey.set(key, []);
+    byStarterKey.get(key).push({ p, idx });
+  });
+  const dupSlotIdxs = new Set();
+  byStarterKey.forEach((hits, key) => {
+    if (hits.length <= 1) return;
+    const meta = findRealPlayerBaseMeta(state.club.name, key);
+    const keep = (meta?.role && hits.find((h) => h.p.role === meta.role)) || hits[hits.length - 1];
+    hits.forEach((h) => { if (h !== keep) dupSlotIdxs.add(h.idx); });
+  });
+  if (dupSlotIdxs.size > 0) {
+    const usedHeal = new Set([
+      state.player?.name,
+      ...(state.club.squad || []).flatMap((x, idx) => (x && !dupSlotIdxs.has(idx)) ? [x.name, x.origName] : []),
+    ].filter(Boolean));
+    state.club.squad = (state.club.squad || []).map((s, idx) => {
+      if (!dupSlotIdxs.has(idx)) return s;
+      const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !b.isDisplacedStarter && !usedHeal.has(b.origName || b.name));
+      const same = cands.filter((b) => b.role === s.role).sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
+      const sub = same[0] || cands.sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+      if (sub) {
+        state.club.bench = state.club.bench.filter((b) => b !== sub);
+        usedHeal.add(sub.origName || sub.name);
+        return { ...s, name: sub.origName || sub.name, origName: sub.origName || sub.name, age: sub.age || 23, ovr: sub.ovr || 70, origOvr: sub.ovr || 70, pa: sub.pa || sub.ovr || 75, affinity: sub.affinity ?? 60, injuryDays: sub.injuryDays || 0, evolved: true, isMe: false };
+      }
+      const fn = genLocalSquadFillerName(state.club.name, inferClubCountry(state.club, state.nat), usedHeal);
+      usedHeal.add(fn);
+      const fo = clamp((state.club.strength || 70) + randInt(-6, 1), 50, 82);
+      return { ...s, name: fn, origName: fn, age: randInt(17, 21), ovr: fo, origOvr: fo, pa: Math.min(90, fo + randInt(7, 15)), affinity: 58, injuryDays: 0, evolved: true, isMe: false };
+    });
+    addLog(state, `🧹 已修复阵型重复分身：移除多余的同名首发席位，保留真实位置首发！`);
+  }
+  // 若主角槽位的 origName 与其他非主角首发撞名（如 RW 主角仍背着 origName=亚马尔，而 ST/CM 已有亚马尔），立刻清洗避免切位置再变出两个亚马尔
+  if (meSlotHeal && meSlotHeal.origName && (state.club.squad || []).some((p) => p && !p.isMe && (p.origName || p.name) === meSlotHeal.origName)) {
+    scrubDisplacedOrigName(state, meSlotHeal.origName);
+  }
   const seenTm = new Set();
   (state.club.squad || []).forEach((p, idx) => {
     if (!p.id) p.id = `sq_${idx}_${p.name}`;
@@ -5872,11 +5934,14 @@ export function refreshSquadRole(state) {
     return true;
   });
   if ((state.club.squad || []).some(isOverAgeZombie)) {
-    const usedLeg = new Set((state.club.squad || []).filter((x) => x && !x.isMe && !isOverAgeZombie(x)).map((x) => x.origName || x.name));
+    const usedLeg = new Set([
+      state.player?.name,
+      ...(state.club.squad || []).filter((x) => x && !isOverAgeZombie(x)).flatMap((x) => [x.name, x.origName]),
+    ].filter(Boolean));
     state.club.squad = (state.club.squad || []).map((s) => {
       if (!isOverAgeZombie(s)) return s;
       retiredLegacy.push(`${s.origName || s.name}(${s.age}岁)`);
-      const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !usedLeg.has(b.origName || b.name));
+      const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !b.isDisplacedStarter && !usedLeg.has(b.origName || b.name));
       const same = cands.filter((b) => b.role === s.role).sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
       const sub = same[0] || cands.sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
       if (sub) {
@@ -10216,9 +10281,14 @@ function removePlayerFromActiveClub(state, playerName) {
   state.club.bench = (state.club.bench || []).filter((p) => p && (p.isMe || (p.origName || p.name) !== playerName));
   scrubDisplacedOrigName(state, playerName);
   if ((state.club.squad || []).some((s) => s && !s.isMe && (s.origName || s.name) === playerName)) {
+    const usedRem = new Set([
+      state.player?.name,
+      playerName,
+      ...(state.club.squad || []).flatMap((x) => x ? [x.name, x.origName] : []),
+    ].filter(Boolean));
     state.club.squad = (state.club.squad || []).map((s) => {
       if (!s || s.isMe || (s.origName || s.name) !== playerName) return s;
-      const cands = (state.club.bench || []).filter((b) => b && !b.isMe);
+      const cands = (state.club.bench || []).filter((b) => b && !b.isMe && !b.isDisplacedStarter && !usedRem.has(b.origName || b.name));
       const same = cands.filter((b) => b.role === s.role).sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
       const sub = same[0] || cands.sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
       if (sub) {

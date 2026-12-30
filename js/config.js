@@ -1920,10 +1920,20 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.6';
+export const APP_VERSION = 'v1.8.7';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.7',
+    tag: '修复',
+    title: '彻底根治首发阵型出现「ST亚马尔 + RW亚马尔」同名双分身 bug',
+    items: [
+      '修复根因：当主角（如 RW）把原主力（如亚马尔）挤到替补席时，另一名首发（如莱万 ST）退役/超龄清除/被出售/调拨离队，提拔替补的逻辑漏排除了 isDisplacedStarter 与主角槽位 origName，导致替补席里的亚马尔被提拔到 ST/CM，等主角一换位置 RW 又把 origName 里的亚马尔还原回首发，形成「ST亚马尔 + RW亚马尔」。',
+      '统一在 evolveClubSquad、runClubWindowTransfers、isOverAgeZombie 与 removePlayerFromActiveClub 四个提拔入口严禁抓取已被主角顶替的原主力（origName / isDisplacedStarter）。',
+      '老存档自动自愈：refreshSquadRole 启动与刷新时自动清洗首发 11 人内的同名双分身（优先保留真实自然位置如 RW 亚马尔，多余席位由未使用替补/青训替补），并同步清除主角 origName 与现存首发的撞名隐患。',
+    ],
+  },
   {
     ver: 'v1.8.6',
     tag: '修复',
