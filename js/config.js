@@ -1920,10 +1920,19 @@ export const CHILD_FUND_ITEMS = [
   { id: 'future_biz_fund', name: '二代青训/创业孵化池', icon: '👑', cost: 5000000, talent: 4, discipline: 6, happiness: 14, desc: '直接为星二代备齐未来职业与商业起跑线！' },
 ];
 
-export const APP_VERSION = 'v1.8.5';
+export const APP_VERSION = 'v1.8.6';
 
 // 游戏版本更新日志（逆序展示于封面与系统菜单弹窗，覆盖 v1.0.0 创世版至今）
 export const CHANGELOG = [
+  {
+    ver: 'v1.8.6',
+    tag: '修复',
+    title: '彻底根治跨多队双分身（如两个亚马尔）与旧存档白屏误报',
+    items: [
+      '根治「两个亚马尔」三处漏洞：① 老板买人时若球员已在名下另一家俱乐部（如巴萨），直接拦截并引导「集团调拨」，绝不再造双分身；② 非活跃私队 AI 引援与收购建队统一排除现效力俱乐部及全部旗下俱乐部已有球员；③ 修复被顶替的原主力（meSlot.origName）在被卖/被调拨后因切位置复活成第二个分身的 bug，并在读档时自动全局去重自愈老存档。',
+      '同步将 starter/bench 去重键统一升级为 origName || name，并加固启动兜底：将页面加载兜底放宽至 10 秒且直接展示捕获到的真实 JS 报错原文，同时为 loadGame 与封面渲染补上 try/catch 隔离。',
+    ],
+  },
   {
     ver: 'v1.8.5',
     tag: '修复',

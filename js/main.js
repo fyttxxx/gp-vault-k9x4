@@ -202,7 +202,12 @@ async function refreshCloudSlotsUi(silent = false) {
   if (modalMode === 'menu') renderModal();
 }
 
-const savedInitial = loadGame();
+let savedInitial = null;
+try {
+  savedInitial = loadGame();
+} catch (err) {
+  console.error('[BootLoadError]', err);
+}
 const setupState = {
   name: randomPlayerName('CN'),
   natCode: 'CN',
@@ -446,9 +451,14 @@ function render() {
       cfg: getCloudConfig(),
       session: getCloudSession(),
     };
-    elContent.innerHTML = screenMode === 'setup'
-      ? renderSetupScreen(setupState, listSaveSlots(), getActiveSlot())
-      : renderCoverScreen(setupState, listSaveSlots(), getActiveSlot(), cloudInfo);
+    try {
+      elContent.innerHTML = screenMode === 'setup'
+        ? renderSetupScreen(setupState, listSaveSlots(), getActiveSlot())
+        : renderCoverScreen(setupState, listSaveSlots(), getActiveSlot(), cloudInfo);
+    } catch (err) {
+      console.error('[CoverRenderError]', err);
+      elContent.innerHTML = `<div class="card" style="margin:16px"><div class="badge-navy">启动异常</div><p class="small muted mt-8">${String(err?.message || err).slice(0, 180)}</p><button class="btn btn-sm btn-orange mt-8" data-action="enter-setup" type="button">直接开启新档</button></div>`;
+    }
     renderModal();
     return;
   }
